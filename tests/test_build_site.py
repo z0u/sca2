@@ -438,7 +438,7 @@ def test_figure_strip_opens_with_the_pdf_the_build_printed(base_href, externaliz
     strip = build_site.FigureStrip("probe/report", base_href, (ReportFigure("f", light="_assets/f.png"),), pdf=pdf)
     out = build_site._figure_strip_html(strip, from_dir="", externalizing=externalizing)
     assert out.startswith(f'<div class="fig-strip"><a class="fig-strip-pdf" href="{expected}"')
-    assert out.index("fig-strip-pdf") < out.index("<img")  # first, so it is never scrolled out of view
+    assert out.index("fig-strip-pdf") < out.index("<img")  # first, so it leads the strip
 
 
 def test_figure_strip_of_a_figureless_report_still_links_its_pdf():
