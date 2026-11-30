@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from mini.lit.page import is_lit_page
 from mini.report_print import print_bundle, print_stamp
@@ -332,6 +333,68 @@ def _print(serve_from: Path, out: Path, html: str) -> Path | None:
     return print_bundle(serve_from, out, html=html)
 
 
+PRINTS_PREFIX = "prints"
+"""Where the shelf keeps its prints in the bucket: ``prints/<memo key>/<name>.pdf``."""
+
+
+@dataclass
+class PrintShelf:
+    """A public bucket that holds the site's PDFs, so ``gh-pages`` carries none.
+
+    A site PDF is a function of the page it was printed from and the print tooling, which is what :meth:`PdfMemo.key` hashes. So the shelf keys each print on that hash, ``prints/<key>/<name>.pdf``, and a file once written there never changes: a reprint is a new key, and production, every preview, and every tag snapshot that printed the same page link the same file. That is what lets the site keep its PDFs out of Git, where every reprint used to be a fresh blob in the deploy commit and every open PR a full copy of production's prints. The readable *name* is for the reader: the bucket serves it as the file name a browser saves.
+
+    The bucket is ``$MINI_PRINTS_BUCKET``. Listing it needs no token (it is public); writing to it takes ``$MINI_PRINTS_TOKEN``, a token that can write to that bucket and nothing else, so the build's own ``HF_TOKEN`` stays read-only. Opened without a token, the shelf still links what is already on it, and the build puts a fresh print beside the page as before. Every failure falls back the same way, with a warning: a shelf that can't be read or written costs bytes on ``gh-pages``, never a PDF.
+    """
+
+    bucket: str
+    held: set[str]
+    api: Any = None
+    can_write: bool = False
+
+    @classmethod
+    def open(cls) -> "PrintShelf | None":
+        """The shelf named by the environment, or ``None`` when none is named or it can't be listed."""
+        if not (bucket := os.environ.get("MINI_PRINTS_BUCKET")):
+            return None
+        from huggingface_hub import HfApi
+
+        token = os.environ.get("MINI_PRINTS_TOKEN") or None
+        try:
+            listing = HfApi(token=False).list_bucket_tree(bucket, prefix=PRINTS_PREFIX, recursive=True)
+            held = {item.path for item in listing if type(item).__name__ == "BucketFile"}
+        except Exception as e:  # noqa: BLE001 — any failure means no shelf, and the old layout
+            print(f"  ! PDF shelf {bucket}: can't list it ({type(e).__name__}: {e}); PDFs go beside their pages")
+            return None
+        print(f"  PDF shelf: {bucket} ({len(held)} prints{'' if token else '; read-only, no MINI_PRINTS_TOKEN'})")
+        return cls(bucket, held, api=HfApi(token=token) if token else None, can_write=token is not None)
+
+    @staticmethod
+    def path(want: str, name: str) -> str:
+        return f"{PRINTS_PREFIX}/{want}/{name}"
+
+    def url(self, path: str) -> str:
+        return f"https://huggingface.co/buckets/{self.bucket}/resolve/{path}"
+
+    def put(self, local: Path, path: str) -> bool:
+        """Shelve *local* at *path*; ``False`` (with a warning) when the shelf can't take it."""
+        if not self.can_write:
+            return False
+        try:
+            self.api.batch_bucket_files(self.bucket, add=[(str(local), path)])
+        except Exception as e:  # noqa: BLE001 — the page keeps a PDF either way
+            print(
+                f"  ! PDF shelf {self.bucket}: can't write {path} ({type(e).__name__}: {e}); PDF goes beside its page"
+            )
+            return False
+        self.held.add(path)
+        return True
+
+
+def shelf_name(key: str) -> str:
+    """The file name a shelved print is saved as: the page's key, flattened (``m2/ex-2.2.10`` is ``m2-ex-2.2.10.pdf``; a Markdown page's ``m2/design.md`` is ``m2-design.pdf``)."""
+    return f"{PurePosixPath(key.removesuffix('.md')).as_posix().replace('/', '-')}.pdf"
+
+
 @dataclass
 class PdfMemo:
     """The PDFs a previous build printed, so this one prints only what changed.
@@ -341,12 +404,15 @@ class PdfMemo:
     ``root`` is ``$MINI_PDF_MEMO`` when set, which is how the deploy hands a build the previous ``gh-pages`` commit's copy of the site (production's for ``main``, its own preview's for a PR), or ``.mini/pdfs/`` for a local preview. Fresh prints land there too, and the manifest is written as each one lands and again by :meth:`save`, so the site's own copy is the next build's memo, and a local build that stops partway (a tooling change reprints every report, and the sweep is minutes long) keeps what it printed.
 
     ``fallbacks`` are further memos, read and never written: the rest of ``$MINI_PDF_MEMO``, split on the path separator. A PDF found there under the same key is copied into ``root`` rather than printed. The deploy gives a preview production's memo this way, so a PR prints only the reports it changed: a PDF's links lead to production from every branch (:func:`printable`), which is what makes an unchanged report's key the same on both. A new PR starts with no memo of its own, and would otherwise print every report.
+
+    ``shelf``, when the build has one (:class:`PrintShelf`), comes first: :meth:`place` links a print already on it without printing or copying anything, and shelves a fresh one. The local memo then only spares a reprint when the shelf can't take it.
     """
 
     root: Path
     stamp: str = field(default_factory=print_stamp)
     printer: Printer = _print
     fallbacks: tuple[Path, ...] = ()
+    shelf: PrintShelf | None = None
     previous: dict[str, str] = field(init=False)
     current: dict[str, str] = field(init=False, default_factory=dict)
 
@@ -356,9 +422,11 @@ class PdfMemo:
         self.previous = self._read(self.root)
 
     @classmethod
-    def open(cls) -> "PdfMemo":
+    def open(cls, shelf: PrintShelf | None = None) -> "PdfMemo":
         roots = [Path(root) for root in os.environ.get("MINI_PDF_MEMO", "").split(os.pathsep) if root]
-        return cls(roots[0], fallbacks=tuple(roots[1:])) if roots else cls(WORKSPACE_ROOT / ".mini" / "pdfs")
+        if roots:
+            return cls(roots[0], fallbacks=tuple(roots[1:]), shelf=shelf)
+        return cls(WORKSPACE_ROOT / ".mini" / "pdfs", shelf=shelf)
 
     @classmethod
     def _read(cls, root: Path) -> dict[str, str]:
@@ -398,6 +466,22 @@ class PdfMemo:
         if fresh:
             self._write(self.previous | self.current)  # the previous entries stay until save() prunes them
         return out
+
+    def place(self, key: str, printable: str, *, serve_from: Path, beside: Path) -> str | None:
+        """Where the page links its PDF: the shelf's URL, or else the leaf of a copy written to *beside* (a sibling of the page). ``None`` when there is no browser to print with."""
+        want = self.key(printable)
+        name = shelf_name(key)
+        if self.shelf is not None and (path := self.shelf.path(want, name)) in self.shelf.held:
+            print(f"  {key}: PDF unchanged (on the shelf)")
+            self.current[key] = want
+            return self.shelf.url(path)
+        pdf = self.pdf(key, printable, serve_from=serve_from)
+        if pdf is None:
+            return None
+        if self.shelf is not None and self.shelf.put(pdf, path := self.shelf.path(want, name)):
+            return self.shelf.url(path)
+        shutil.copy2(pdf, beside)
+        return beside.name
 
     def save(self) -> None:
         """Write the manifest of what this build printed or reused; entries for reports the build no longer has are dropped."""
@@ -445,7 +529,7 @@ def build_reports(
 
     Externalize: read the synced HTML from the bucket, insert one ``<base>`` at ``exports/<key>/`` so its relative ``_assets/`` resolve there, and write only the HTML into ``_site`` (the bytes stay on the bucket CDN). Localize: read the bundle from ``.mini/exports`` and copy its ``_assets/`` beside the HTML so it works offline. Author links are resolved to absolute/relative targets either way.
 
-    The PDF (``report.pdf``, for reading on paper or e-ink) is printed here from the assembled page, through *memo* (:class:`PdfMemo`, opened from the environment when not given, and closed by :func:`save_pdfs` once the Markdown pages have printed too) so an unchanged report is not printed again. The page links it from the nav chip and declares it as an alternate rendition; when nothing can print (no browser), the page carries neither. A print for review, stamped with its commit and marked against an earlier round, is ``scripts/render_report.py``'s, and never the site's: its stamp would change the memo key on every commit.
+    The PDF (``report.pdf``, for reading on paper or e-ink) is printed here from the assembled page, through *memo* (:class:`PdfMemo`, opened from the environment when not given, and closed by :func:`save_pdfs` once the Markdown pages have printed too) so an unchanged report is not printed again, and goes on the print shelf when the build has one (:class:`PrintShelf`) rather than beside the page. The page links it from the nav chip and declares it as an alternate rendition; when nothing can print (no browser), the page carries neither. A print for review, stamped with its commit and marked against an earlier round, is ``scripts/render_report.py``'s, and never the site's: its stamp would change the memo key on every commit.
 
     Returns each built report's :class:`FigureStrip` by key, so :func:`convert_markdown` can expand ``mini:figures`` markers from the HTML this pass already fetched.
     """
@@ -485,11 +569,14 @@ def build_reports(
         to_print = printable(bundle, links, from_dir=from_dir, key=key, report_css=report_css)
         # Localizing, the print serves the bundle's own _assets/; externalizing, the printable
         # names them on the CDN, so the serve root holds the page alone.
-        pdf = memo.pdf(key, to_print, serve_from=bundle.assets.parent if bundle.assets else dest.parent)
-        pdf_url = None
-        if pdf is not None:
-            shutil.copy2(pdf, dest.parent / PDF_LEAF)
-            pdf_url = f"{page_url}{PDF_LEAF}" if page_url else PDF_LEAF
+        pdf_url = memo.place(
+            key,
+            to_print,
+            serve_from=bundle.assets.parent if bundle.assets else dest.parent,
+            beside=dest.parent / PDF_LEAF,
+        )
+        if pdf_url == PDF_LEAF and page_url:  # beside the page, which the <base> would otherwise send to the bucket
+            pdf_url = f"{page_url}{PDF_LEAF}"
         strips[key] = FigureStrip(key, bundle.base_href, figures, pdf=pdf_url)
 
         html = resolve_html_links(page_html, links, from_dir=from_dir, out_dir=key, externalizing=externalizing)
@@ -659,7 +746,7 @@ def _figure_strip_html(strip: FigureStrip, *, from_dir: str, externalizing: bool
     )
     parts = []
     if strip.pdf:
-        pdf = strip.pdf if externalizing else f"{base}{strip.pdf}"
+        pdf = strip.pdf if externalizing or "://" in strip.pdf else f"{base}{strip.pdf}"
         parts.append(f'<a class="fig-strip-pdf" href="{pdf}" title="Read the report as a PDF">PDF</a>')
     for fig in strip.figures:
         alt, title = html.escape(fig.alt), html.escape(fig.stem)
@@ -737,11 +824,7 @@ def convert_markdown(
             key=from_dir,
             report_css=print_css(md_file),
         )
-        pdf = memo.pdf(rel, to_print, serve_from=serve_from)
-        pdf_url = None
-        if pdf is not None:
-            shutil.copy2(pdf, dest.with_suffix(".pdf"))
-            pdf_url = dest.with_suffix(".pdf").name
+        pdf_url = memo.place(rel, to_print, serve_from=serve_from, beside=dest.with_suffix(".pdf"))
 
         html = _resolve_md_links(page_html, links, from_dir=from_dir, pretty=externalizing)
         html, has_strip = expand_figure_strips(
@@ -785,7 +868,8 @@ def main():
         store = None
         print("  asset mode: localize (.mini/exports/)")
     links = prepare_dirs_and_resolver()
-    memo = PdfMemo.open()
+    # Only the CI build shelves its prints: a local preview keeps them in .mini/pdfs/.
+    memo = PdfMemo.open(shelf=PrintShelf.open() if args.externalize else None)
     strips = build_reports(links, store, args.externalize, memo=memo)
     copy_assets()
     convert_markdown(links, args.externalize, strips, memo=memo)

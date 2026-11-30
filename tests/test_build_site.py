@@ -428,8 +428,13 @@ def test_missing_bases_degrade_to_unresolved():
             "https://z0u.github.io/mi-ni/probe/report/report.pdf",
         ),
         (None, False, "report.pdf", "probe/report/report.pdf"),
+        (None, False, "https://hf.co/b/p/resolve/prints/k/probe.pdf", "https://hf.co/b/p/resolve/prints/k/probe.pdf"),
     ],
-    ids=["externalize: absolute into the site, off the figures' CDN base", "localize: beside the copied page"],
+    ids=[
+        "externalize: absolute into the site, off the figures' CDN base",
+        "localize: beside the copied page",
+        "on the shelf: as the shelf names it",
+    ],
 )
 def test_figure_strip_opens_with_the_pdf_the_build_printed(base_href, externalizing, pdf, expected):
     """The index links the same file the report's nav chip does."""
@@ -589,6 +594,71 @@ def test_the_pdf_memo_reads_a_missing_or_broken_manifest_as_empty(tmp_path: Path
     assert build_site.PdfMemo(tmp_path, stamp="t").previous == {}
     (tmp_path / "pdfs.json").write_text("{not json")
     assert build_site.PdfMemo(tmp_path, stamp="t").previous == {}
+
+
+class _Bucket:
+    """A stand-in for the shelf's bucket API: remembers what was written, or refuses."""
+
+    def __init__(self, works: bool = True):
+        self.works = works
+        self.added: list[tuple[str, str]] = []
+
+    def batch_bucket_files(self, bucket: str, *, add: list[tuple[str, str]]) -> None:
+        if not self.works:
+            raise OSError("403")
+        self.added.extend(add)
+
+
+def _shelf(held: set[str] = frozenset(), *, works: bool = True, can_write: bool = True):
+    return build_site.PrintShelf("o/prints", set(held), api=_Bucket(works), can_write=can_write)
+
+
+def test_a_shelved_print_is_linked_and_not_printed_again(tmp_path: Path):
+    """A print already on the shelf under the page's key is linked where it is: nothing printed, nothing copied beside the page."""
+    printer = _Printer()
+    memo = build_site.PdfMemo(tmp_path / "pdfs", stamp="t", printer=printer)
+    path = f"prints/{memo.key('<p>x</p>')}/m2-ex-1.pdf"
+    memo.shelf = _shelf({path})
+    href = memo.place("m2/ex-1", "<p>x</p>", serve_from=tmp_path, beside=tmp_path / "report.pdf")
+    assert href == f"https://huggingface.co/buckets/o/prints/resolve/{path}"
+    assert printer.calls == [] and not (tmp_path / "report.pdf").exists()
+    assert memo.current == {"m2/ex-1": memo.key("<p>x</p>")}
+
+
+def test_a_fresh_print_goes_on_the_shelf_and_not_beside_the_page(tmp_path: Path):
+    printer = _Printer()
+    memo = build_site.PdfMemo(tmp_path / "pdfs", stamp="t", printer=printer, shelf=_shelf())
+    href = memo.place("glossary.md", "<p>y</p>", serve_from=tmp_path, beside=tmp_path / "glossary.pdf")
+    path = f"prints/{memo.key('<p>y</p>')}/glossary.pdf"
+    assert href == f"https://huggingface.co/buckets/o/prints/resolve/{path}"
+    assert memo.shelf.api.added == [(str(tmp_path / "pdfs" / "glossary.md" / "report.pdf"), path)]
+    assert path in memo.shelf.held and not (tmp_path / "glossary.pdf").exists()
+
+    memo.place("glossary.md", "<p>y</p>", serve_from=tmp_path, beside=tmp_path / "glossary.pdf")
+    assert printer.calls == ["<p>y</p>"], "a print this build shelved was printed again"
+
+
+@pytest.mark.parametrize(
+    "shelf", [None, _shelf(can_write=False), _shelf(works=False)], ids=["none", "no-token", "refused"]
+)
+def test_without_a_shelf_to_take_it_the_pdf_goes_beside_the_page(tmp_path: Path, shelf):
+    """No shelf, a shelf with no write token, and a shelf that refuses the write all leave the PDF where it always was."""
+    memo = build_site.PdfMemo(tmp_path / "pdfs", stamp="t", printer=_Printer(), shelf=shelf)
+    href = memo.place("ex-1", "<p>x</p>", serve_from=tmp_path, beside=tmp_path / "report.pdf")
+    assert href == "report.pdf" and (tmp_path / "report.pdf").read_bytes() == b"%PDF of <p>x</p>"
+
+
+def test_no_shelf_is_opened_unless_one_is_named(monkeypatch):
+    monkeypatch.delenv("MINI_PRINTS_BUCKET", raising=False)
+    assert build_site.PrintShelf.open() is None
+
+
+@pytest.mark.parametrize(
+    ("key", "name"),
+    [("m2/ex-2.2.10", "m2-ex-2.2.10.pdf"), ("overview", "overview.pdf"), ("m2/design.md", "m2-design.pdf")],
+)
+def test_a_shelved_print_is_named_for_its_page(key, name):
+    assert build_site.shelf_name(key) == name
 
 
 def test_the_printable_page_names_its_figures_on_the_cdn_and_keeps_its_fragments_bare():

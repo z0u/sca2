@@ -324,3 +324,15 @@ def test_a_snapshot_that_fails_to_rebuild_keeps_its_old_copy(clone: Path, remote
     assert "<h1>d2.1</h1>" in site["v/d2.1/index.html"]
     assert not [path for path in site if path.startswith("v/d2.2/")]
     assert site["index.html"].startswith("<h1>main</h1>")
+
+
+def test_a_shelved_pdf_counts_as_printed(tmp_path: Path):
+    """A print on the shelf leaves nothing beside its page, so the status reads the build's manifest."""
+    for key in ("m2/ex-a", "m2/ex-b"):
+        (tmp_path / key).mkdir(parents=True)
+        (tmp_path / key / "index.html").write_text(key)
+    (tmp_path / "pdfs.json").write_text('{"m2/ex-a": "k1"}')
+    assert deploy_site.rendered(tmp_path, ["m2/ex-a", "m2/ex-b"]) == [
+        deploy_site.Report("m2/ex-a", pdf=True),
+        deploy_site.Report("m2/ex-b", pdf=False),
+    ]

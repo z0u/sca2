@@ -14,7 +14,8 @@ name: Site
 # the revision pinned in docs/publish.lock *on the branch being built*. So a branch
 # publish shows up in that PR's preview and nowhere else — merging the pin is what
 # changes production. It also prints each report's PDF, reusing the previous deploy's
-# copy when nothing the print depends on has changed (scripts/build_site.py, PdfMemo).
+# copy when nothing the print depends on has changed (scripts/build_site.py, PdfMemo),
+# and shelves it in a public bucket rather than on gh-pages when one is configured.
 
 on:
   push:
@@ -93,11 +94,19 @@ jobs:
         #     dataset repo (the bucket can be private; the build never reads it).
         #   - single bucket (default): MINI_STORE_BUCKET → serve exports off the bucket.
         # A read-only HF_TOKEN suffices — this never writes the store or runs a notebook.
+        #
+        # The printed PDFs go to a separate public bucket when MINI_PRINTS_BUCKET names
+        # one (scripts/build_site.py, PrintShelf), keyed by what they were printed from,
+        # so gh-pages carries none. MINI_PRINTS_TOKEN is the one write token here: make
+        # it fine-grained, with write access to that bucket alone. Leave either unset and
+        # each PDF goes beside its page on gh-pages, as before.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MINI_PUBLISH_REPO: ${{ vars.MINI_PUBLISH_REPO }}
           MINI_STORE_BUCKET: ${{ vars.MINI_STORE_BUCKET }}
+          MINI_PRINTS_BUCKET: ${{ vars.MINI_PRINTS_BUCKET }}
+          MINI_PRINTS_TOKEN: ${{ secrets.MINI_PRINTS_TOKEN }}
         # Standard library only, so it runs on uv's bare interpreter; each checkout it
         # builds syncs its own environment from its own lockfile.
         run: uv run --no-project scripts/deploy_site.py ${{ inputs.rebuild_snapshots && '--rebuild-snapshots' || '' }}
