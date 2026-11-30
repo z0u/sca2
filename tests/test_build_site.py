@@ -3,6 +3,7 @@
 import pytest
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 
 from mini.reports import github_slug
@@ -609,7 +610,7 @@ class _Bucket:
         self.added.extend(add)
 
 
-def _shelf(held: frozenset[str] = frozenset(), *, works: bool = True, can_write: bool = True):
+def _shelf(held: Iterable[str] = (), *, works: bool = True, can_write: bool = True):
     return build_site.PrintShelf("o/prints", set(held), api=_Bucket(works), can_write=can_write)
 
 
