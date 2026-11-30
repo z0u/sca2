@@ -609,7 +609,7 @@ class _Bucket:
         self.added.extend(add)
 
 
-def _shelf(held: set[str] = frozenset(), *, works: bool = True, can_write: bool = True):
+def _shelf(held: frozenset[str] = frozenset(), *, works: bool = True, can_write: bool = True):
     return build_site.PrintShelf("o/prints", set(held), api=_Bucket(works), can_write=can_write)
 
 
