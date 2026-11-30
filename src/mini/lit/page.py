@@ -1,7 +1,7 @@
 """
 Markdown to HTML, and the page around it.
 
-The Markdown dialect is python-markdown with the pymdownx extensions (tables, footnotes, ``///`` admonitions and details, arithmatex math, superfences, highlight, tilde/caret/mark, attribute lists), the dialect the reports are written in. The page is one HTML file: our stylesheets inline (``base.css``, shared with the site's Markdown pages, then ``lit.css``, the frame, then the Pygments styles), the body in ``<main class="lit">``, and KaTeX pulled from a CDN only when the document has math.
+The Markdown dialect is python-markdown with the pymdownx extensions (tables, footnotes, ``///`` admonitions, details, captions and HTML elements, arithmatex math, superfences, highlight, tilde/caret/mark, attribute lists), the dialect the reports are written in. A figure is an image (or a table, or any block) followed by a ``/// caption`` block, which wraps it in a ``<figure>`` with the caption in a ``<figcaption>``: the same element ``mini.vis.figure_html`` builds from Python. Captioned figures inside a ``/// html | figure`` block, with a caption after it, are sub-figures under that caption. The page is one HTML file: our stylesheets inline (``base.css``, shared with the site's Markdown pages, then ``lit.css``, the frame, then the Pygments styles), the body in ``<main class="lit">``, and KaTeX pulled from a CDN only when the document has math.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 import markdown
+from markdown.extensions import Extension
+from markdown.treeprocessors import Treeprocessor
 from pygments.formatters.html import HtmlFormatter
 from pymdownx.slugs import slugify
 
@@ -42,6 +44,7 @@ EXTENSIONS = [
     "pymdownx.blocks.admonition",
     "pymdownx.blocks.details",
     "pymdownx.blocks.caption",
+    "pymdownx.blocks.html",  # `/// html | figure` groups captioned figures as sub-figures
     "pymdownx.magiclink",
 ]
 
@@ -65,8 +68,34 @@ EXTENSION_CONFIGS = {
 }
 
 
+class _FigureImages(Treeprocessor):
+    """Lift a lone image out of its paragraph when the paragraph is the body of a figure.
+
+    Markdown puts an image in a ``<p>``, so a captioned one arrives as ``<figure><p><img></p><figcaption>``. The paragraph margins would pad the image away from its caption, and a figure from Python (``mini.vis.figure_html``) holds its ``<img>`` bare, so this makes the two the same element.
+    """
+
+    def run(self, root: Any) -> None:
+        for fig in root.iter("figure"):
+            for i, child in enumerate(list(fig)):
+                if child.tag != "p" or (child.text or "").strip() or len(child) != 1:
+                    continue
+                img = child[0]
+                if img.tag != "img" or (img.tail or "").strip():
+                    continue
+                img.tail = child.tail
+                fig.remove(child)
+                fig.insert(i, img)
+
+
+class _FiguresExtension(Extension):
+    def extendMarkdown(self, md: markdown.Markdown) -> None:  # noqa: N802 (the Markdown API's name)
+        md.treeprocessors.register(_FigureImages(md), "lit-figure-images", 5)
+
+
 def _converter(notes: NotesExtension | None = None) -> markdown.Markdown:
-    return markdown.Markdown(extensions=[*EXTENSIONS, *([notes] if notes else [])], extension_configs=EXTENSION_CONFIGS)
+    return markdown.Markdown(
+        extensions=[*EXTENSIONS, _FiguresExtension(), *([notes] if notes else [])], extension_configs=EXTENSION_CONFIGS
+    )
 
 
 # A pending mark (``mini.lit.document._Pending``) is HTML, which a code span or fence would

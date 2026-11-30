@@ -23,7 +23,6 @@ import numpy as np
 # from the experiment module rather than a copy of them in the prose.
 import experiment as ex
 from mini.lit import memo, stop
-from mini.reports import current_publisher
 from mini.store import project_store
 from mini.vis import AxesGrid, AxesRow, Mosaic, figure_html, light_dark, themed
 
@@ -236,13 +235,13 @@ and residual-stream slices as before.[^rs]
 
 """
 
-# The diagram is a static SVG beside this script; the publisher copies it into the bundle's assets.
-pooling_svg = Path(__file__).parent / "public" / "pooling.svg"
-pooling_url = pub.asset_url(pooling_svg, name="pooling.svg") if (pub := current_publisher()) else str(pooling_svg)
-figure_html(
-    f'<img src="{pooling_url}" alt="A training batch drawn as a cube: mellowmax pools within each line\'s span at every slice, then plain means collapse lines, slices, and batch rows.">',
-    caption="Pooling happens within each slice, so the pull can choose different positions at different depths, following the concept as it migrates.",
-)
+"""
+![A training batch drawn as a cube: mellowmax pools within each line's span at every slice, then plain means collapse lines, slices, and batch rows.](public/pooling.svg)
+
+/// caption
+Pooling happens within each slice, so the pull can choose different positions at different depths, following the concept as it migrates.
+///
+"""
 
 r"""
 

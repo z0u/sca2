@@ -1,6 +1,7 @@
 """Tests for ``mini.lit``: parsing, weaving, incremental re-runs, the memo, and the page."""
 
 import os
+import re
 import shutil
 import sys
 import textwrap
@@ -289,6 +290,23 @@ class TestWeave:
         md = Runner(p, publish=pub).weave().markdown
         assert '<img src="_assets/cell-0.png"' in md
         assert (tmp_path / "_assets" / "cell-0.png").exists()
+
+    def test_an_image_on_disk_is_published(self, tmp_path):
+        """A Markdown image naming a file beside the script lands in the bundle; a URL or a missing file is left alone."""
+        (tmp_path / "public").mkdir()
+        (tmp_path / "public" / "cube.svg").write_text("<svg/>")
+        p = write(
+            tmp_path,
+            'name = "cube"\n'
+            'f"""![A cube.](public/{name}.svg)\n\n/// caption\nC.\n///\n"""\n'
+            '"""![Remote](https://example.com/x.png) ![Gone](public/gone.svg)"""\n',
+        )
+        pub = Publisher(asset_dir=tmp_path / "_assets")
+        md = Runner(p, publish=pub).weave().markdown
+        assert "![A cube.](_assets/cube.svg)" in md
+        assert (tmp_path / "_assets" / "cube.svg").read_text() == "<svg/>"
+        assert "(https://example.com/x.png)" in md and "(public/gone.svg)" in md
+        assert "![A cube.](public/cube.svg)" in Runner(p).weave().markdown  # no publisher: as written
 
 
 class TestIncremental:
@@ -605,6 +623,28 @@ class TestRender:
         assert 'class="admonition note"' in html
         assert 'class="footnote' in html
         assert "<table>" in html
+
+    def test_a_captioned_image_is_a_bare_figure(self):
+        """An image and a caption block make the element ``figure_html`` builds: the image bare in the figure, the caption after it."""
+        html = to_html("![A cube.](x.svg)\n\n/// caption\nThe **pull** pools.\n///\n")
+        assert re.fullmatch(
+            r'<figure>\s*<img alt="A cube." src="x.svg" />\s*<figcaption>\s*<p>The <strong>pull</strong> pools.</p>\s*</figcaption>\s*</figure>',
+            html.strip(),
+        )
+
+    def test_an_image_in_running_text_keeps_its_paragraph(self):
+        html = to_html("![a](x.svg) beside words\n\n/// caption\nC.\n///\n")
+        assert "<p><img" in html
+
+    def test_captioned_figures_in_an_html_figure_are_sub_figures(self):
+        html = to_html(
+            "/// html | figure\n\n![a](a.svg)\n/// caption\nLeft.\n///\n\n"
+            "![b](b.svg)\n/// caption\nRight.\n///\n\n///\n/// caption\nBoth.\n///\n"
+        )
+        flat = re.sub(r"\s+", "", html)
+        assert flat.startswith('<figure><figure><imgalt="a"')
+        assert flat.endswith("</figcaption></figure><figcaption><p>Both.</p></figcaption></figure>")
+        assert flat.count("<figcaption>") == 3
 
 
 class TestSiblingImports:
