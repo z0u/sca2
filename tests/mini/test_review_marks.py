@@ -215,3 +215,23 @@ def test_a_removal_at_the_end_of_a_section_counts_on_that_section(browser, tmp_p
     head = "<h2>A</h2><p>One two.</p><h2>B</h2><p>Three four.</p>"
     base = "<h2>A</h2><p>One two.</p><p>Gone now.</p><h2>B</h2><p>Three four.</p>"
     assert _counts(browser, head, base, tmp_path) == ["+0 −2", "unchanged"]
+
+
+def test_a_bar_on_the_first_line_of_a_page_leaves_the_page_before_clipped(browser, tmp_path: Path):
+    """A bar on a section's changed heading sits at the very top of its page; nothing of it may reach the foot of the page before, or the print's clip reads that as ink and keeps the earlier page at its full printed height."""
+    import pikepdf
+
+    style = "<style>@page { size: 100mm 120mm; margin: 10mm 5mm } h2 { break-before: page; margin-top: 0 }</style>"
+    base = f"{style}<h1>Title</h1><p>A short first page.</p><h2>Results</h2><p>One line.</p>"
+    head = base.replace("<h2>Results</h2>", "<h2>Findings</h2>")
+    html = mark_changes(_page(head), _page(base), note="since abc", root=tmp_path, base_root=tmp_path / "base")
+    page = browser.new_page()
+    page.set_content(html)
+    out = report_print.print_page(page, tmp_path / "barred.pdf", settle=0)
+    page.close()
+    with pikepdf.open(out) as pdf:
+        first = pdf.pages[0]
+        width = float(first.MediaBox[2]) - float(first.MediaBox[0])
+        height = float(first.MediaBox[3]) - float(first.MediaBox[1])
+    # Clipped and padded to one screen, rather than the 240 mm sheet it was printed on.
+    assert height == pytest.approx(report_print.SCREEN_ASPECT * width, abs=1)

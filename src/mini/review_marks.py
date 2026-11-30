@@ -4,7 +4,7 @@ The reader reviews a report on paper or e-ink, rounds apart. From the second rou
 
 The comparison is between two *rendered* pages, the report's and the baseline's (:func:`mark_changes`), rather than two sources, so a number an f-string prints is compared too. It runs in the page, in the browser that prints it (:data:`_JS`): blocks (paragraphs, list items, table cells, captions, headings, display math) are aligned first, anchored on the ones that match word for word, with the rest paired by similarity; each changed pair is then diffed word by word. A block's words are its own text, so a list item keeps the words before its sub-list and the sub-list's items are blocks of their own. Inline math and figures are one word each: an ``<img>`` is compared by a digest of its file, since a redrawn figure keeps its name, and an inline ``<svg>`` (a subline strip, a swatch table) by its markup.
 
-A bar is drawn without measuring anything: before each changed word the script inserts an empty span that is absolutely positioned with ``top: auto``, so it sits on the line the word is on, wherever the print's layout puts that line, and its ``right`` reaches across the ``@page`` margin to the edge of the paper. Each bar is a line tall and opaque, and overlaps its neighbours by a hair, so the bars of consecutive lines join into one without a seam (a PDF reader anti-aliases each edge, and two abutting edges would show a faint gap). A changed figure's bar is as tall as the image, and a table row with any change in it has one bar as tall as the row, through CSS anchor positioning. Each section's page carries a count at the top of its margin, words added and removed (``+12 −3``) or ``unchanged``, so the reader can skip a page at a glance; it is indicative, a sense of how much moved rather than a tally of the bars. A note under the first page's count, on the same edge, names the two versions; a print without a baseline carries the same note with only the version it was printed from (:func:`stamp`), so the next round has a ref to name. The ref is a commit: a PDF printed from a tree with uncommitted edits says so in its note, and a later ``--since`` that names its commit diffs against the commit, not the paper.
+A bar is drawn without measuring anything: before each changed word the script inserts an empty span that is absolutely positioned with ``top: auto``, so it sits on the line the word is on, wherever the print's layout puts that line, and its ``right`` reaches across the ``@page`` margin to the edge of the paper. Each bar is a line tall and opaque, and reaches a pixel past its line's bottom into the next bar, so the bars of consecutive lines join into one without a seam (a PDF reader anti-aliases each edge, and two abutting edges would show a faint gap). The overlap is below the line and never above it: a bar on the first line of a page that started half a pixel above its line left that half pixel at the foot of the page before, where the print's clip (:func:`mini.report_print.ink_extents`) took it for ink and kept the page at its full printed height. A changed figure's bar is as tall as the image, and a table row with any change in it has one bar as tall as the row, through CSS anchor positioning. Each section's page carries a count at the top of its margin, words added and removed (``+12 −3``) or ``unchanged``, so the reader can skip a page at a glance; it is indicative, a sense of how much moved rather than a tally of the bars. A note under the first page's count, on the same edge, names the two versions; a print without a baseline carries the same note with only the version it was printed from (:func:`stamp`), so the next round has a ref to name. The ref is a commit: a PDF printed from a tree with uncommitted edits says so in its note, and a later ``--since`` that names its commit diffs against the commit, not the paper.
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ main.lit .rv {
   right: calc(-1 * var(--rv-edge, 0px));
   width: 6px;
   height: calc(1lh + 1px);
-  margin-top: -0.5px;
   background: #f3a978;
   pointer-events: none;
 }
@@ -172,7 +171,7 @@ _JS = r"""
     spanned.add(box);
     const name = `--rv-${anchors++}`, s = bar();
     box.style.anchorName = name;
-    Object.assign(s.style, { top: `anchor(${name} top)`, bottom: `anchor(${name} bottom)`, height: 'auto', marginTop: '0' });
+    Object.assign(s.style, { top: `anchor(${name} top)`, bottom: `anchor(${name} bottom)`, height: 'auto' });
     main.appendChild(s);
   };
   for (const [b, words] of marked) {

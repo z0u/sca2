@@ -48,9 +48,12 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
-# The tallest page a PDF reader is sure to open (Acrobat's 200-inch limit); the print
-# grows a page toward it until every section fits on one.
-MAX_PAGE_MM = 5080
+# The tallest page the print makes; it grows a page toward this until every section fits on
+# one. Chromium refuses to print a page much past 65,535 pt (23,000 mm prints, 24,000 mm
+# fails), so this sits just under that: about 23 m, or 110 screens of the reader. A page
+# past 200 inches (5080 mm) is outside what Acrobat opens at full size; the reader here is a
+# reMarkable, whose renderer has no such limit that we know of.
+MAX_PAGE_MM = 23_000
 
 # The reader's screen, as height over width: the reMarkable 2 is 1872 × 1404 px. A clipped
 # page is padded to a whole number of screens when it is short: a page shorter than one
