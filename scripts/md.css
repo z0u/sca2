@@ -13,32 +13,34 @@ body.vscode-body {
 }
 
 /* A report's thumbnail strip (a `mini:figures` marker, expanded by scripts/build_site.py):
- * full-size figures scaled down to a fixed-height row that scrolls sideways when it
- * overflows. The height cap is what keeps a page of them cheap to scan; `max-width: none`
- * lifts the global img rule, which would otherwise squash each figure to fit the flex row. */
+ * full-size figures scaled down to a fixed-height row that wraps onto more rows when it
+ * overflows. The thumbnails flow as inline content, so the text-wrap rules lay out the rows:
+ * `pretty` avoids a lone thumbnail on the last row, and a browser without it keeps
+ * `balance`, which evens the rows out. The height cap is what keeps a page of them cheap to
+ * scan. */
 .fig-strip {
-  display: flex;
-  gap: 0.5rem;
-  overflow-x: auto;
   margin-block: 0.75em;
-  scrollbar-color: light-dark(#c1c1c1, #6b6b6b) transparent;
-  scrollbar-width: thin;
+  text-wrap: balance;
+  text-wrap: pretty;
 }
 
 .fig-strip img {
-  display: block;
   height: 4.5rem;
   width: auto;
-  max-width: none;
+  max-width: 100%;
+  object-fit: contain;
+  margin: 0 0.5rem 0.5rem 0;
+  vertical-align: top;
   border: 1px solid var(--border);
   border-radius: 4px;
 }
 
 /* The report's PDF, first in its strip: a page-shaped chip the height of a thumbnail. */
 .fig-strip-pdf {
-  display: flex;
-  flex: none;
+  display: inline-flex;
   align-items: center;
+  margin: 0 0.5rem 0.5rem 0;
+  vertical-align: top;
   justify-content: center;
   height: 4.5rem;
   width: 3.25rem;

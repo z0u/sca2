@@ -42,14 +42,17 @@ __all__ = [
     "normalize_pdf",
     "padded_height",
     "wrapped_cells",
+    "tall_sections",
     "chromium_path",
     "MAX_PAGE_MM",
 ]
 
 log = logging.getLogger(__name__)
 
-# The tallest page a PDF reader is sure to open (Acrobat's 200-inch limit); the print
-# grows a page toward it until every section fits on one.
+# The tallest page the print makes; it grows a page toward this until every section fits on
+# one. It is Acrobat's 200-inch limit, and other readers have limits of their own (the
+# claude.ai app's viewer draws nothing for a 5.6 m page). Chromium would print up to about
+# 23 m. A section taller than this breaks across pages, and the print warns which one.
 MAX_PAGE_MM = 5080
 
 # The reader's screen, as height over width: the reMarkable 2 is 1872 × 1404 px. A clipped
@@ -76,6 +79,20 @@ _PAGE_SIZE_JS = """() => {
 # How many elements start a fresh page, under print media (emulated by the caller).
 _PAGE_BREAKS_JS = """() =>
   [...document.querySelectorAll('body *')].filter(e => getComputedStyle(e).breakBefore === 'page').length"""
+
+# Each section's name and height in CSS px, under print media in the caller's viewport. A
+# section is what an element with ``break-before: page`` starts (the report stylesheet puts
+# one on each H2), and the first runs from the top of the body to the first break. The
+# height is from where it starts to where the next one starts, or to the end of the body.
+_SECTION_HEIGHTS_JS = """() => {
+  const starts = [...document.querySelectorAll('body *')].filter(e => getComputedStyle(e).breakBefore === 'page');
+  const top = e => e.getBoundingClientRect().top + window.scrollY;
+  const tops = [document.body.getBoundingClientRect().top + window.scrollY, ...starts.map(top)];
+  const end = document.body.getBoundingClientRect().bottom + window.scrollY;
+  const title = document.querySelector('h1')?.textContent.trim() || '(title page)';
+  const names = [title, ...starts.map(e => e.textContent.trim().split('\\n')[0].replace(/\\s*¶$/, '').slice(0, 60))];
+  return tops.map((t, i) => ({ name: names[i], px: (tops[i + 1] ?? end) - t }));
+}"""
 
 # The side margins of the last ``@page`` rule that sets a size, in CSS px, (left, right); 0
 # where the rule sets none.
@@ -313,6 +330,14 @@ def print_page(page: Any, out: Path, *, settle: float = 3.0, fit: bool = True) -
         return out
     _print_fitting_sections(page, out, size)
     normalize_pdf(out, extents=ink_extents(out))
+    for name, mm in tall_sections(page, size[0]):
+        log.warning(
+            "print: section %r is about %.0f mm tall, past the tallest page (%d mm), so it breaks across pages, "
+            "and a reader may refuse a page this long anyway. Split it, or move detail to an appendix.",
+            name,
+            mm,
+            MAX_PAGE_MM,
+        )
     for t in wrapped_cells(page, size[0]):
         log.warning(
             "print: table %r (%d columns) wraps on the page: %d header and %d body cell(s) run to a third line. "
@@ -330,11 +355,26 @@ def wrapped_cells(page: Any, width_mm: float) -> list[dict[str, Any]]:
 
     A ten-column table that fits a screen wraps every cell on the reMarkable's page, and a reader cannot scan the row (the eye loses the column). The fix is the author's (split the table, drop a column, a no-break space to keep a phrase whole), so this measures and the caller warns. The measurement lays the page out in a viewport as wide as the sheet's content area (the ``@page`` size less its side margins), under print media, which is the layout the print used; the viewport is left that way, since a print does not read it.
     """
+    _print_viewport(page, width_mm)
+    return page.evaluate(_WRAPPED_CELLS_JS)
+
+
+def _print_viewport(page: Any, width_mm: float) -> None:
+    """Lay *page* out under print media in a viewport as wide as the content area of a *width_mm* sheet (the ``@page`` size less its side margins)."""
     page.emulate_media(media="print", color_scheme="light")
     left, right = page.evaluate(_PAGE_MARGINS_JS)
     width = max(int(round(width_mm * 96 / 25.4 - left - right)), 100)
     page.set_viewport_size({"width": width, "height": 1400})
-    return page.evaluate(_WRAPPED_CELLS_JS)
+
+
+def tall_sections(page: Any, width_mm: float, limit_mm: float = MAX_PAGE_MM) -> list[tuple[str, float]]:
+    """The sections of *page* taller than *limit_mm* when laid out at a *width_mm* sheet under print media, as (name, height in mm).
+
+    A section is one page of the print, so one taller than the tallest page breaks across pages; and readers refuse pages well short of what Chromium can print (see :data:`MAX_PAGE_MM`). The fix is the author's, so this measures and the caller warns. Laid out as :func:`wrapped_cells` does, in one continuous column: the height is close to the printed one, short by whatever the page break adds.
+    """
+    _print_viewport(page, width_mm)
+    sections = page.evaluate(_SECTION_HEIGHTS_JS)
+    return [(s["name"], s["px"] * 25.4 / 96) for s in sections if s["px"] * 25.4 / 96 > limit_mm]
 
 
 def _page_size_mm(page: Any) -> tuple[float, float] | None:

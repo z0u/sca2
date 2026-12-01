@@ -287,3 +287,13 @@ def test_wrapped_cells_names_a_table_that_wraps_on_the_sheet_and_the_print_warns
     report_print.print_page(page, tmp_path / "wide.pdf", settle=0)
     page.close()
     assert "table 'The wide one.' (8 columns) wraps on the page: 8 header and 8 body cell(s)" in caplog.text
+
+
+def test_tall_sections_names_the_sections_past_the_limit(browser):
+    """The long section of a two-section page is about sixty lines tall; at a limit between the two, only it is named."""
+    page = browser.new_page()
+    page.set_content(_SECTIONED)
+    tall = report_print.tall_sections(page, 100, limit_mm=200)
+    page.close()
+    assert [name for name, _ in tall] == ["Long"]
+    assert tall[0][1] > 200

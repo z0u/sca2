@@ -5,7 +5,7 @@ The site is a function of three things: `main`, which production is built from; 
 
 **Why reconcile rather than react.** The arrangement this replaced had three writers of `gh-pages` — a production deploy on push to `main`, a preview deploy per PR event, and a teardown on close — each writing one slice of the branch and leaving the rest alone. Every guard it grew was about the other writers: a lease on the history prune, `force: false` on the deploy, `clean-exclude` on the umbrella directory, and finally a sweep for the previews whose teardown had been overwritten by an in-flight build or never scheduled at all (seven of them by 2026-08-31, two thirds of what the site served). A run that rebuilds everything from current state has no other writers to guard against, and it makes the workflow's single concurrency group safe: a pending run displaced by a newer arrival loses nothing, because the newer run reads the same state, later. `eng/publishing.md` has the longer form.
 
-**What the previous deploy is for.** Each build prints its reports' PDFs (`build_site.PdfMemo`), and the one thing a from-scratch rebuild would waste is those prints: a few seconds each, for every report of every preview, when almost none of them changed. So the run fetches what `gh-pages` serves now and hands each build the matching part of it (the root to production, `pr-preview/pr-<n>/` to that PR, and the root again for a PR to borrow from) as a memo: a manifest beside the PDFs says what each was printed from, and a report whose page and tooling are unchanged keeps its file, or takes production's. The branch stays one commit deep and is still rewritten whole; it is read before it is replaced.
+**What the previous deploy is for.** Each build prints its reports' PDFs (`build_site.PdfMemo`), and the one thing a from-scratch rebuild would waste is those prints: a few seconds each, for every report of every preview, when almost none of them changed. So the run fetches what `gh-pages` serves now and hands each build the matching part of it (the root to production, `pr-preview/pr-<n>/` to that PR, and the root again for a PR to borrow from) as a memo: a manifest beside the PDFs says what each was printed from, and a report whose page and tooling are unchanged keeps its file, or takes production's. The branch stays one commit deep and is still rewritten whole; it is read before it is replaced. With a print shelf configured (`MINI_PRINTS_BUCKET`, `build_site.PrintShelf`), the PDFs live in a public bucket under a key that names what they were printed from, and a build links one there without printing it; the branch then holds only the manifests, and the memo matters only when the shelf can't take a print.
 
 **Snapshots are the one part that carries over.** A tag marks a deliverable, and its snapshot is the site as it stood then: a permalink a post can cite, which stays put while `main` moves on. Its inputs are frozen (the tag names a commit, and that commit's `docs/publish.lock` names an immutable revision of each bundle), so rebuilding it on every run would spend a minute to reproduce the same tree, and would put the snapshot at the mercy of every later run's network and of whether an old lockfile still resolves. So each snapshot records the commit it was built from (`v/<tag>/.snapshot`), and a run copies it forward from the previous deploy when the tag still names that commit. A new tag, or one moved to another commit, is built; one that fails to build keeps its previous copy if it has one, with a warning; a deleted tag is absent from the next deploy. `--rebuild-snapshots` builds them all afresh, for when the build tooling changed in a way an old snapshot should pick up. Only tags whose names are plain path segments get a snapshot.
 
@@ -272,9 +272,16 @@ class Report:
 
 
 def rendered(preview: Path, keys: list[str]) -> list[Report]:
-    """The reports among `keys` that the preview build wrote a page for, and whether it printed their PDF, so a status never links a page that isn't there."""
+    """The reports among `keys` that the preview build wrote a page for, and whether it printed their PDF, so a status never links a page that isn't there.
+
+    A PDF is either beside its page or on the build's print shelf (`build_site.PrintShelf`), which leaves nothing beside the page; the build's manifest (`pdfs.json`) names every report it has a PDF for, wherever the file went.
+    """
+    try:
+        printed = set(json.loads((preview / "pdfs.json").read_text("utf-8")))
+    except OSError, ValueError:
+        printed = set()
     return [
-        Report(key, (preview / key / "report.pdf").is_file())
+        Report(key, key in printed or (preview / key / "report.pdf").is_file())
         for key in keys
         if (preview / key / "index.html").is_file()
     ]
