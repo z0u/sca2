@@ -638,13 +638,21 @@ class TestRender:
 
     def test_captioned_figures_in_an_html_figure_are_sub_figures(self):
         html = to_html(
-            "/// html | figure\n\n![a](a.svg)\n/// caption\nLeft.\n///\n\n"
-            "![b](b.svg)\n/// caption\nRight.\n///\n\n///\n/// caption\nBoth.\n///\n"
+            "//// html | figure\n\n![a](a.svg)\n/// caption\nLeft.\n///\n\n"
+            "![b](b.svg)\n/// caption\nRight.\n///\n\n////\n/// caption\nBoth.\n///\n"
         )
         flat = re.sub(r"\s+", "", html)
         assert flat.startswith('<figure><figure><imgalt="a"')
         assert flat.endswith("</figcaption></figure><figcaption><p>Both.</p></figcaption></figure>")
         assert flat.count("<figcaption>") == 3
+
+    def test_an_html_table_takes_a_caption_block(self):
+        html = to_html('<table class="report-table"><tr><td>1</td></tr></table>\n\n/// caption\nCap.\n///\n')
+        flat = re.sub(r"\s+", "", html)
+        assert (
+            flat
+            == '<figure><tableclass="report-table"><tr><td>1</td></tr></table><figcaption><p>Cap.</p></figcaption></figure>'
+        )
 
 
 class TestSiblingImports:

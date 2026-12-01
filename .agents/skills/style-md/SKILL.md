@@ -51,10 +51,12 @@ The anchor term pools the pull over positions, then over slices.
 ///
 ```
 
-For sub-figures, put the captioned figures in a `/// html | figure` block and the shared caption after it:
+A hand-written HTML table takes a caption block the same way, so it needs no `<figure>` or `<figcaption>` of its own.
+
+For sub-figures, put the captioned figures in an `html | figure` block and the shared caption after it. The outer fence is longer (`////`) so it reads apart from the captions inside it:
 
 ```md
-/// html | figure
+//// html | figure
 
 ![Left panel.](public/a.svg)
 /// caption
@@ -66,7 +68,7 @@ Left.
 Right.
 ///
 
-///
+////
 /// caption
 Both panels.
 ///
