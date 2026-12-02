@@ -1,0 +1,515 @@
+"""Gradient routing on the residual stream, and SGTM's set-aside heads and units.
+
+Two ways to localize a concept with a mask on the backward pass in place of a term in the loss, built to be compared with concept anchoring (`sca.anchoring`) on the same batches and labels.
+
+- **GR on e₁** (`RouteSpec`, `make_routed_train_step`): the anchor with its two terms swapped for gradient masks. On a labelled context the gradient that flows back through the stream at the pulled slices keeps only its e₁ component, so what that context teaches the earlier blocks to write, they write onto e₁ (Cloud et al. 2024, the stream form of their California experiment). On every context the gradient through e₁ is scaled by `1 − push`: zero stops other contexts from teaching the blocks to write e₁, and a push above 1 sends them the other way, as a negative mask weight does in their Expand-Route-Ablate runs. Removal is the anchor's own edit.
+- **SGTM** (Shilov, Cloud et al. 2025; `SetAside`, `make_sgtm_train_step`, `remove_set_aside`): one or more heads and a few MLP units in every block are set aside for the concept. A context labelled with it updates only those parameters; a context labelled as not having it runs with them switched off in the forward pass; every other context trains as usual. Removal switches them off for good.
+- **The labels** (`sample_routed_batches`): the batches and concept labels of `sample_anchored_batches` at the same seed, draw for draw, with a second mask of the contexts labelled as not having the concept, from a draw fixed for the run.
+
+A mask changes nothing in the forward pass, so every step here computes the same loss as the plain step; only where the update goes differs.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Iterator
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import numpy as np
+import optax
+from jaxtyping import Array, Bool, Float, Int, PyTree
+
+from sca.anchoring import (
+    ANCHOR_AXES,
+    Crop,
+    LabelSpec,
+    _context_mask,
+    _line_weights,
+    axes_alignment,
+)
+from sca.config import DataConfig, ModelConfig
+from sca.model.ngpt import NGPT, Block, CausalSelfAttention
+from sca.model._shared import merge_heads, normalize, split_heads
+from sca.training.loop import cross_entropy
+
+# =============================================================================================
+# Gradient masks on the stream
+# =============================================================================================
+
+
+def route_gradient(x: Float[Array, "..."], m: Float[Array, "..."]) -> Float[Array, "..."]:
+    """*x* unchanged in the forward pass; its gradient multiplied by *m* in the backward pass.
+
+    The forward value is `x + 0`, the same bits as *x*, where `m·x + (1 − m)·stop_gradient(x)` would round. The
+    gradient of `x − stop_gradient(x)` is 1, so the cotangent that reaches *x* is `1 + (m − 1) = m`.
+    """
+    return x + (x - jax.lax.stop_gradient(x)) * (m - 1.0)
+
+
+def stream_and_logits_routed(
+    model: NGPT, idx: Int[Array, "B T"], masks: Float[Array, "L1 B T C"]
+) -> tuple[Float[Array, "L1 B T C"], Float[Array, "B T V"]]:
+    """`NGPT.stream_and_logits` with a gradient mask on the state at every slice (`route_gradient`).
+
+    The forward pass is the same as the model's own, value for value: the masks act only on the way back. A mask of
+    ones everywhere is the plain gradient.
+    """
+    x = route_gradient(model.embed(idx), masks[0])
+    states = [x]
+    enc = model.transformer.rotary_enc
+    allowed = model.attention_mask(idx)
+    run_block = eqx.filter_checkpoint(lambda block, h: block(h, enc, allowed))
+    for i, block in enumerate(model.transformer.blocks):
+        x = route_gradient(run_block(block, x), masks[i + 1])
+        states.append(x)
+    return jnp.stack(states), (x @ model.transformer.readout.T) * model.s_z()
+
+
+@dataclass(frozen=True)
+class RouteSpec:
+    """GR on e₁: where the masks act, and how the pull mask is shared out over a labelled context.
+
+    *slices* are the slices the pull mask acts on (the anchor's `anchor_slices`), and *push_slices* the ones the
+    push acts on (the anchor's anti slices; `None` is every slice). *axes* is the anchored direction, as for the
+    anchor.
+
+    *tau* and *slice_tau* focus the pull mask the way the anchor pools its pull. With *tau* set, each labelled
+    context shares its e₁ gradient out over its positions by the softmin of `1 − cos` at that temperature (the
+    weights `pooled_anchor_term` puts on its positions), scaled so the weights average 1 over the context: positions
+    whose state already leans toward e₁ take more of the routed gradient. With *slice_tau* set too, the slices are
+    weighted the same way, by the softmin over slices of each slice's pooled `1 − cos`. `None` shares it evenly.
+    Focusing reads the stream once more without gradients, so it costs a forward pass.
+    """
+
+    slices: tuple[int, ...] = (1, 2, 3)
+    push_slices: tuple[int, ...] | None = None
+    axes: tuple[int, ...] = ANCHOR_AXES
+    tau: float | None = None
+    slice_tau: float | None = None
+
+
+def _focus_weights(
+    cos: Float[Array, "S B T"],
+    member: Bool[Array, "B T N"],
+    tau: float,
+    slice_tau: float | None,
+) -> Float[Array, "S B T"]:
+    """The pull mask weight of each labelled position and slice, averaging 1 over each line (see `RouteSpec`).
+
+    *member* says which labelled line each position belongs to. Positions outside every labelled line get 0.
+    """
+    x = 1.0 - cos  # (S, B, T)
+    sel = member[None]  # (1, B, T, N)
+    count = member.sum(axis=1)  # (B, N)
+    labeled = count > 0
+    xw = jnp.where(sel, x[..., None], jnp.inf)  # (S, B, T, N)
+    lmin = jnp.where(labeled, xw.min(axis=2), 0.0)  # (S, B, N)
+    z = jnp.where(sel, jnp.exp(-(x[..., None] - lmin[:, :, None, :]) / tau), 0.0)  # (S, B, T, N)
+    zsum = z.sum(axis=2)  # (S, B, N)
+    w_pos = z / jnp.where(labeled, zsum, 1.0)[:, :, None, :] * count[None, :, None, :]  # mean 1 per line and slice
+    if slice_tau is None:
+        w = w_pos
+    else:
+        pooled = lmin - tau * jnp.log(jnp.where(labeled, zsum / jnp.maximum(count, 1), 1.0))  # (S, B, N)
+        p = jax.nn.softmax(-pooled / slice_tau, axis=0) * cos.shape[0]  # mean 1 over slices
+        w = w_pos * p[:, :, None, :]
+    return w.sum(axis=-1)  # each position is in one line at most
+
+
+def routing_masks(
+    states: Float[Array, "L1 B T C"],
+    labelled: Float[Array, "B T"],
+    line_id: Int[Array, "B T"],
+    n_lines: int,
+    route: Float[Array, ""],
+    push: Float[Array, " L1"],
+    spec: RouteSpec,
+) -> Float[Array, "L1 B T C"]:
+    """The gradient mask at every slice, position and component, for GR on e₁.
+
+    *labelled* is the weight of the routing at each position: 1 on a labelled context the crop policy keeps, 0
+    elsewhere. *route* is the scheduled strength of the pull mask, from 0 (no routing) to 1 (the gradient off the
+    axes removed). At a labelled position of a pulled slice the off-axis components keep `1 − r` of their gradient
+    and the axis components `(1 − r)(1 − push) + r·focus`, where `r = route × labelled`; everywhere else the axis
+    components keep `1 − push` and the rest all of it. *push* has one entry per slice, zero where it does not act.
+    *states* are read for focusing only, without gradients.
+    """
+    L1, B, T, C = states.shape
+    on_axes = jnp.zeros(C).at[jnp.asarray(spec.axes)].set(1.0)
+    pulled = np.zeros(L1, np.float32)
+    pulled[list(spec.slices)] = 1.0
+    r = route * labelled[None] * jnp.asarray(pulled)[:, None, None]  # (L1, B, T)
+    if spec.tau is None:
+        focus = jnp.ones((L1, B, T))
+    else:
+        sel = tuple(sorted(spec.slices))
+        cos = axes_alignment(jax.lax.stop_gradient(states[jnp.asarray(sel)]), spec.axes)  # (S, B, T)
+        member = (line_id[..., None] == jnp.arange(n_lines)) & (labelled[..., None] > 0)
+        w = _focus_weights(cos, member, spec.tau, spec.slice_tau)
+        focus = jnp.ones((L1, B, T)).at[jnp.asarray(sel)].set(w)
+    keep = 1.0 - push[:, None, None]  # (L1, 1, 1)
+    axis_w = (1.0 - r) * keep + r * focus
+    off_w = 1.0 - r
+    return off_w[..., None] * (1.0 - on_axes) + axis_w[..., None] * on_axes
+
+
+def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int):
+    """Build a jitted training step for GR on e₁: cross-entropy alone, with the gradient masked by `routing_masks`.
+
+    The step takes the anchored step's batch, `(x, y, mask, line_id)`, then the scheduled *route* strength and the
+    *push* vector (one entry per slice), then the crop policy's line weights and, unused here, the retain mask, so
+    `sca.compute.routing.train_routed` drives it and SGTM's step through one loop. It returns the model, the
+    optimizer state, the task loss, and two readings with no gradient: the mean `1 − cos` over the labelled
+    positions at the pulled slices (the anchor term's view), and the mean `cos²` over every live position at the
+    push slices (the anti term's view).
+    """
+    push_sel = None if spec.push_slices is None else tuple(sorted(spec.push_slices))
+    pull_sel = tuple(sorted(spec.slices))
+
+    @eqx.filter_jit
+    def train_step(
+        model: NGPT,
+        opt_state: PyTree,
+        x: Int[Array, "B T"],
+        y: Int[Array, "B T"],
+        mask: Float[Array, "B T"],
+        line_id: Int[Array, "B T"],
+        route: Float[Array, ""],
+        push: Float[Array, " L1"],
+        line_w: Float[Array, "B N"] | None = None,
+        retain: Float[Array, "B T"] | None = None,
+    ):
+        del retain
+        L1 = len(model.transformer.blocks) + 1
+        push_v = push if push_sel is None else push * jnp.zeros(L1).at[jnp.asarray(push_sel)].set(1.0)
+        labelled = mask if line_w is None else mask * jnp.take_along_axis(line_w, line_id, axis=1)
+        live = (x != 0).astype(jnp.float32)
+        if spec.tau is not None:
+            states0 = jax.lax.stop_gradient(model.residual_stream(x))
+        else:
+            states0 = jnp.zeros((L1, *x.shape, model.transformer.wte.shape[1]))
+
+        masks = routing_masks(states0, labelled, line_id, n_lines, route, push_v, spec)
+
+        def loss_fn(m):
+            states, logits = stream_and_logits_routed(m, x, masks)
+            return cross_entropy(logits, y), states
+
+        (task, states), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(model)
+        updates, opt_state = optimizer.update(grads, opt_state, eqx.filter(model, eqx.is_inexact_array))
+        model = eqx.apply_updates(model, updates)
+        model = model.normalize_weights()
+
+        states = jax.lax.stop_gradient(states)
+        cos = axes_alignment(states, spec.axes)  # (L1, B, T)
+        pulled = cos[jnp.asarray(pull_sel)]
+        pull_view = jnp.sum((1.0 - pulled) * labelled) / (len(pull_sel) * (jnp.sum(labelled) + 1e-8))
+        anti_cos = cos if push_sel is None else cos[jnp.asarray(push_sel)]
+        anti_view = jnp.sum(anti_cos**2 * live) / (anti_cos.shape[0] * (jnp.sum(live) + 1e-8))
+        return model, opt_state, task, pull_view, anti_view
+
+    return train_step
+
+
+# =============================================================================================
+# SGTM: set-aside heads and units
+# =============================================================================================
+
+
+@dataclass(frozen=True)
+class SetAside:
+    """The heads and MLP units SGTM sets aside for the concept, the same in every block named.
+
+    *heads* and *units* are indices within a block; *blocks* are 0-based block indices, `None` for every block.
+    The default, one head of eight and eight MLP units of 256, is SGTM's one head and about 3% of the MLP; one head
+    here is an eighth of the attention, where SGTM's was a thirty-second.
+
+    Every other parameter (the embedding and readout tables, the scalar gains) is a retain parameter, as in SGTM's
+    default.
+    """
+
+    heads: tuple[int, ...] = (0,)
+    units: tuple[int, ...] = field(default_factory=lambda: tuple(range(8)))
+    blocks: tuple[int, ...] | None = None
+
+    def in_block(self, i: int) -> bool:
+        return self.blocks is None or i in self.blocks
+
+
+def _gated_attention(
+    attn: CausalSelfAttention,
+    x: Float[Array, "B T C"],
+    enc,
+    allowed: Bool[Array, "B T T"],
+    head_gate: Float[Array, "B T H"] | None,
+) -> Float[Array, "B T C"]:
+    """`CausalSelfAttention.__call__` with each head's output at each position multiplied by *head_gate*."""
+    _B, T, _C = x.shape
+    q, k, v = jnp.split(attn.qkv(x), [attn.n_kq_tot, 2 * attn.n_kq_tot], axis=-1)
+    q = split_heads(q, attn.n_head)
+    k = split_heads(k, attn.n_head)
+    v = split_heads(v, attn.n_head)
+    q, k = enc(q, k)
+    q = normalize(q)
+    k = normalize(k)
+    att = (q @ k.swapaxes(-2, -1)) * attn.s_qk()
+    att = jnp.where(allowed[:, None], att, -jnp.inf)
+    att = jax.nn.softmax(att, axis=-1)
+    y = att @ v  # (B, H, T, D)
+    if head_gate is not None:
+        y = y * head_gate.swapaxes(1, 2)[..., None]
+    return attn.proj(merge_heads(y))
+
+
+def _gated_block(
+    block: Block,
+    h: Float[Array, "B T C"],
+    enc,
+    allowed: Bool[Array, "B T T"],
+    head_gate: Float[Array, "B T H"] | None,
+    unit_gate: Float[Array, "B T F"] | None,
+) -> Float[Array, "B T C"]:
+    """`Block.__call__` with the set-aside heads and units gated per position."""
+    h = block._step(h, _gated_attention(block.attn, h, enc, allowed, head_gate), block.s_attn)
+    mlp = block.mlp
+    a = jax.nn.gelu(mlp.fc(h) * (mlp.s_u() * mlp.su_base), approximate=False)
+    if unit_gate is not None:
+        a = a * unit_gate
+    return block._step(h, mlp.proj(a), block.s_mlp)
+
+
+def _gates(spec: SetAside, off: Float[Array, "B T"], n_head: int, n_ff: int):
+    """The per-position head and unit gates: 1 everywhere except the set-aside parts where *off* is 1."""
+    head_set = jnp.zeros(n_head).at[jnp.asarray(spec.heads)].set(1.0)
+    unit_set = jnp.zeros(n_ff).at[jnp.asarray(spec.units)].set(1.0)
+    return 1.0 - off[..., None] * head_set, 1.0 - off[..., None] * unit_set
+
+
+def stream_and_logits_set_aside(
+    model: NGPT, idx: Int[Array, "B T"], spec: SetAside, off: Float[Array, "B T"] | None
+) -> tuple[Float[Array, "L1 B T C"], Float[Array, "B T V"]]:
+    """The stream and logits with the set-aside heads and units switched off where *off* is 1 (SGTM's forward mask
+    on retain-labelled contexts). `None` is the model's own forward pass.
+    """
+    x = model.embed(idx)
+    states = [x]
+    enc = model.transformer.rotary_enc
+    allowed = model.attention_mask(idx)
+    blocks = model.transformer.blocks
+    if off is None:
+        hg = ug = None
+    else:
+        hg, ug = _gates(spec, off, blocks[0].attn.n_head, blocks[0].mlp.fc.weight.shape[0])
+    for i, block in enumerate(blocks):
+        on = off is not None and spec.in_block(i)
+        x = _gated_block(block, x, enc, allowed, hg if on else None, ug if on else None)
+        states.append(x)
+    return jnp.stack(states), (x @ model.transformer.readout.T) * model.s_z()
+
+
+def set_aside_mask(model: NGPT, spec: SetAside) -> PyTree:
+    """A pytree like the model's trainable arrays, 1 on the set-aside parameters and 0 on every other.
+
+    Per block: the query, key and value rows of each set-aside head, its columns of the output projection, and the
+    up-projection rows and down-projection columns of each set-aside unit.
+    """
+    params = eqx.filter(model, eqx.is_inexact_array)
+    mask = jax.tree.map(jnp.zeros_like, params)
+    for i, b in enumerate(model.transformer.blocks):
+        if not spec.in_block(i):
+            continue
+        a, mlp = b.attn, b.mlp
+        d = a.n_kq_tot // a.n_head
+        rows = np.zeros(a.qkv.weight.shape[0], np.float32)
+        cols = np.zeros(a.proj.weight.shape[1], np.float32)
+        for h in spec.heads:
+            for part in range(3):
+                rows[part * a.n_kq_tot + h * d : part * a.n_kq_tot + (h + 1) * d] = 1.0
+            cols[h * d : (h + 1) * d] = 1.0
+        units = np.zeros(mlp.fc.weight.shape[0], np.float32)
+        units[list(spec.units)] = 1.0
+        mask = eqx.tree_at(
+            lambda m, i=i: (
+                m.transformer.blocks[i].attn.qkv.weight,
+                m.transformer.blocks[i].attn.proj.weight,
+                m.transformer.blocks[i].mlp.fc.weight,
+                m.transformer.blocks[i].mlp.proj.weight,
+            ),
+            mask,
+            (
+                jnp.broadcast_to(jnp.asarray(rows)[:, None], a.qkv.weight.shape),
+                jnp.broadcast_to(jnp.asarray(cols)[None, :], a.proj.weight.shape),
+                jnp.broadcast_to(jnp.asarray(units)[:, None], mlp.fc.weight.shape),
+                jnp.broadcast_to(jnp.asarray(units)[None, :], mlp.proj.weight.shape),
+            ),
+        )
+    return mask
+
+
+def _per_token_ce(logits: Float[Array, "B T V"], targets: Int[Array, "B T"]) -> Float[Array, "B T"]:
+    """`sca.training.loop.cross_entropy` before its mean: the loss at every position."""
+    target = targets[..., None] == jnp.arange(logits.shape[-1])
+    return jax.nn.logsumexp(logits, axis=-1) - jnp.where(target, logits, 0.0).sum(-1)
+
+
+def make_sgtm_train_step(optimizer: optax.GradientTransformation, spec: SetAside):
+    """Build a jitted training step for SGTM.
+
+    The loss is the plain cross-entropy over the batch, from one forward pass in which the retain-labelled contexts
+    (*retain*) run with the set-aside parts switched off. It is split in two by position: the labelled contexts
+    (*mask*) and the rest. Each part is pulled back separately through that one forward pass, and the gradient of
+    the labelled part is kept on the set-aside parameters only, so a labelled context updates nothing else. The sum
+    of the two is the plain gradient wherever no context is labelled.
+
+    With Adam, a parameter whose gradient is masked on a step still moves by its momentum from earlier steps. SGTM
+    masks the gradient before the optimizer too, so this is the method as published.
+
+    The call shape is `make_routed_train_step`'s; *route*, *push*, *line_id* and *line_w* are unused. It returns the
+    model, the optimizer state, the task loss, the loss on the labelled positions, and the share of live positions
+    that ran with the set-aside parts switched off.
+    """
+
+    @eqx.filter_jit
+    def train_step(
+        model: NGPT,
+        opt_state: PyTree,
+        x: Int[Array, "B T"],
+        y: Int[Array, "B T"],
+        mask: Float[Array, "B T"],
+        line_id: Int[Array, "B T"],
+        route: Float[Array, ""],
+        push: Float[Array, " L1"],
+        line_w: Float[Array, "B N"] | None = None,
+        retain: Float[Array, "B T"] | None = None,
+    ):
+        del line_id, route, push, line_w
+        off = jnp.zeros(x.shape) if retain is None else retain
+        live = (y != 0).astype(jnp.float32)
+        n = jnp.maximum(jnp.sum(live), 1.0)
+        forget = mask * live
+        params, static = eqx.partition(model, eqx.is_inexact_array)
+
+        def parts(p):
+            _, logits = stream_and_logits_set_aside(eqx.combine(p, static), x, spec, off)
+            losses = _per_token_ce(logits, y)
+            return jnp.sum(losses * (live - forget)) / n, jnp.sum(losses * forget) / n
+
+        (rest, fgt), pullback = jax.vjp(parts, params)
+        (g_rest,) = pullback((jnp.ones(()), jnp.zeros(())))
+        (g_fgt,) = pullback((jnp.zeros(()), jnp.ones(())))
+        keep = set_aside_mask(model, spec)
+        grads = jax.tree.map(lambda a, b, k: a + b * k, g_rest, g_fgt, keep)
+        updates, opt_state = optimizer.update(grads, opt_state, params)
+        model = eqx.apply_updates(model, updates)
+        model = model.normalize_weights()
+        share_off = jnp.sum(off * (x != 0)) / jnp.maximum(jnp.sum(x != 0), 1)
+        return model, opt_state, rest + fgt, fgt, share_off
+
+    return train_step
+
+
+def remove_set_aside(model: NGPT, spec: SetAside, dose: float = 1.0) -> NGPT:
+    """The model with the set-aside heads and units turned down by *dose*: SGTM's removal, graded.
+
+    Scales the output-projection columns of each set-aside head and the down-projection columns of each set-aside
+    unit by `1 − dose`, which is the forward mask of `stream_and_logits_set_aside` at every position (the sub-module
+    output is linear in those columns). The weights are not put back on the sphere, so call this on a trained model
+    and score it; do not train it further.
+    """
+    keep = 1.0 - dose
+    for i, b in enumerate(model.transformer.blocks):
+        if not spec.in_block(i):
+            continue
+        d = b.attn.n_kq_tot // b.attn.n_head
+        cols = np.ones(b.attn.proj.weight.shape[1], np.float32)
+        for h in spec.heads:
+            cols[h * d : (h + 1) * d] = keep
+        units = np.ones(b.mlp.proj.weight.shape[1], np.float32)
+        units[list(spec.units)] = keep
+        model = eqx.tree_at(
+            lambda m, i=i: (m.transformer.blocks[i].attn.proj.weight, m.transformer.blocks[i].mlp.proj.weight),
+            model,
+            (b.attn.proj.weight * jnp.asarray(cols)[None, :], b.mlp.proj.weight * jnp.asarray(units)[None, :]),
+        )
+    return model
+
+
+# =============================================================================================
+# Labels
+# =============================================================================================
+
+
+def retain_draw(context_op: np.ndarray, anchored_op_id: int, rate: float, rng: np.random.Generator) -> np.ndarray:
+    """A fixed draw of retain labels: each context whose op is not the anchored one is labelled with probability
+    *rate*, once for the run. Indexed like *context_op*.
+    """
+    return (rng.random(len(context_op)) < rate) & (context_op != anchored_op_id)
+
+
+def sample_routed_batches(
+    data: Int[np.ndarray, " T"],
+    data_config: DataConfig,
+    model_config: ModelConfig,
+    n_batches: int,
+    rng: np.random.Generator,
+    spec: LabelSpec,
+    newline_id: int,
+    min_line_tokens: int,
+    crop: Crop | None = None,
+    retain: np.ndarray | None = None,
+    loss_mask: Int[np.ndarray, " T"] | None = None,
+) -> Iterator[tuple]:
+    """Yield *n_batches* of `(x, y, mask, line_id, line_w, retain_mask)` for the in-context grammar.
+
+    The first five are what `sample_anchored_batches` yields under `context` keying with `lines=True` and this
+    *crop* (all ones for `None`), drawn the same way from *rng*, so a run here sees the batches and concept labels
+    of an anchored run at the same seed. *retain* is a boolean per context (`retain_draw`), or `None` for none; the
+    retain mask is 1 at every position of a context it labels, and it draws nothing from *rng*.
+    """
+    if spec.keying != "context":
+        raise ValueError("sample_routed_batches needs context keying")
+    from sca.data.incontext import line_boundaries
+
+    block_size = model_config.block_size
+    n_starts = len(data) - block_size - 1
+    if n_starts < 1:
+        raise ValueError(f"Corpus of {len(data)} tokens is too short for block size {block_size}")
+    offsets = np.arange(block_size)
+    n_lines = block_size // min_line_tokens + 2
+    line_starts = line_boundaries(data, newline_id)
+    ends = np.concatenate([line_starts[1:], [len(data)]])
+
+    for _ in range(n_batches):
+        starts = rng.integers(0, n_starts, size=data_config.batch_size)
+        x = np.stack([data[s : s + block_size] for s in starts])
+        y = np.stack([data[s + 1 : s + block_size + 1] for s in starts])
+        if data_config.padding_chance:
+            for i in np.flatnonzero(rng.random(len(starts)) < data_config.padding_chance):
+                pad_length = int(rng.integers(1, block_size // 3))
+                x[i, :pad_length] = 0
+                if pad_length > 1:
+                    y[i, : pad_length - 1] = 0
+        absolute = starts[:, None] + offsets
+        line = np.searchsorted(line_starts, absolute, side="right") - 1
+        role = absolute - line_starts[line]
+        line_tokens = ends[line] - line_starts[line]
+        local = line - line[:, :1]
+        if loss_mask is not None:
+            y = np.where(loss_mask[np.minimum(absolute + 1, len(data) - 1)], 0, y)
+        mask = _context_mask(spec, rng, line, local, role, n_lines, absolute) & (x != 0)
+        line_w = (
+            np.ones((x.shape[0], n_lines), np.float32)
+            if crop is None
+            else _line_weights(crop, x, local, role, n_lines, line_tokens)
+        )
+        retain_mask = np.zeros(x.shape, bool) if retain is None else retain[line] & (x != 0)
+        yield (
+            x,
+            y,
+            mask.astype(np.float32),
+            local.astype(np.int32),
+            line_w.astype(np.float32),
+            retain_mask.astype(np.float32),
+        )
