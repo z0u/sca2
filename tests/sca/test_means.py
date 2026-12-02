@@ -1,0 +1,112 @@
+"""The mean-difference term: zero without labels, a hand computation at τ = ∞, and the step around it."""
+
+import equinox as eqx
+import jax.numpy as jnp
+import numpy as np
+import optax
+
+from sca.means import make_mean_difference_train_step, mean_difference_term
+from sca.sparing import make_spared_train_step
+from tests.sca.test_routing import leaves_close, model
+from tests.sca.test_sparing import batch
+
+
+def _states(x):
+    states, _ = model().stream_and_logits(x)
+    return states[1:4], (x != 0).astype(jnp.float32)
+
+
+def test_no_labelled_line_means_no_term():
+    x, y, mask, line_id, line_w, _ = batch()
+    states, live = _states(x)
+    none = jnp.zeros_like(mask)
+    assert float(mean_difference_term(states, none, line_id, 6, 0.1, live)) == 0.0
+
+
+def test_the_term_at_infinite_tau_is_the_cosine_of_the_difference_of_plain_means():
+    x, y, mask, line_id, line_w, _ = batch()
+    assert mask.any()
+    states, live = _states(x)
+    s, m, lid, lv = (np.asarray(a) for a in (states, mask, line_id, live))
+    member = (lid[..., None] == np.arange(6)) & (m[..., None] > 0)  # (B, T, N)
+    labeled = member.sum(1) > 0  # (B, N)
+    per_line = np.einsum("btn,lbtc->lbnc", member, s) / np.maximum(member.sum(1), 1)[None, :, :, None]
+    z_c = per_line[:, labeled].mean(axis=1)  # (L, C)
+    unl = lv * ~(member & labeled[:, None, :]).any(-1)
+    z_nc = np.einsum("bt,lbtc->lc", unl, s) / unl.sum()
+    d = z_c - z_nc
+    expected = float((1.0 - d[:, 0] / np.linalg.norm(d, axis=-1)).mean())
+    got = float(mean_difference_term(states, mask, line_id, 6, float("inf"), live))
+    assert np.isclose(got, expected, rtol=1e-5)
+
+
+def test_sharper_tau_pools_toward_the_best_aligned_position():
+    """At a finite τ the labelled lines' states are pooled where cos is highest; the term stays finite and bounded."""
+    x, y, mask, line_id, line_w, _ = batch()
+    states, live = _states(x)
+    vals = [float(mean_difference_term(states, mask, line_id, 6, t, live)) for t in (float("inf"), 1.0, 0.1, 0.01)]
+    assert all(np.isfinite(vals)) and all(0.0 <= v <= 2.0 for v in vals)
+    assert not np.isclose(vals[0], vals[-1])
+
+
+def test_omega_zero_is_the_spared_step():
+    x, y, mask, line_id, line_w, spare = batch()
+    opt = optax.adam(1e-2)
+    m0 = model()
+    s0 = opt.init(eqx.filter(m0, eqx.is_inexact_array))
+    a, _, ta, aa, na = make_spared_train_step(
+        opt, tau=0.1, n_lines=6, slices=(1, 2, 3), pool_slices=True, slice_tau=0.1
+    )(m0, s0, x, y, mask, line_id, jnp.asarray(0.5), jnp.asarray(0.2), line_w, spare)
+    b, _, tb, ab, nb, om = make_mean_difference_train_step(opt, 0.0, tau=0.1, n_lines=6, slices=(1, 2, 3), pool_slices=True, slice_tau=0.1)(m0, s0, x, y, mask, line_id, jnp.asarray(0.5), jnp.asarray(0.2), line_w, spare)  # fmt: skip
+    leaves_close(a, b, rtol=1e-6, atol=1e-7)
+    assert np.allclose([ta, aa, na], [tb, ab, nb], rtol=1e-6) and 0.0 <= float(om) <= 2.0
+
+
+def test_the_term_trains_down():
+    """Steps on the term alone (no task gradient worth the name) lower its reading on the same batch."""
+    x, y, mask, line_id, line_w, spare = batch()
+    opt = optax.adam(1e-2)
+    m = model()
+    s = opt.init(eqx.filter(m, eqx.is_inexact_array))
+    step = make_mean_difference_train_step(opt, 50.0, tau=0.1, n_lines=6, slices=(1, 2, 3))
+    readings = []
+    for _ in range(12):
+        m, s, _, _, _, om = step(m, s, x, y, mask, line_id, jnp.asarray(1.0), jnp.asarray(0.0), line_w, spare)
+        readings.append(float(om))
+    assert readings[-1] < readings[0]
+
+
+def test_train_spared_with_omega_runs(tmp_path):
+    from sca.anchoring import AnchorSpec, AntiSpec
+    from sca.compute.data_pipelines import save_data
+    from sca.compute.sparing import train_spared
+    from sca.config import CorpusMetadata, TokenizerConfig
+    from tests.sca.test_routing import NEWLINE, corpus, spec_of, training_config
+
+    data, ops = corpus(120)
+    metadata = CorpusMetadata(
+        tokenizer_config=TokenizerConfig(vocabulary=[str(i) for i in range(30)]), total_tokens=len(data),
+        total_chars=len(data), sources=[],
+    )  # fmt: skip
+    save_data(data, metadata, tmp_path / "corpus")
+    tokens = np.array([[5, 6, 7, NEWLINE]] * 2, dtype=np.int32)
+    _, metrics, traj = train_spared(
+        training_config(),
+        tmp_path / "corpus",
+        anchor=AnchorSpec(peak=1.0, warmup_epochs=1, anneal_start=5, anneal_end=6, tau=0.1, pool_slices=True,
+                          slice_tau=0.1, tau_start=1.0, tau_anneal_end=2),
+        anti=AntiSpec(lam=1.0, peak_ratio=1.0, hold_ratio=0.5, anneal_end=3, anchor_anneal_start=5,
+                      anchor_anneal_end=6, hold=(0.2, 0.1, 0.05)),
+        spare=np.zeros(len(ops), bool),
+        label_p=spec_of(ops),
+        probe_tokens=tokens,
+        probe_weights=np.array([1.0, 0.0]),
+        newline_id=NEWLINE,
+        min_line_tokens=8,
+        checkpoint_dir=tmp_path / "run",
+        anchor_slices=(1, 2, 3),
+        crop="whole",
+        traj_stride=5,
+        omega=1.0,
+    )  # fmt: skip
+    assert len(metrics) == 6 and np.isfinite(traj["omega"]).all() and traj["omega"].max() > 0

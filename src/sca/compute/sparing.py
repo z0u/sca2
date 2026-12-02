@@ -10,6 +10,7 @@ trained, stays as it is; the fallback control and the embedding constraint are n
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import equinox as eqx
@@ -35,6 +36,7 @@ from sca.config import TrainingConfig
 from sca.data.batches import batches_per_epoch, sample_batches, split_data
 from sca.model import LanguageModel, build_model
 from sca.routing import sample_routed_batches
+from sca.means import make_mean_difference_train_step
 from sca.sparing import make_spared_train_step
 from sca.training.loop import eval_step
 from sca.training.metrics import TrainingMetrics
@@ -67,8 +69,12 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
     stop_epoch: int | None = None,
     keep_epochs: tuple[int, ...] = (),
     resume_from: Path | None = None,
+    omega: float = 0.0,
 ) -> tuple[LanguageModel, list[TrainingMetrics], dict[str, np.ndarray]]:
     """Train with the anchor and an anti term that leaves the *spare* contexts out, recording the anchored trajectory.
+
+    *omega* above zero adds the mean-difference term (`sca.means`) at that multiple of the anchor weight; the
+    trajectory then carries its reading as `omega`.
 
     *spare* is a boolean per context, indexed like the labels' `context_op` (`sca.sparing.spare_draw` for the
     oracle's set). Every other argument is `train_anchored`'s, for a pooled anchor (`anchor.tau` set) under `context`
@@ -91,7 +97,8 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
     optimizer = configure_optimizer(model, config.optimizer, schedule)
     opt_state = optimizer.init(eqx.filter(model, eqx.is_inexact_array))
     n_lines = config.model.block_size // min_line_tokens + 2
-    step_fn = make_spared_train_step(
+    make_step = make_spared_train_step if omega == 0 else partial(make_mean_difference_train_step, omega=omega)
+    step_fn = make_step(
         optimizer,
         tau=anchor.tau,
         n_lines=n_lines,
@@ -102,7 +109,8 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
         slice_tau=anchor.slice_tau,
         scheduled_tau=anchor.scheduled_tau,
     )
-    train_steps = _scanned(lambda *a, **kw: (*step_fn(*a, **kw), 0.0, 0.0, 0.0), SCAN_STEPS, anchor.scheduled_tau)
+    extra = (0.0,) * (3 if omega == 0 else 2)  # outputs to the six the scan expects
+    train_steps = _scanned(lambda *a, **kw: (*step_fn(*a, **kw), *extra), SCAN_STEPS, anchor.scheduled_tau)
 
     val_rng = np.random.default_rng(config.seed + 10_000)
     val_batches = list(sample_batches(val_data, config.data, config.model, max(n_val_batches, val_length), val_rng))
@@ -110,12 +118,16 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
     tokens_per_epoch = epoch_length * config.data.batch_size * config.model.block_size
     all_metrics: list[TrainingMetrics] = []
     keys = ("step", "epoch", "lr", "weight", "anti_weight", "m_op1", "m_span", "alpha_op1")
-    traj: dict[str, list] = {k: [] for k in (*keys, "val_loss", "anchor", "anti", "pi", "alpha_roles", "m_line")}
+    traj: dict[str, list] = {
+        k: [] for k in (*keys, "val_loss", "anchor", "anti", "pi", "alpha_roles", "m_line", "omega")
+    }
     if anchor.scheduled_tau:
         traj["tau"] = []
     step = 0
 
-    def record(step: int, weight: float, anti_weight, anchor_loss: float, anti_loss: float) -> None:
+    def record(
+        step: int, weight: float, anti_weight, anchor_loss: float, anti_loss: float, omega_loss: float = 0.0
+    ) -> None:
         alpha = alignment(model, probe_tokens, axes=anchor.axes)[:, :, :PROMPT_SPAN]
         m = margin(alpha, probe_weights)
         m_op1 = float(m[:, 0].mean())
@@ -138,6 +150,7 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
         traj["val_loss"].append(float(np.mean([float(eval_step(model, x, y)) for x, y in val_batches])))
         traj["anchor"].append(anchor_loss)
         traj["anti"].append(anti_loss)
+        traj["omega"].append(omega_loss)
         emit_metrics(m_op1=m_op1, m_span=m_span, m_line=m_line)
         if on_record is not None:
             on_record(len(traj["step"]) - 1, model)
@@ -161,9 +174,9 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
         if start in keep_epochs:
             save_checkpoint(model, config, all_metrics[-1], kept_checkpoint_dir(checkpoint_dir, start))
 
-    anchor_losses, anti_losses = [0.0], [0.0]
+    anchor_losses, anti_losses, omega_losses = [0.0], [0.0], [0.0]
     for epoch in range(start, end):
-        train_losses, anchor_losses, anti_losses = [], [], []
+        train_losses, anchor_losses, anti_losses, omega_losses = [], [], [], []
         batches = sample_routed_batches(
             train_data,
             config.data,
@@ -195,15 +208,16 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
                 np.nan_to_num(np.asarray(taus + [taus[-1]] * pad, np.float32), nan=1.0, posinf=1.0),
                 np.arange(SCAN_STEPS) < n,
             )
-            loss, anchor_loss, anti_loss, *_ = np.asarray(outs[:n]).T.tolist()
+            loss, anchor_loss, anti_loss, omega_loss, *_ = np.asarray(outs[:n]).T.tolist()
             train_losses += loss
             anchor_losses += anchor_loss
             anti_losses += anti_loss
+            omega_losses += omega_loss
             step += n
             emit_metrics(loss=loss[-1], anchor=anchor_loss[-1], anchor_weight=weights[-1])
             emit_progress(step, total_steps)
             if step % traj_stride == 0:
-                record(step, weights[-1], anti_weights[-1], anchor_loss[-1], anti_loss[-1])
+                record(step, weights[-1], anti_weights[-1], anchor_loss[-1], anti_loss[-1], omega_loss[-1])
         drawn.join()
         assert next(batches, None) is None
 
@@ -241,7 +255,14 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
                 "metrics": all_metrics,
             },
         )
-    record(step, float(anchor(end)), _anti_at(anti, end), float(np.mean(anchor_losses)), float(np.mean(anti_losses)))
+    record(
+        step,
+        float(anchor(end)),
+        _anti_at(anti, end),
+        float(np.mean(anchor_losses)),
+        float(np.mean(anti_losses)),
+        float(np.mean(omega_losses)),
+    )
     if all_metrics:
         save_checkpoint(model, config, all_metrics[-1], checkpoint_dir)
     return model, all_metrics, {k: np.asarray(v, dtype=np.float32) for k, v in traj.items()}

@@ -70,9 +70,11 @@ KEEP = fl.KEEP
 CONDITIONS: dict[str, dict[str, Any]] = {
     "spared-oracle": {"spare": "oracle", "anchor": {}},
     "early-pull": {"spare": None, "anchor": {"warmup_epochs": 10.0}},
+    "mean-diff": {"spare": None, "anchor": {}, "omega": 1.0},
 }
 """Each condition: which contexts the anti term spares (`oracle` for every true `difference` context, `None` for
-none, the anchored step as it stands), and the `AnchorSpec` fields it changes from the recipe of record."""
+none, the anchored step as it stands), the `AnchorSpec` fields it changes from the recipe of record, and `omega`,
+the weight of the mean-difference term (`sca.means`) as a multiple of the anchor weight (absent or zero for none)."""
 
 BUDGET_USD = 2
 """Four runs to epoch 400 on an L40S (about a quarter dollar each), and their measurements: the low-runs suite on the
@@ -170,6 +172,7 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, anchor_slices, 
         anchor=AnchorSpec(**(anchor | condition["anchor"])),
         anti=AntiSpec(**anti),
         spare=spare,
+        omega=float(condition.get("omega", 0.0)),
         label_p=spec,
         probe_tokens=probe_tokens,
         probe_weights=weights,
@@ -319,7 +322,7 @@ def smoke(ctx: Ctx) -> dict:
     return run(ctx, seeds=SEEDS[:1], epochs=8, keep=(2, 4), publishes=False)
 
 
-STAGE = "run"
+STAGE = "smoke"
 """Which entry `main` runs: `smoke` or `run`."""
 
 
