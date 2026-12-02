@@ -526,7 +526,7 @@ Both runs end in the normal range on every measurement. Raw removal is {both(NEW
 
 The e₁ share of the evidence stays at {num(np.mean([NEW[lab]["e₁ share"] for lab in of_condition("spared-oracle")]))} on both runs, where every reference run sits, low and normal alike. The labelled gap stays too, at {both((NEW[lab]["labelled gap"] for lab in of_condition("spared-oracle")), ".3f")}, in the middle of the fixed 1/50 reference range. Along training, it opens by epoch 32 and widens over the anneal, as the gaps of the reference runs do.
 
-So the lever seems not to have moved the evidence. With the anti term lifted from every `difference` context, the writer still puts a little more e₁ on the contexts it is pulled on than on the rest, so the gap must come from the pull itself. The writer fits the two percent of `difference` contexts that the pull reaches a little more closely than the unlabelled ones, whether or not the anti term presses on those.
+So the lever seems not to have moved the evidence. With the anti term lifted from every `difference` context, the writer still puts a little more e₁ on the contexts it is pulled on than on the rest, so the gap must come from the pull itself. The writer fits the two percent of `difference` contexts that the pull reaches a little more closely than the unlabelled ones, whether or not the anti term counters those.
 
 The e₁ share did not move either, so the division of the evidence between e₁ and the off-axis direction seems to be set by the task loss, not by what the anti term touches.
 
