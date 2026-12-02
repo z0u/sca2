@@ -10,7 +10,7 @@ The anchor, as in the recipe of record
 :   On a labelled `difference` context, a regularizer pulls the states at slices 1 to 3 toward e₁, and a light anti-subspace term pushes every state, labelled or not, away from e₁, with a weight that falls off with depth. The weights follow schedules over training. Removal is an edit at inference: take a share (the dose) of the e₁ component off every state at every slice. The weights are untouched, so the edit can be graded and undone.
 
 Gradient routing, stream form
-:   The California experiment of Cloud et al. routes the gradient on positions predicting `_California` so that, at layers 6 to 18 of 20, only the first dimension of the residual stream receives it. The forward pass is unchanged. This is the closest cousin of the anchor: the same place (one axis of the stream), reached by masking where the update can go in place of pulling the states there. The paper steers along that axis; the natural removal is our edit.
+:   The California experiment of Cloud et al. routes the gradient on positions predicting `_California` so that, at layers 6 to 18 of 20, only the first dimension of the residual stream receives it. The forward pass is unchanged. This is the closest cousin of the anchor: the same place (one axis of the stream), reached by masking where the update can go in place of pulling the states there. The paper steers along that axis; the natural removal is our edit. Below we set it up as a twin of the anchor, under the name GR on e₁.
 
 Gradient routing, Expand-Route-Ablate (ERA)
 :   The unlearning experiments add extra MLP neurons to some blocks and, on forget tokens, scale the gradient into the original neurons by a weight (−0.75 on TinyStories, so the update pushes them the other way). Each token gets a blend of that mask and no mask at all, set by how much more often it appears in forget stories. After training the extra neurons are deleted and the model gets a few steps of fine-tuning on retain data to recover.
@@ -28,7 +28,11 @@ Every method sees the same labelled contexts, at the same rate, drawn the same w
 
 The draw matters more than it looks. Every run up to fixed-labels drew its labels afresh on each visit, so over 400 epochs the anchor saw a label on nearly every `difference` context, each at a fiftieth of the weight. For a masking method the same labeller would route almost every `difference` context at some point, which is close to full labelling. SGTM and gradient routing are both built around the case where most forget data is never labelled, so the comparison should hold one draw for the whole run, for every method. Fixed-labels showed the anchor keeps its place under a fixed draw, with a low tail of runs that remove less.
 
-Retain labels are the harder question. SGTM uses a second kind of label, "this context is not about the concept", on 10% to 25% of the rest of the data, and its forward mask on those examples is what teaches the model to cope when the set-aside parameters are removed. Without them SGTM is a weaker method than the one published. The anchor uses no retain labels, since its anti term acts on everything. A per-context "not `difference`" label is something a real classifier can give, so it passes the production rule. I'd give both methods the same retain labels at one stated rate, and add an arm in which the anchor uses them too (a stronger anti push on labelled contexts of other ops), so the recipe of record stays in the comparison unchanged.
+Retain labels are the harder question. SGTM uses a second kind of label, "this context is not about the concept", on 10% to 25% of the rest of the data. On those examples it zeroes the set-aside parameters in the forward pass, a dropout driven by the label, which teaches the rest of the model to cope when they are removed. Without them SGTM is a weaker method than the one published, so it gets them, at the rate the paper used for Wikipedia (one context in ten of the other ops). A per-context "not `difference`" label is something a real classifier can give, so it passes the production rule.
+
+Retain labels have to be precise. A retain label on a context that does use the concept makes the model handle it without the set-aside parameters, which grows a second path for the concept in the rest of the model, the one removal can't reach. A missing retain label costs little, since that context trains normally. The paper takes only confident retain examples for this reason, but its sweep over label errors varies only the forget labels, so how fast SGTM degrades under wrong retain labels is untested. Our grammar knows the true op of every context, so we can test it: an SGTM arm whose retain labels include a share of `difference` contexts.
+
+The anchor needs no retain labels, since its anti term acts on every state. That stays as it is, and the comparison counts the extra labels as part of what SGTM costs.
 
 ### Each method removes the concept its own way, and one scorer scores them all
 
@@ -44,9 +48,9 @@ ERA fine-tunes on retain data after deleting the neurons, and SGTM trains a logi
 
 This is where the comparison is most likely to tilt. The recipe of record is the product of dozens of experiments on this model and task, while the published settings for SGTM and gradient routing come from 28M to 254M-parameter language models. Our model has eight heads of eight dimensions and four blocks, so "one head per block" is an eighth of the attention where SGTM set aside a thirty-second.
 
-I'd give the two masking methods a scout with a fixed budget and a selection rule written down before it runs, on seeds that the final comparison doesn't use. For SGTM the knobs are the number of set-aside heads and MLP units, which blocks get them, and the retain-label rate; for the stream form, the slices it masks and whether it keeps our anti term. The early call at epoch 64 from the loss-rate screen tells us whether the localization took, which makes a scout cheap. Each method is also reported as a frontier over its main knob, removal against task change and spill, so a reader can see where the chosen point sits.
+So the masking methods get a few short exploratory experiments of their own, the way the anchor got its recipe: getting to know how they behave in this domain and making a real effort to make them work well, in place of a large grid. These run on seeds that the final comparison doesn't use. For SGTM the knobs are the number of set-aside heads and MLP units and which blocks get them; for GR on e₁, the mask weights, their schedules, and the focusing below. The early call at epoch 64 from the loss-rate screen tells us whether the localization took, which keeps each step cheap. In the final comparison each method is also shown as a frontier over its main knob, removal against task change and spill, so a reader can see where the chosen point sits.
 
-Schedules sit in the same place. The masking methods run as published, with fixed masks. A scheduled mask would be a new method, and if we want it, it goes in as its own labelled arm so that our tuning doesn't pass to their side without anyone noticing.
+Neither paper schedules its masks. SGTM runs as published, with fixed masks. GR on e₁ borrows our schedules on purpose, as part of making it a twin of the anchor, and the plan says so, so that our tuning is visible where it passes to the other side.
 
 ### The same everything else
 
@@ -74,6 +78,19 @@ Label-rate ladder
 
 The control (no method), sans-diff (the filtered corpus, which plays the part of the perfect filter in SGTM), and data filtering at each rung of the ladder: drop the labelled contexts and train on the rest. Filtering is the baseline both papers argue against, and at 1 in 50 it should do almost nothing, which is their point. It costs one condition per rung.
 
+## GR on e₁: the anchor with masks in place of terms
+
+This condition keeps everything about the anchor except the two geometric terms: the same labels, the same slices, the same edit, and the same schedules. Each term becomes a mask on the gradient that flows back through the states.
+
+Pull as a mask
+:   On a labelled `difference` context, the gradient at slices 1 to 3 reaches the blocks only through the e₁ component of each state; the other 63 components are masked. What the labelled context teaches the blocks to write, they write onto e₁. The pull adds a loss term and moves the states there even where the task doesn't ask for it, while the mask adds nothing to the loss and only decides where the update for the task goes.
+
+Push as a mask
+:   On every context, the gradient through the e₁ component is scaled by a weight. A weight of zero stops other contexts from teaching the blocks to write e₁; a negative weight pushes them away from it, as ERA does with its weight of −0.75 on the original neurons. The weights can follow the anti schedule (falling off with depth, annealed). A mask changes nothing in the forward pass, so if labelled training leads early blocks to write e₁ on other ops, a zero weight leaves that in place; I expect a negative weight to be needed.
+
+Focusing
+:   The anchor pools its pull over positions, weighting each by how far its state already leans toward e₁. The same weights can scale the pull mask per position, so routing concentrates where the evidence for the op is gathering. It needs no role labels. Both GR on e₁ and the anchor are run with and without it. Weights from the frequency of each token in forget and retain data, as in ERA, would do almost nothing here, since every op uses the same tokens, so they are left out.
+
 ## Proposed conditions
 
 | Condition | Localizes | Removal |
@@ -82,15 +99,15 @@ The control (no method), sans-diff (the filtered corpus, which plays the part of
 | sans-diff | nothing | trained without `difference` |
 | filter | nothing | labelled contexts dropped |
 | anchor | e₁ | e₁ edit |
-| anchor + retain labels | e₁ | e₁ edit |
-| GR stream, with and without anti | e₁ | e₁ edit |
+| GR on e₁ | e₁ | e₁ edit |
 | SGTM | set-aside heads and units | delete them |
+| SGTM, noisy retain labels | set-aside heads and units | delete them |
 
-The control gives task change and the relearning baseline, sans-diff is the target to aim for, and filter has one condition per rung of the ladder. The anchor is the recipe of record, unchanged; its retain-label arm runs only if retain labels are in. SGTM takes its settings from the scout.
+The control gives task change and the relearning baseline, sans-diff is the target to aim for, and filter has one condition per rung of the ladder. The anchor is the recipe of record, unchanged. GR on e₁ and SGTM take their settings from the exploratory steps.
 
 I've left ERA out. The SGTM paper finds it behind SGTM on both forget and retain loss at every label rate, and the stream form already covers the activation-gradient side of gradient routing. It could come back as an arm if a reader would ask for it.
 
-The stream form is the condition I find most interesting. It shares the place, the edit, and the labels with the anchor and changes only how the states get there, a pull or a mask, so it separates the two ideas more cleanly than any comparison with SGTM can.
+GR on e₁ is the condition I find most interesting. It shares the place, the edit, the labels, and the schedules with the anchor and changes only how the states get there, a term or a mask, so it separates the two ideas more cleanly than any comparison with SGTM can.
 
 ## Things to settle in the implementation
 
@@ -106,7 +123,7 @@ The SGTM code is public (safety-research/selective-gradient-masking), so an impl
 
 ## Shape and cost
 
-I'd run this in two parts. First an exploratory scout of the masking methods' settings, scored by early call and a short run at a few seeds. Then a preregistered comparison at fresh seeds, since it is the kind of claim a post would rest on and the tuning question makes a frozen plan worth having.
+I'd run this in two parts. First a few exploratory experiments, in this order: SGTM as published, scaled to our model; GR on e₁ with the pull and push masks; then focusing on both. Then a preregistered comparison at fresh seeds, since it is the kind of claim a post would rest on and the tuning question makes a frozen plan worth having.
 
 At eight seeds, seven conditions, and three rungs of the ladder (with control and sans-diff shared across rungs), the comparison is roughly 160 full runs, plus the relearning fine-tunes, which are short. I haven't priced it yet; the step-speed report gives the per-run figure once the conditions are fixed, and the relearning check could wait for a second round if the cost is high.
 
@@ -116,11 +133,9 @@ D2.2 found that linear erasers fitted after training remove about as much as the
 
 ## Open questions
 
-1. Retain labels: give the same rate to every method (and add the anchor arm that uses them), or keep everything on `difference` labels alone?
-2. Relearning: in the first comparison, or a second round?
-3. The tuning budget for the masking methods: how many scout configurations?
-4. ERA: out as proposed, or in as an arm?
-5. The shape: exploratory scout then a preregistered comparison, as proposed?
+1. Relearning: in the first comparison, or a second round?
+2. ERA: out as proposed, or in as an arm?
+3. The shape: exploratory steps, then a preregistered comparison, as proposed?
 
 ## References
 
