@@ -90,9 +90,12 @@ def make_mean_difference_train_step(
     slice_tau: float | None = None,
     scheduled_tau: bool = False,
     after_token: int | None = None,
+    pull: float = 1.0,
 ):
     """Build a jitted training step: the spared step (`sca.sparing.make_spared_train_step`) plus the mean-difference
-    term at *omega* times the anchor weight, over the pulled *slices* at the pull's position temperature.
+    term at *omega* times the anchor weight, over the pulled *slices* at the pull's position temperature. *pull*
+    scales the anchor term itself (zero replaces the pull with the mean-difference term; the anchor reading is still
+    returned).
 
     *after_token* narrows z_¬c to the positions that follow that token (the answers, after `=`): the oracle form,
     which knows the grammar's syntax. `None` is the plain mean over every unlabelled position.
@@ -139,7 +142,7 @@ def make_mean_difference_train_step(
             means = mean_difference_term(pulled, mask, line_id, n_lines, tau_now, live, axes, contrast)
             repelled = _take_slices(states, anti_sel)
             anti = anti_subspace_term(repelled, kept, axes)
-            loss = task + weight * anchor + omega * weight * means
+            loss = task + pull * weight * anchor + omega * weight * means
             if anti_weight.ndim == 0:
                 return loss + anti_weight * anti, (task, anchor, anti, means)
             weighted = anti_subspace_term(repelled, kept, axes, slice_w=anti_weight)

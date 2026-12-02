@@ -1,6 +1,7 @@
 """The mean-difference term: zero without labels, a hand computation at τ = ∞, and the step around it."""
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import numpy as np
 import optax
@@ -71,6 +72,25 @@ def test_omega_zero_is_the_spared_step():
     b, _, tb, ab, nb, om = make_mean_difference_train_step(opt, 0.0, tau=0.1, n_lines=6, slices=(1, 2, 3), pool_slices=True, slice_tau=0.1)(m0, s0, x, y, mask, line_id, jnp.asarray(0.5), jnp.asarray(0.2), line_w, spare)  # fmt: skip
     leaves_close(a, b, rtol=1e-6, atol=1e-7)
     assert np.allclose([ta, aa, na], [tb, ab, nb], rtol=1e-6) and 0.0 <= float(om) <= 2.0
+
+
+def test_pull_zero_drops_the_anchor_term_from_the_update():
+    """With the pull scaled to zero the anchor weight no longer moves the update; the anchor reading is still returned."""
+    x, y, mask, line_id, line_w, spare = batch()
+    opt = optax.adam(1e-2)
+    m0 = model()
+    s0 = opt.init(eqx.filter(m0, eqx.is_inexact_array))
+    step = make_mean_difference_train_step(opt, 1.0, tau=0.1, n_lines=6, slices=(1, 2, 3), pull=0.0)
+    a, _, _, aa, _, _ = step(m0, s0, x, y, mask, line_id, jnp.asarray(0.5), jnp.asarray(0.0), line_w, spare)
+    b, *_ = step(m0, s0, x, y, mask, line_id, jnp.asarray(5.0), jnp.asarray(0.0), line_w, spare)
+    assert float(aa) > 0.0
+    full = make_mean_difference_train_step(opt, 1.0, tau=0.1, n_lines=6, slices=(1, 2, 3))
+    c, *_ = full(m0, s0, x, y, mask, line_id, jnp.asarray(0.5), jnp.asarray(0.0), line_w, spare)
+    gap = max(
+        float(jnp.abs(p - q).max())
+        for p, q in zip(jax.tree.leaves(eqx.filter(a, eqx.is_array)), jax.tree.leaves(eqx.filter(c, eqx.is_array)), strict=True)
+    )  # fmt: skip
+    assert gap > 1e-6
 
 
 def test_the_term_trains_down():
