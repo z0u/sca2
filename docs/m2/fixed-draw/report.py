@@ -23,13 +23,22 @@ from mini.vis import figure_html, light_dark, themed
 # --- The stored results ---------------------------------------------------------------------------------------
 
 
-def fetch_json(ref: str) -> Any | None:
+def fetch_optional(ref: str) -> Any | None:
+    """The JSON a ref points at, or None when nothing has been published under it yet."""
     store = project_store()
     art = store.get_refs([ref]).get(ref)
     if art is None:
         return None
     with tempfile.TemporaryDirectory() as tmp:
         return json.loads(Path(store.get(art, Path(tmp) / "results.json")).read_text())
+
+
+def fetch_json(ref: str) -> Any:
+    """The JSON a ref points at; the ref must exist (the reference experiments are published)."""
+    out = fetch_optional(ref)
+    if out is None:
+        raise KeyError(f"no artifact at {ref}")
+    return out
 
 
 lo, fl, fc = ex.lo, ex.fl, ex.fc
@@ -65,7 +74,7 @@ REF_R50 = [
 ]
 REF_VISIT = [lab for lab in REF_LABELS if REF_RUNS[lab]["kind"] == "per-visit"]
 
-END = fetch_json(ex.END_REF)
+END = fetch_optional(ex.END_REF)
 RUNS: dict[str, dict] = {} if END is None else {r["label"]: r for r in END["runs"]}
 LABELS = list(RUNS)
 EVIDENCE = {} if END is None else {r["label"]: r for r in fetch_json(ex.EVIDENCE_REF)["runs"]}
@@ -379,7 +388,7 @@ for _r in fetch_json(lo.ALONG_REF)["runs"]:
 REF_EPOCHS = sorted(next(iter(REF_ALONG.values())))
 
 
-def along_series(along: dict[int, dict]) -> dict[str, list[float]]:
+def along_series(along: dict[int, dict]) -> dict[str, list]:
     epochs = sorted(along)
     return {
         "epoch": epochs,
