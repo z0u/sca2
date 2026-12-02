@@ -492,7 +492,7 @@ if END is None:
 r"""
 ## Sparing the anti term on `difference` contexts (E1)
 
-Under a fixed draw, the pull reaches only the labelled `difference` contexts, while the anti term presses e₁ down on every other position for the whole run, including the 49 in 50 `difference` contexts that are unlabelled. With the two terms on disjoint sets of contexts, the writer can satisfy both by telling the labelled contexts apart, rather than writing the op onto e₁ wherever it appears.
+Under a fixed draw, the pull reaches only the labelled `difference` contexts, while the anti term counters e₁ on every other position for the whole run, including the 49 in 50 `difference` contexts that are unlabelled. With the two terms on disjoint sets of contexts, the writer can satisfy both by telling the labelled contexts apart, rather than writing the op onto e₁ wherever it appears.
 
 The reference runs do end with more e₁ on their labelled contexts than on the rest (the labelled gap). Under the per-visit draw, the same context is pulled on some epochs and pushed on others, so no such compromise exists.
 
@@ -586,11 +586,11 @@ r"""
 
 The e₁ edit can only remove the part of the evidence that lies on e₁. That part is the difference between the mean state of a fitting example and of a non-fitting one, projected onto the axis. The recipe places the fitting end of that difference on e₁ and leaves the other end to the loss. The e₁ share shows that the other end sits well off the axis in every run. E1 and E2 changed when and where the writer is pushed, and neither moved that share. So in this section we ask for the difference itself to lie on e₁.
 
-One term does this with no second anchor:
+One term, Ω_Δ for the difference of means, does this with no second anchor:
 
-$$\Omega = 1 - \cos(e_1, z_c - z_{\neg c})$$
+$$\Omega_{\Delta} = 1 - \cos(e_1, z_c - z_{\neg c})$$
 
-Here z_c is the pooled state of each labelled line, averaged over the labelled lines of the batch. It uses the same pool as the pull, at the same temperature. z_¬c is the mean state over the live positions of the unlabelled lines; these are the positions the anti term already presses on. The term needs no role labels. We add it to the recipe at the anchor weight and on the anchor schedule, with everything else unchanged.
+Here z_c is the pooled state of each labelled line, averaged over the labelled lines of the batch. It uses the same pool as the pull, at the same temperature. z_¬c is the mean state over the live positions of the unlabelled lines; these are the positions the anti term already counters. The term needs no role labels. We add it to the recipe at the anchor weight and on the anchor schedule, with everything else unchanged.
 
 If the term works, the e₁ share should rise, and less of the op should reach the reader off the axis. The pull and the anti term stay in place, so α and the labelled gap tell us whether the anchor itself held.
 
@@ -646,7 +646,7 @@ rf"""
 None of the three changes moved more of the evidence onto e₁. Across every run here that kept its anchor and all {len(REF_LABELS)} reference runs, the e₁ share of the evidence stays within about a tenth of one value. The labelled gap opens under every fixed draw, whatever the anti term touches, and the off-axis evidence that the readers draw on is in place early in every run (E4 of low-runs).
 <!-- REVIEW: "across the conditions" became "every run here that kept its anchor": the lost run of E2 has an e₁ share of 0.
 REVIEW: was "a low run's readers have parted from its twin's before the pull is in place", which low-runs
-shows for one twin pair of two; the early off-axis evidence is its E4 finding for every run. --> The two cheapest levers on the writer side, which terms press where and when the pull arrives, leave all of that as it was, and one of them cost an anchor.
+shows for one twin pair of two; the early off-axis evidence is its E4 finding for every run. --> The two cheapest levers on the writer side, which positions the terms act on and when the pull arrives, leave all of that as it was, and one of them cost an anchor.
 
 That points away from the writer's terms as they stand. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence, and nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing seems to have moved nothing, so a label-free form would have nothing to improve on.
 
