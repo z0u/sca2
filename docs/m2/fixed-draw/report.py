@@ -145,10 +145,10 @@ rf"""
 
 /// tip |
 <!-- lede -->
-We tried five changes to the recipe under a fixed label draw, at two fresh seeds each. Leaving the true `difference` contexts out of the anti term seems to change nothing, and ramping the pull in faster lost the anchor on one seed of two. We also tried a term, Ω_Δ, that asks the difference of class means to lie on e₁. The term was satisfied by moving syntax tokens rather than answers. With the answers as its second class, it wrote the role onto e₁ at the answers. In place of the pull, it held a weaker anchor.
+We tried five changes to the recipe under a fixed label draw, at two fresh seeds each, and none of them moved more of the evidence onto e₁. Leaving the true `difference` contexts out of the anti term seems to change nothing, and ramping the pull in faster lost the anchor on one seed of two. We also tried a term, Ω_Δ, that asks the difference of class means to lie on e₁. The term was satisfied by moving syntax tokens rather than answers, and with the answers as its second class it moved every answer down the axis instead.
 ///
 
-None of the five moves more of the evidence onto e₁. The two classes of Ω_Δ have to be taken at the same role, which the labels do not give, and the rest of the shortfall does not look like something these changes to the writer can fix.
+In place of the pull, the term held a weaker anchor. The two classes of Ω_Δ have to be held at the same role, and the rest of the shortfall does not look like something these changes to the writer can fix.
 
 The [fixed-labels](/docs/m2/fixed-labels/report.py) experiment found that under one fixed label draw at 1/50, held for the whole run, a few runs in eight end with the edit removing much less of `difference` than the rest. The [low-runs](/docs/m2/low-runs/report.py) re-analysis found where the shortfall sits.
 
@@ -356,7 +356,7 @@ def dots_figure(names: list[str], name: str) -> str:
     normal_lo, normal_hi = (f(REF[lab]["raw removal"] for lab in REF_R50 if lab in REF_NORMAL) for f in (min, max))
     n_in = sum(normal_lo <= NEW[lab]["raw removal"] <= normal_hi for lab in new)
     alt = f"""
-        {n_in} of the {len(new)} new runs sit inside the normal fixed 1/50 range on the raw removal, and
+        {n_in} of the {len(new)} new runs {"sits" if n_in == 1 else "sit"} inside the normal fixed 1/50 range on the raw removal, and
         {len(new) - n_in} outside it.
         Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed
         1/50 reference runs with the low runs in red, and {" and ".join(SHOWN[n] for n in names)} in green. Raw
@@ -440,7 +440,7 @@ def along_figure(names: list[str], name: str) -> str:
     new = list(data["new"])
     n_kept = sum(data["new"][lab]["alpha"][-1] > 0.3 for lab in new)
     alt = f"""
-        {n_kept} of the {len(new)} new runs end with the anchor kept (α above 0.3), {len(new) - n_kept} with it lost.
+        {n_kept} of the {len(new)} new runs {"ends" if n_kept == 1 else "end"} with α at the answers above 0.3 and {len(new) - n_kept} below it.
         Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the
         labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section
         are thick green lines. At the end the new runs reach a raw removal of
@@ -685,7 +685,7 @@ The pool left the answers: on the `difference` probes, e₁ at the first token o
 
 Fitting and non-fitting answers now sit at the same place on the axis. The e₁ share of the evidence is zero on both seeds, and raw removal ends at {both(NEW[lab]["raw removal"] for lab in _E4)}. The edit now moves every answer, so it spills onto the other ops by {both(NEW[lab]["spill"] for lab in _E4)}, against about zero in every reference run. The task is unharmed. The labelled gap is {both((NEW[lab]["labelled gap"] for lab in _E4), ".3f")}: the labelled and unlabelled `difference` answers moved together, as the oracle asked, down the axis rather than up it.
 
-So the lesson is about the shape of the term rather than its weight. Its two classes have to be taken at the same role, fitting answers against non-fitting answers, or the term learns the role in place of the class. Nothing in the term holds z_c at the answers, since the pool of the pull may settle anywhere in the labelled line, so a term on the answers has to hold both classes there.
+So the trouble is in the shape of the term rather than its weight: its two classes have to be taken at the same role, fitting answers against non-fitting answers, or the term learns the role in place of the class. Nothing in the term holds z_c at the answers, since the pool of the pull may settle anywhere in the labelled line, so a term on the answers has to hold both classes there.
 """
 
 # %%
@@ -695,7 +695,7 @@ r"""
 
 E3 and E4 added Ω_Δ beside the pull. The pull fixes the fitting end of the arc at e₁. Ω_Δ fixes the direction of the difference between the two ends, and says nothing about where either end sits. Can the term hold the anchor on its own? This section sets the weight of the pull to zero and keeps Ω_Δ at the anchor weight, on the anchor schedule, with the plain second class of E3. The anti term stays.
 
-With no pull, α at the answers may read lower while the edit still works, since the term asks for a direction rather than a position. So raw removal and the e₁ share come first here, and α second.
+With no pull, α at the answers may be lower while the edit still works, since the term asks for a direction rather than a position. So raw removal and the e₁ share come first here, and α second.
 """
 
 # %%
@@ -738,13 +738,11 @@ None of the five changes moved more of the evidence onto e₁. Across the runs o
 REVIEW: was "a low run's readers have parted from its twin's before the pull is in place", which low-runs
 shows for one twin pair of two; the early off-axis evidence is its E4 finding for every run.
 REVIEW: "every run here that kept its anchor and left the term's classes as they were" became "the runs of E1 to
-E3 that kept their anchor": E5 keeps E3's classes and its anchor, and its e₁ share is 0.42 and 0.47. --> The two cheapest levers on the writer side, which positions the terms act on and when the pull arrives, leave all of that as it was, and one of them cost an anchor.
+E3 that kept their anchor": E5 keeps E3's classes and its anchor, and its e₁ share is 0.42 and 0.47. --> The two cheapest changes on the writer side, which positions the terms act on and when the pull arrives, leave all of that as it was, and one of them cost an anchor.
 
-That points away from the writer's terms as they stand. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence, and nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing seems to have moved nothing, so a label-free form would have nothing to improve on.
+That points away from the terms on the writer as they stand. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence, and nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing seems to have moved nothing, so a label-free form would have nothing to improve on.
 
-One writer-side option remains, and E3 to E5 say what shape it has to take. Ω_Δ asks for the difference of class means to lie on e₁, and it does what it asks. With every unlabelled position as the second class, it lowers the syntax (E3). With the answers as the second class and the free pool of the labelled line as the first, it writes the role onto the axis (E4). Without the pull, it holds a weaker anchor (E5).
-
-So the two classes have to be taken at the same role (fitting against non-fitting at the same kind of position), and the pull has to stay. The pool of the pull may settle anywhere in the labelled line, so a term at the answers needs both classes held at one position. There are two ways to do that. One holds both at the answer role, as a diagnostic. The other matches them, pooling each unlabelled line at the position most like the pooled labelled state, which contrasts like with like at whichever position the pull pools and needs no labels. The second is the form that could enter a recipe.
+One writer-side option remains, and E3 to E5 say what shape it has to take. Ω_Δ does what it asks in each form, and each form asked for the wrong thing: the two classes have to be fitting against non-fitting at the same kind of position, and the pull has to stay. If both classes were held at one position, the term would draw the contrast the edit needs. That could be done at the answer role, as a diagnostic, or by matching, pooling each unlabelled line at the position most like the pooled labelled state, which contrasts like with like at whichever position the pull pools and needs no labels. Only the matched form could enter a recipe.
 """
 
 # %%
