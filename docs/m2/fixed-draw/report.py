@@ -145,14 +145,14 @@ rf"""
 
 /// tip |
 <!-- lede -->
-We tried two changes to the recipe under a fixed label draw, at two fresh seeds each. Leaving the true `difference` contexts out of the anti term changed nothing we measured. Ramping the pull in faster lost the anchor on one seed of two.
+We tried two changes to the recipe under a fixed label draw, at two fresh seeds each. Leaving the true `difference` contexts out of the anti term seems to change nothing. Ramping the pull in faster lost the anchor on one seed of two.
 ///
 
-Neither change moves the evidence onto e₁, so the shortfall does not look like something the writer can fix.
+Neither change moves more of the evidence onto e₁, so the shortfall does not look like something the writer can fix.
 
 The [fixed-labels](/docs/m2/fixed-labels/report.py) experiment found that under one fixed label draw at 1/50, held for the whole run, a few runs in eight end with the edit removing much less of `difference` than the rest. The [low-runs](/docs/m2/low-runs/report.py) re-analysis found where the shortfall sits.
 
-Every run writes the evidence that an example fits `difference` twice: along e₁, and along an off-axis direction that the loss made on its own. In a low run, the reader blocks take more of that evidence from the off-axis part, and nothing in training sees that choice. This page tries changes to the recipe that might tilt it, one at a time, with one section per change.
+Every run writes the evidence that an example fits `difference` along one direction, which lies partly on e₁ and partly along an off-axis direction that the loss made on its own. In a low run, the reader blocks take more of that evidence from the off-axis part, and nothing in training sees that choice. This page tries changes to the recipe that might tilt it, one at a time, with one section per change.
 
 Two seeds cannot show a rare event going away, so we score each run on measurements that vary in every run: how much of the way the full edit takes, how much of the op still reaches the reader off the axis, how the evidence divides between e₁ and the rest, and how differently the writer treats the labelled and unlabelled contexts. The {len(REF_LABELS)} stored runs of the fixed-labels and fixed-confirm experiments give each measurement its reference range, with the {len(REF_LOW)} low runs among them (across all label rates) shown apart.
 """
@@ -162,7 +162,7 @@ Two seeds cannot show a rare event going away, so we score each run on measureme
 rf"""
 ## Observations
 
-- [Sparing the anti term on `difference` contexts (E1)](#sparing-the-anti-term-on-difference-contexts-e1): we left every true `difference` context out of the anti term. Both runs stayed in the normal range on every measurement, and none moved. The labelled gap and the e₁ share of the evidence match the reference runs, so the anti term is not what makes the writer treat the labelled contexts differently.
+- [Sparing the anti term on `difference` contexts (E1)](#sparing-the-anti-term-on-difference-contexts-e1): we left every true `difference` context out of the anti term. Both runs stayed in the normal range on every measurement, and none seems to have moved. The labelled gap and the e₁ share of the evidence match the reference runs, so the anti term is not what makes the writer treat the labelled contexts differently.
 - [An earlier pull (E2)](#an-earlier-pull-e2): we ramped the pull in over 10 epochs instead of 40. On one seed, e₁ was in place by epoch 16 and the run ended normal. On the other, the anchor was lost outright; the pool temperature was still soft when the pull reached full weight.
 
 ## Scope and method
@@ -182,7 +182,7 @@ Every measurement comes from the low-runs experiment, taken on the end checkpoin
 Removal
 :   How much of `difference` the full e₁ edit removes, beyond what the same edit removes along a typical other axis. It is the drop on `difference` as a share of the way from the clean score to the target null, less the median drop under the same edit along each of the other 63 axes. Higher is better; the reference runs of the recipe sit near 0.88, and a low run under 0.8.
 
-Full edit share
+Raw removal
 :   The same drop with no baseline: the share of the way the full e₁ edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.
 
 Edited match on fitting contexts
@@ -234,8 +234,8 @@ def n_fit_of() -> np.ndarray:
 
 N_FIT = n_fit_of()
 TRACK_SLICE = 3
-MEASURES = ("removal", "full edit share", "edited match, fitting", "e₁ share", "labelled gap", "spill", "task")
-ARROWS = {"removal": "↑", "full edit share": "↑", "edited match, fitting": "↓", "e₁ share": "↑", "labelled gap": "→ 0", "spill": "↓", "task": ""}  # fmt: skip
+MEASURES = ("removal", "raw removal", "edited match, fitting", "e₁ share", "labelled gap", "spill", "task")
+ARROWS = {"removal": "↑", "raw removal": "↑", "edited match, fitting": "↓", "e₁ share": "↑", "labelled gap": "→ 0", "spill": "↓", "task": ""}  # fmt: skip
 
 
 def measures_of(end: dict, routes: dict, evidence: dict, axes: dict) -> dict[str, float]:
@@ -244,7 +244,7 @@ def measures_of(end: dict, routes: dict, evidence: dict, axes: dict) -> dict[str
     net = net_of(axes["drop"])  # (doses, ops), in expected match
     return {
         "removal": float(net[FULL, D] / (clean[D] - null[D])),
-        "full edit share": share(end, routes, "every slice"),
+        "raw removal": share(end, routes, "every slice"),
         "edited match, fitting": float(np.asarray(end["per_context"]["edited"])[N_FIT == ex.K].mean()),
         "e₁ share": float(evidence["slices"][str(TRACK_SLICE)]["e1_share_of_mean_difference"]),
         "labelled gap": alpha_gap(end, TRACK_SLICE),
@@ -327,7 +327,7 @@ def ink_visit() -> str:
     return light_dark("#666", "#aaa")
 
 
-DOT_MEASURES = ("full edit share", "edited match, fitting", "e₁ share", "labelled gap", "spill")
+DOT_MEASURES = ("raw removal", "edited match, fitting", "e₁ share", "labelled gap", "spill")
 
 
 def dots_figure(names: list[str], name: str) -> str:
@@ -344,15 +344,15 @@ def dots_figure(names: list[str], name: str) -> str:
         ],
     }  # fmt: skip
     new = [lab for n in names for lab in of_condition(n)]
-    normal_lo, normal_hi = (f(REF[lab]["full edit share"] for lab in REF_R50 if lab in REF_NORMAL) for f in (min, max))
-    n_in = sum(normal_lo <= NEW[lab]["full edit share"] <= normal_hi for lab in new)
+    normal_lo, normal_hi = (f(REF[lab]["raw removal"] for lab in REF_R50 if lab in REF_NORMAL) for f in (min, max))
+    n_in = sum(normal_lo <= NEW[lab]["raw removal"] <= normal_hi for lab in new)
     alt = f"""
-        {n_in} of the {len(new)} new runs sit inside the normal fixed 1/50 range on the full edit share, and
+        {n_in} of the {len(new)} new runs sit inside the normal fixed 1/50 range on the raw removal, and
         {len(new) - n_in} outside it.
         Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed
         1/50 reference runs with the low runs in red, and {" and ".join(SHOWN[n] for n in names)} in green. Full
-        edit share: the new runs sit at {fmt(NEW[lab]["full edit share"] for lab in new)} against
-        {fmt(REF[lab]["full edit share"] for lab in REF_R50 if lab in REF_NORMAL)} for the normal fixed runs.
+        edit share: the new runs sit at {fmt(NEW[lab]["raw removal"] for lab in new)} against
+        {fmt(REF[lab]["raw removal"] for lab in REF_R50 if lab in REF_NORMAL)} for the normal fixed runs.
         Edited match on fitting contexts: {fmt(NEW[lab]["edited match, fitting"] for lab in new)} against
         {fmt(REF[lab]["edited match, fitting"] for lab in REF_R50 if lab in REF_NORMAL)}. e₁ share of the evidence:
         {fmt(NEW[lab]["e₁ share"] for lab in new)} against {fmt(REF[lab]["e₁ share"] for lab in REF_R50)}. Labelled
@@ -413,14 +413,14 @@ def along_series(along: dict[int, dict]) -> dict[str, list]:
     epochs = sorted(along)
     return {
         "epoch": epochs,
-        "full edit share": [float(along[e]["edits"]["every slice"][D]) for e in epochs],
+        "raw removal": [float(along[e]["edits"]["every slice"][D]) for e in epochs],
         "labelled gap": [alpha_gap(along[e], TRACK_SLICE) for e in epochs],
         "alpha": [float(along[e]["alpha"]["held-out difference"]["answers"][TRACK_SLICE]) for e in epochs],
     }
 
 
 def along_figure(names: list[str], name: str) -> str:
-    """The full edit share, α at the answers and the labelled gap along training: the runs of the named conditions
+    """The raw removal, α at the answers and the labelled gap along training: the runs of the named conditions
     over the fixed 1/50 reference runs as ghosts (low runs in red).
     """
     data = {
@@ -432,10 +432,10 @@ def along_figure(names: list[str], name: str) -> str:
     n_kept = sum(data["new"][lab]["alpha"][-1] > 0.3 for lab in new)
     alt = f"""
         {n_kept} of the {len(new)} new runs end with the anchor kept (α above 0.3), {len(new) - n_kept} with it lost.
-        Three panels along training (epochs 16 to 400): the full edit share, α at the example answers, and the
+        Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the
         labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section
-        are thick green lines. At the end the new runs reach a full edit share of
-        {fmt(data["new"][lab]["full edit share"][-1] for lab in new)}, α of
+        are thick green lines. At the end the new runs reach a raw removal of
+        {fmt(data["new"][lab]["raw removal"][-1] for lab in new)}, α of
         {fmt(data["new"][lab]["alpha"][-1] for lab in new)} against
         {fmt(data["ref"][lab]["alpha"][-1] for lab in data["ref"])} for the reference, and a labelled gap of
         {fmt((data["new"][lab]["labelled gap"][-1] for lab in new), ".3f")}.
@@ -456,8 +456,8 @@ def along_draw(data: dict, name: str, alt_text: str) -> str:
         """,
     )
     def _plot() -> plt.Figure:
-        keys = ("full edit share", "alpha", "labelled gap")
-        titles = ("full edit share ↑", "α at the answers", "labelled gap")
+        keys = ("raw removal", "alpha", "labelled gap")
+        titles = ("raw removal ↑", "α at the answers", "labelled gap")
         fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.4), layout="constrained")
         for ax, k, t in zip(axes, keys, titles, strict=True):
             for lab, s in data["ref"].items():
@@ -489,7 +489,7 @@ Under a fixed draw, the pull reaches only the labelled `difference` contexts, wh
 
 The reference runs do end with more e₁ on their labelled contexts than on the rest (the labelled gap). Under the per-visit draw, the same context is pulled on some epochs and pushed on others, so no such compromise exists.
 
-This section leaves every true `difference` context out of the anti term. That uses the op of contexts the labeller never saw, so it is an oracle,[^oracle] asking whether the lever moves anything before we build a label-free form of it. If it does, the evidence should move onto e₁ (a higher e₁ share, a smaller labelled gap), and less of the op should reach the reader off the axis.
+This section leaves every true `difference` context out of the anti term. That uses the op of contexts the labeller never saw, so it is an oracle,[^oracle] asking whether the lever moves anything before we build a label-free form of it. If it does, more of the evidence should move onto e₁ (a higher e₁ share, a smaller labelled gap), and less of the op should reach the reader off the axis.
 
 [^oracle]: Oracle: a version of a method given information it would not have in practice (here, the true op of unlabelled contexts), used to test whether the idea can work at all.
 
@@ -515,11 +515,11 @@ along_figure(["spared-oracle"], "e1-along")
 # %%
 
 rf"""
-Both runs end in the normal range on every measurement. The full edit share is {both(NEW[lab]["full edit share"] for lab in of_condition("spared-oracle"))}, in the upper half of the normal reference runs, and the edited model gets the fitting contexts right about as seldom as they do. Spill and the task are where the recipe leaves them.
+Both runs end in the normal range on every measurement. Raw removal is {both(NEW[lab]["raw removal"] for lab in of_condition("spared-oracle"))}, in the upper half of the normal reference runs, and the edited model gets the fitting contexts right about as seldom as they do. Spill and the task are where the recipe leaves them.
 
 The e₁ share of the evidence stays at {num(np.mean([NEW[lab]["e₁ share"] for lab in of_condition("spared-oracle")]))} on both runs, where every reference run sits, low and normal alike. The labelled gap stays too, at {both((NEW[lab]["labelled gap"] for lab in of_condition("spared-oracle")), ".3f")}, in the middle of the fixed 1/50 reference range. Along training, it opens by epoch 32 and widens over the anneal, as the gaps of the reference runs do.
 
-So the lever did not move the evidence. With the anti term lifted from every `difference` context, the writer still puts a little more e₁ on the contexts it is pulled on than on the rest, so the gap must come from the pull itself. The writer fits the two percent of `difference` contexts that the pull reaches a little more closely than the unlabelled ones, whether or not the anti term presses on those.
+So the lever seems not to have moved the evidence. With the anti term lifted from every `difference` context, the writer still puts a little more e₁ on the contexts it is pulled on than on the rest, so the gap must come from the pull itself. The writer fits the two percent of `difference` contexts that the pull reaches a little more closely than the unlabelled ones, whether or not the anti term presses on those.
 
 The e₁ share did not move either, so the division of the evidence between e₁ and the off-axis direction seems to be set by the task loss, not by what the anti term touches.
 
@@ -534,7 +534,7 @@ r"""
 <!-- REVIEW: was "the readers of a low run and its twin part by epoch 16 to 32 (E1 of low-runs)". Low-runs E1 has
 removal parting by epoch 32 in one twin pair and at about epoch 100 in the other; its epoch-16 figure is the distance
 between the twins' weights, not the readers. Verify: low-runs E1, the paragraph on seeds 715 and 719. -->
-In one of the two twin pairs of low-runs (E1 there), removal parts by epoch 32, while the recipe's pull is still ramping in with the learning rate over the first 40 epochs; in the other pair it parts at about epoch 100. At epoch 16, α at the example answers is near zero in every run, so the readers begin forming on the task's off-axis cue alone, and e₁ arrives afterwards. This section ramps the anchor weight in over 10 epochs instead, with everything else as in the recipe, so that e₁ carries the op before the readers settle. The per-visit runs share the recipe's schedule and seldom end low, so timing cannot be the whole account; the question is whether it tilts the odds.
+In one of the two twin pairs of low-runs (E1 there), removal parts by epoch 32, while the recipe's pull is still ramping in with the learning rate over the first 40 epochs; in the other pair it parts at about epoch 100. At epoch 16, α at the example answers is near zero in every run, so the readers begin forming on the off-axis cue of the task alone, and e₁ arrives afterwards. This section ramps the anchor weight in over 10 epochs instead, with everything else as in the recipe, so that e₁ carries the op before the readers settle. The per-visit runs share the recipe's schedule and seldom end low, so timing cannot be the whole account; the question is whether it tilts the odds.
 
 The table and figures are laid out as in E1; the runs to follow are the two green ones, which part early in training.
 """
@@ -561,7 +561,7 @@ _E2 = {RUNS[lab]["model_seed"]: along_series(ALONG[lab]) for lab in of_condition
 _E2_AT = {e: i for i, e in enumerate(_E2[900]["epoch"])}
 
 rf"""
-The two seeds went opposite ways. At seed 900 the earlier pull did what it was meant to: at epoch 16, α at the example answers was {num(_E2[900]["alpha"][_E2_AT[16]])}, against about 0.05 for the reference runs, and the full edit share was already {num(_E2[900]["full edit share"][_E2_AT[16]])}. The run ends in the normal range on every measurement.
+The two seeds went opposite ways. At seed 900 the earlier pull did what it was meant to: at epoch 16, α at the example answers was {num(_E2[900]["alpha"][_E2_AT[16]])}, against about 0.05 for the reference runs, and the raw removal was already {num(_E2[900]["raw removal"][_E2_AT[16]])}. The run ends in the normal range on every measurement.
 
 At seed 901 the anchor was lost. α at the answers reached {num(_E2[901]["alpha"][_E2_AT[32]])} at epoch 32, fell to zero by epoch 64, and stayed there, so the end edit removes nothing from `difference`, and the task is untouched. The early call of the loss-rate experiment, made from α at epochs 44 to 64, would have flagged it as lost.
 
@@ -577,11 +577,13 @@ Whatever the explanation, an earlier pull on its own is not a safe change to the
 rf"""
 ## Discussion
 
-Neither change moved the evidence onto e₁. Across both conditions and all {len(REF_LABELS)} reference runs, the e₁ share of the evidence stays within about a tenth of one value. The labelled gap opens under every fixed draw, whatever the anti term touches, and the off-axis evidence that the readers draw on is in place early in every run (E4 of low-runs).
+Neither change moved more of the evidence onto e₁. Across both conditions and all {len(REF_LABELS)} reference runs, the e₁ share of the evidence stays within about a tenth of one value. The labelled gap opens under every fixed draw, whatever the anti term touches, and the off-axis evidence that the readers draw on is in place early in every run (E4 of low-runs).
 <!-- REVIEW: was "a low run's readers have parted from its twin's before the pull is in place", which low-runs
 shows for one twin pair of two; the early off-axis evidence is its E4 finding for every run. --> The two cheapest levers on the writer side, which terms press where and when the pull arrives, leave all of that as it was, and one of them cost an anchor.
 
-That points away from the writer. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence. Nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing moved nothing, so a label-free form would have nothing to improve on.
+That points away from the writer. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence. Nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing seems to have moved nothing, so a label-free form would have nothing to improve on.
+
+What the e₁ edit can remove is the part of the evidence that lies on e₁: the difference between the fitting and non-fitting means, projected onto the axis. The pull places the fitting end of that difference on e₁ and leaves the other end to the loss, and the e₁ share says the other end sits well off the axis in every run, low and normal alike.
 """
 
 # %%
