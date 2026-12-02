@@ -59,7 +59,9 @@ REF_REMOVAL = {lab: removal_of(_REF_AX[lab]) for lab in REF_LABELS}
 LOW_LINE = 0.8
 REF_LOW = [lab for lab in REF_LABELS if REF_REMOVAL[lab] < LOW_LINE]
 REF_NORMAL = [lab for lab in REF_LABELS if REF_REMOVAL[lab] >= LOW_LINE]
-REF_R50 = [lab for lab in REF_LABELS if REF_RUNS[lab]["rate"] == fl.DEFAULT_RATE and REF_RUNS[lab]["kind"] != "per-visit"]
+REF_R50 = [
+    lab for lab in REF_LABELS if REF_RUNS[lab]["rate"] == fl.DEFAULT_RATE and REF_RUNS[lab]["kind"] != "per-visit"
+]
 REF_VISIT = [lab for lab in REF_LABELS if REF_RUNS[lab]["kind"] == "per-visit"]
 
 END = fetch_json(ex.END_REF)
