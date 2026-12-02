@@ -111,6 +111,11 @@ def num(v: float, spec: str = ".2f") -> str:
     return f"{0.0 if abs(v) < half else v:{spec}}".replace("-", "−")
 
 
+def both(values, spec: str = ".2f") -> str:
+    """Two or more values spelled out: "0.96 and 0.98"."""
+    return " and ".join(num(float(v), spec) for v in values)
+
+
 def fmt(values, spec: str = ".2f") -> str:
     v = np.asarray(list(values), float)
     if len(v) == 1:
@@ -140,7 +145,7 @@ rf"""
 
 /// tip |
 <!-- lede -->
-TODO: the lede, once the first sections have results.
+Two changes to the recipe, at two fresh seeds each under a fixed 1/50 label draw. Leaving the true `difference` contexts out of the anti term left every measurement where the recipe's normal runs have it, the labelled gap included, so that term is not what sets the writer's evidence off the axis. Pulling in over 10 epochs instead of 40 lost the anchor on one seed of two. Neither moves the evidence onto e₁, which points the next try at the reader's side.
 ///
 
 The [fixed-labels](/docs/m2/fixed-labels/report.py) experiment found that when the labels are one fixed draw at 1/50, held for the whole run, a few runs in eight end with the edit removing much less of `difference` than the rest. The [low-runs](/docs/m2/low-runs/report.py) re-analysis found where the shortfall sits: every run writes the evidence that an example fits `difference` twice, along e₁ and along one direction off it that the loss made on its own, and a low run is one whose reader blocks take more of it from the off-axis part. Nothing in training sees that choice. This page tries changes to the recipe that might tilt it, one or two at a time, at two fresh seeds each, and grows a section per change.
@@ -153,8 +158,8 @@ Two seeds cannot show a rare event going away, so each run is scored on measurem
 rf"""
 ## Observations
 
-- [Sparing the anti term on `difference` contexts (E1)](#sparing-the-anti-term-on-difference-contexts-e1): TODO.
-- [An earlier pull (E2)](#an-earlier-pull-e2): TODO.
+- [Sparing the anti term on `difference` contexts (E1)](#sparing-the-anti-term-on-difference-contexts-e1): leaving every true `difference` context out of the anti term left both runs in the normal range on every measurement, and moved none of them. The labelled gap and the e₁ share of the evidence are where the reference runs have them, so the anti term is not what makes the writer treat the labelled contexts apart.
+- [An earlier pull (E2)](#an-earlier-pull-e2): ramping the pull in over 10 epochs instead of 40 put e₁ in place by epoch 16 on one seed, which ended normal, and lost the anchor outright on the other, with the pool temperature still soft when the pull reached full weight.
 
 ## Scope and method
 
@@ -464,7 +469,31 @@ r"""
 
 Under a fixed draw, the pull reaches the labelled `difference` contexts and the anti term presses e₁ down on every other position for the whole run, the 49 in 50 unlabelled `difference` contexts included. The two terms act on disjoint sets of contexts, so the writer can satisfy both at once by telling the labelled contexts apart rather than writing the op onto e₁ wherever it appears, and the reference runs do end with more e₁ on their labelled contexts than on the rest (the labelled gap). Under the per-visit draw the same context is pulled on some epochs and pushed on others, so no such compromise exists. This section leaves every true `difference` context out of the anti term. That uses the op of contexts the labeller never saw, so it is an oracle: it asks whether the lever moves anything, before a label-free form of it is built. If it does, the evidence should move onto e₁ (a higher e₁ share, a smaller labelled gap) and less of the op should reach the reader off the axis.
 
-TODO: the table and figure, what we saw, and what we make of it.
+The table gives the two runs under the reference groups, and the first figure places each run among the reference runs, one panel per measurement. The second figure follows the runs along training over the reference runs.
+"""
+
+# %%
+
+condition_table(
+    ["spared-oracle"],
+    "**The spared anti term against the reference.** Each run of the condition, under the reference groups as ranges (low "
+    "to high over the group's runs). Arrows give the direction that would mean an improvement.",
+)
+
+# %%
+
+dots_figure(["spared-oracle"], "e1-dots")
+
+# %%
+
+along_figure(["spared-oracle"], "e1-along")
+
+# %%
+
+rf"""
+Both runs end in the normal range on every measurement, and none of the measurements moved. The full edit share is {both(NEW[lab]["full edit share"] for lab in of_condition("spared-oracle"))}, in the upper half of the normal reference runs, and the edited model gets the fitting contexts right about as seldom as they do. The e₁ share of the evidence stays at {num(np.mean([NEW[lab]["e₁ share"] for lab in of_condition("spared-oracle")]))} on both runs, where every reference run sits, low and normal alike. The labelled gap stays too, at {both((NEW[lab]["labelled gap"] for lab in of_condition("spared-oracle")), ".3f")}, in the middle of the fixed 1/50 reference range, and along training it opens by epoch 32 and widens over the anneal as the reference runs' gaps do. Spill and the task are where the recipe leaves them.
+
+So the lever did not move the evidence. With the anti term lifted from every `difference` context, the writer still puts a little more e₁ on the contexts it is pulled on than on the rest. The gap must then come with the pull itself: the writer fits the two percent of `difference` contexts the pull reaches a little closer than their unlabelled kin, whether or not the anti term presses on those kin. And since the e₁ share did not move either, the division of the evidence between e₁ and the off-axis direction looks set by the task loss rather than by what the anti term touches. Two normal runs say little about the low rate on their own: with {N_REF_LOW_R50} of {len(REF_R50)} reference runs low, two normal runs come up about half the time by chance. Taken with the unmoved measurements, there is no sign here that sparing the anti term would lower it.
 """
 
 # %%
@@ -474,15 +503,46 @@ r"""
 
 The readers of a low run and its twin part by epoch 16 to 32 (E1 of low-runs), while the recipe's pull is still ramping in with the learning rate over the first 40 epochs: at epoch 16, α at the example answers is near zero in every run, so the readers begin forming on the task's off-axis cue alone, and e₁ arrives afterwards. This section ramps the anchor weight in over 10 epochs instead, with everything else as in the recipe, so that e₁ carries the op before the readers settle. The per-visit runs share the recipe's schedule and seldom end low, so timing cannot be the whole account; the question is whether it tilts the odds.
 
-TODO: the table and figure, what we saw, and what we make of it.
+The table and figures are as in E1.
 """
 
 # %%
 
-r"""
+condition_table(
+    ["early-pull"],
+    "**The earlier pull against the reference.** Each run of the condition, under the reference groups as ranges. The run "
+    "at seed 901 lost the anchor, so its full edit removes nothing.",
+)
+
+# %%
+
+dots_figure(["early-pull"], "e2-dots")
+
+# %%
+
+along_figure(["early-pull"], "e2-along")
+
+# %%
+
+_E2 = {RUNS[lab]["model_seed"]: along_series(ALONG[lab]) for lab in of_condition("early-pull")}
+_E2_AT = {e: i for i, e in enumerate(_E2[900]["epoch"])}
+
+rf"""
+The two seeds went opposite ways. At seed 900 the earlier pull did what it was meant to: α at the example answers was {num(_E2[900]["alpha"][_E2_AT[16]])} at epoch 16 against about 0.05 for the reference runs, the full edit share was already {num(_E2[900]["full edit share"][_E2_AT[16]])} there, and the run ends in the normal range on every measurement. At seed 901 the anchor was lost: α at the answers reached {num(_E2[901]["alpha"][_E2_AT[32]])} at epoch 32, was zero by epoch 64, and stayed there, so the end edit removes nothing from `difference` and the task is untouched. The loss-rate experiment's early call, made from α at epochs 44 to 64, would have called it lost.
+
+A lost anchor is a different outcome from a low run, and a worse one. The recipe's own ramp, over 40 epochs, kept the anchor on all 40 seeds the fixed-confirm experiment screened and on all {len(REF_R50)} fixed 1/50 reference runs here, low ones included; the ramp over 10 epochs lost one seed of two. One difference stands out: the pull reached full weight at epoch 10 while the pool temperature was still soft, since its anneal from 1 to 0.1 runs to epoch 40 in both schedules, so for thirty epochs the pull acted at full strength through a soft pool, a combination no stored condition has trained with. The lost runs of the anchor-ramp and soft-pool experiments also parted from the kept ones within the first sixty epochs. Whatever the account, an earlier pull on its own is not a safe change to the recipe, and a second try at the timing would have to move the temperature anneal with the weight ramp.
+"""
+
+# %%
+
+rf"""
 ## Discussion
 
-TODO.
+Neither change moved the evidence onto e₁. Across both conditions and all {len(REF_LABELS)} reference runs, the e₁ share of the evidence stays within about a tenth of one value, the labelled gap opens under every fixed draw whatever the anti term touches, and a low run's readers have parted from its twin's before the pull is in place. The two cheapest levers on the writer's side, which terms press where and when the pull arrives, leave all of that as it was, and one of them cost an anchor.
+
+That points away from the writer. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence that the task loss made on its own, and nothing tried here changes what the reader learns from. A change on the reader's side, such as routing the reader's learning through e₁ with a gradient mask, is the kind of lever the next section could try; the masking-scout code has the pieces. On the writer's side, a label-free form of sparing is not worth building, since the oracle form moved nothing.
+
+Two seeds per condition were enough for this round: a loss at two seeds rules a change out, and a change that left every continuous measurement in place at two seeds would have had to move something for more seeds to be worth their cost.
 """
 
 # %%
