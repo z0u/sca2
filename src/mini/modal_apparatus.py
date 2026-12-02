@@ -170,8 +170,10 @@ def make_image() -> modal.Image:
 # The Hugging Face cache tier: one workspace-wide Volume, mounted where HF_HOME
 # points, so a multi-stage pipeline's `from_pretrained` pulls a model once — not
 # once per container (each container otherwise boots with an empty $HF_HOME).
-# One env var covers both HF sub-caches: `hub/` (model/dataset snapshots) and
-# `xet/` (transfer chunks, size-capped by hf_xet's own default). Purely a
+# HF_HOME puts `hub/` (model/dataset snapshots) there. Xet's transfer cache goes
+# to container-local disk instead (HF_XET_CACHE): on the Volume, a 12-byte bucket
+# write took 170 s, against 1.8 s with the cache local (2026-12-01), long enough
+# for a publish step to hit its timeout. Purely a
 # disposable read accelerator, distinct from the artifact Store (durable,
 # content-addressed) and the per-experiment Volume (working dir + checkpoints):
 # no commit discipline (background commits suffice; a lost write costs one
@@ -180,6 +182,7 @@ def make_image() -> modal.Image:
 # ~/.cache/huggingface already persists.
 HF_CACHE_VOLUME = "mini-hf-cache"
 HF_CACHE_MOUNT = "/hf-cache"
+XET_CACHE = "/tmp/hf-xet-cache"
 
 # Container-local root for the worker's HFStore warm cache: deliberately NOT under
 # the mounted Volume, where it would be committed alongside results and shadow
@@ -200,13 +203,14 @@ def _attach_env(fn_kwargs: dict[str, Any]) -> None:
 
 
 def _attach_hf_cache(fn_kwargs: dict[str, Any]) -> None:
-    """Mount the shared HF cache Volume and point ``HF_HOME`` at it (in place).
+    """Mount the shared HF cache Volume, point ``HF_HOME`` at it and ``HF_XET_CACHE`` at local disk (in place).
 
     The env var rides in a Secret rather than on the image so a user-supplied ``.w(image=...)`` still gets it.
     """
     cache = modal.Volume.from_name(HF_CACHE_VOLUME, environment_name=modal_environment(), create_if_missing=True)
     fn_kwargs["volumes"] = {**fn_kwargs.get("volumes", {}), HF_CACHE_MOUNT: cache}
-    fn_kwargs["secrets"] = [*fn_kwargs.get("secrets", []), modal.Secret.from_dict({"HF_HOME": HF_CACHE_MOUNT})]
+    cache_env: dict[str, str | None] = {"HF_HOME": HF_CACHE_MOUNT, "HF_XET_CACHE": XET_CACHE}
+    fn_kwargs["secrets"] = [*fn_kwargs.get("secrets", []), modal.Secret.from_dict(cache_env)]
 
 
 # ---------------------------------------------------------------------------
