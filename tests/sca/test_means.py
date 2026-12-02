@@ -49,6 +49,17 @@ def test_sharper_tau_pools_toward_the_best_aligned_position():
     assert not np.isclose(vals[0], vals[-1])
 
 
+def test_the_contrast_narrows_the_second_class():
+    """With a contrast mask the second class is the marked unlabelled positions alone; an empty contrast gives zero."""
+    x, y, mask, line_id, line_w, _ = batch()
+    states, live = _states(x)
+    full = float(mean_difference_term(states, mask, line_id, 6, 0.1, live))
+    half = jnp.asarray((np.arange(x.shape[1]) % 2 == 0)[None, :].repeat(x.shape[0], 0), jnp.float32)
+    narrowed = float(mean_difference_term(states, mask, line_id, 6, 0.1, live, contrast=half))
+    assert np.isfinite(narrowed) and not np.isclose(full, narrowed)
+    assert float(mean_difference_term(states, mask, line_id, 6, 0.1, live, contrast=jnp.zeros_like(live))) == 0.0
+
+
 def test_omega_zero_is_the_spared_step():
     x, y, mask, line_id, line_w, spare = batch()
     opt = optax.adam(1e-2)

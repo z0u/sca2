@@ -40,14 +40,16 @@ def mean_difference_term(
     tau: float | Float[Array, ""],
     live: Float[Array, "B T"],
     axes: tuple[int, ...] = ANCHOR_AXES,
+    contrast: Float[Array, "B T"] | None = None,
 ) -> Float[Array, ""]:
     """Mean over slices of `1 − cos` between the span of *axes* and the difference of class means, z_c − z_¬c.
 
     z_c is the softmin-pooled state of each labelled line (the weights of the pull's mellowmax over `1 − cos` at
     *tau*, held fixed so the term moves states rather than the choice of position), averaged over the labelled lines
-    of the batch; z_¬c is the mean state over the live positions of every unlabelled line. *mask* and *line_id* mark
-    the labelled positions and group them into lines, as in `pooled_anchor_term`. A batch with no labelled line
-    contributes zero.
+    of the batch; z_¬c is the mean state over the live positions of every unlabelled line, narrowed to the positions
+    *contrast* marks when it is given (the answer positions, for the oracle form). *mask* and *line_id* mark the
+    labelled positions and group them into lines, as in `pooled_anchor_term`. A batch with no labelled line, or with
+    no position left for z_¬c, contributes zero.
     """
     member = (line_id[..., None] == jnp.arange(n_lines)) & (mask[..., None] > 0)  # (B, T, N)
     count = member.sum(axis=1)  # (B, N)
@@ -68,10 +70,12 @@ def mean_difference_term(
     z_c = (pooled * labeled[None, :, :, None]).sum(axis=(1, 2)) / jnp.maximum(n_labeled, 1)  # (L1, C)
     labeled_pos = (member & labeled[:, None, :]).any(axis=-1)  # (B, T)
     unlabeled = live * (1.0 - labeled_pos.astype(live.dtype))
+    if contrast is not None:
+        unlabeled = unlabeled * contrast
     z_nc = jnp.einsum("bt,lbtc->lc", unlabeled, states) / jnp.maximum(unlabeled.sum(), 1.0)
     d = z_c - z_nc
     cos = axes_alignment(d, axes) / (jnp.linalg.norm(d, axis=-1) + 1e-8)  # (L1,)
-    return jnp.where(n_labeled > 0, (1.0 - cos).mean(), 0.0)
+    return jnp.where((n_labeled > 0) & (unlabeled.sum() > 0), (1.0 - cos).mean(), 0.0)
 
 
 def make_mean_difference_train_step(
@@ -85,9 +89,13 @@ def make_mean_difference_train_step(
     pool_slices: bool = False,
     slice_tau: float | None = None,
     scheduled_tau: bool = False,
+    after_token: int | None = None,
 ):
     """Build a jitted training step: the spared step (`sca.sparing.make_spared_train_step`) plus the mean-difference
     term at *omega* times the anchor weight, over the pulled *slices* at the pull's position temperature.
+
+    *after_token* narrows z_¬c to the positions that follow that token (the answers, after `=`): the oracle form,
+    which knows the grammar's syntax. `None` is the plain mean over every unlabelled position.
 
     The call shape is the spared step's, `(model, opt_state, x, y, mask, line_id, weight, anti_weight, line_w, spare,
     taus)`, and the result adds the mean-difference reading after the anti reading:
@@ -125,7 +133,10 @@ def make_mean_difference_train_step(
             anchor = pooled_anchor_term(
                 pulled, mask, line_id, n_lines, tau_now, axes, line_w, None, None, pool_slices, slice_tau_now, None
             )
-            means = mean_difference_term(pulled, mask, line_id, n_lines, tau_now, live, axes)
+            contrast = None
+            if after_token is not None:
+                contrast = jnp.pad((x[:, :-1] == after_token).astype(live.dtype), ((0, 0), (1, 0)))
+            means = mean_difference_term(pulled, mask, line_id, n_lines, tau_now, live, axes, contrast)
             repelled = _take_slices(states, anti_sel)
             anti = anti_subspace_term(repelled, kept, axes)
             loss = task + weight * anchor + omega * weight * means

@@ -71,10 +71,12 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "spared-oracle": {"spare": "oracle", "anchor": {}},
     "early-pull": {"spare": None, "anchor": {"warmup_epochs": 10.0}},
     "mean-diff": {"spare": None, "anchor": {}, "omega": 1.0},
+    "mean-diff-answers": {"spare": None, "anchor": {}, "omega": 1.0, "contrast": "answers"},
 }
 """Each condition: which contexts the anti term spares (`oracle` for every true `difference` context, `None` for
 none, the anchored step as it stands), the `AnchorSpec` fields it changes from the recipe of record, and `omega`,
-the weight of the mean-difference term (`sca.means`) as a multiple of the anchor weight (absent or zero for none)."""
+the weight of the mean-difference term (`sca.means`) as a multiple of the anchor weight (absent or zero for none),
+with `contrast` `"answers"` narrowing its second class to the positions after `=` (an oracle on the grammar's syntax)."""
 
 BUDGET_USD = 2
 """Four runs to epoch 400 on an L40S (about a quarter dollar each), and their measurements: the low-runs suite on the
@@ -173,6 +175,7 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, anchor_slices, 
         anti=AntiSpec(**anti),
         spare=spare,
         omega=float(condition.get("omega", 0.0)),
+        after_token=tokenizer.stoi["="] if condition.get("contrast") == "answers" else None,
         label_p=spec,
         probe_tokens=probe_tokens,
         probe_weights=weights,

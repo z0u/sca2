@@ -70,11 +70,13 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
     keep_epochs: tuple[int, ...] = (),
     resume_from: Path | None = None,
     omega: float = 0.0,
+    after_token: int | None = None,
 ) -> tuple[LanguageModel, list[TrainingMetrics], dict[str, np.ndarray]]:
     """Train with the anchor and an anti term that leaves the *spare* contexts out, recording the anchored trajectory.
 
     *omega* above zero adds the mean-difference term (`sca.means`) at that multiple of the anchor weight; the
-    trajectory then carries its reading as `omega`.
+    trajectory then carries its reading as `omega`. *after_token* narrows its second class to the positions after
+    that token (`make_mean_difference_train_step`).
 
     *spare* is a boolean per context, indexed like the labels' `context_op` (`sca.sparing.spare_draw` for the
     oracle's set). Every other argument is `train_anchored`'s, for a pooled anchor (`anchor.tau` set) under `context`
@@ -97,7 +99,11 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
     optimizer = configure_optimizer(model, config.optimizer, schedule)
     opt_state = optimizer.init(eqx.filter(model, eqx.is_inexact_array))
     n_lines = config.model.block_size // min_line_tokens + 2
-    make_step = make_spared_train_step if omega == 0 else partial(make_mean_difference_train_step, omega=omega)
+    make_step = (
+        make_spared_train_step
+        if omega == 0
+        else partial(make_mean_difference_train_step, omega=omega, after_token=after_token)
+    )
     step_fn = make_step(
         optimizer,
         tau=anchor.tau,
