@@ -322,7 +322,7 @@ def smoke(ctx: Ctx) -> dict:
     return run(ctx, seeds=SEEDS[:1], epochs=8, keep=(2, 4), publishes=False)
 
 
-STAGE = "smoke"
+STAGE = "run"
 """Which entry `main` runs: `smoke` or `run`."""
 
 
