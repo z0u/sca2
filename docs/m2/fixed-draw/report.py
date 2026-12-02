@@ -145,10 +145,10 @@ rf"""
 
 /// tip |
 <!-- lede -->
-We tried five changes to the recipe under a fixed label draw, at two fresh seeds each, and none of them moved more of the evidence onto e₁. Leaving the true `difference` contexts out of the anti term seems to change nothing, and ramping the pull in faster lost the anchor on one seed of two. We also tried a term, Ω_Δ, that asks the difference of class means to lie on e₁. The term was satisfied by moving syntax tokens rather than answers, and with the answers as its second class it moved every answer down the axis instead.
+We tried eight changes to the recipe under a fixed label draw, at two fresh seeds each, and none of them made the edit remove more. Leaving the true `difference` contexts out of the anti term seems to change nothing, and ramping the pull in faster lost the anchor on one seed of two. The other six are forms of one term, Ω_Δ, that asks the difference of class means to lie on e₁. Given a loose contrast, it moved syntax tokens or the pool rather than the answers. Given the contrast we meant, it opened the gap between the labelled and unlabelled `difference` contexts wide, because under a fixed draw the unlabelled class holds the fitting examples the labeller never saw.
 ///
 
-In place of the pull, the term held a weaker anchor. The two classes of Ω_Δ have to be held at the same role, and the rest of the shortfall does not look like something these changes to the writer can fix.
+In place of the pull, the term held a weaker anchor at either weight. The shortfall does not look like something a term on the writer can fix with the labels a fixed draw gives.
 
 The [fixed-labels](/docs/m2/fixed-labels/report.py) experiment found that under one fixed label draw at 1/50, held for the whole run, a few runs in eight end with the edit removing much less of `difference` than the rest. The [low-runs](/docs/m2/low-runs/report.py) re-analysis found where the shortfall sits.
 
@@ -167,6 +167,9 @@ rf"""
 - [Anchoring the difference of class means (E3)](#anchoring-the-difference-of-class-means-e3): we added a term that asks the difference between the pooled labelled states and the mean unlabelled state to lie on e₁. The term was satisfied by moving the unlabelled positions a little way down the axis, syntax tokens included. The e₁ share of the evidence stayed where it was, and removal seems to have suffered on one seed of two.
 - [The second class at the answers (E4)](#the-second-class-at-the-answers-e4): an oracle with z_¬c narrowed to the answers of the unlabelled lines. The pool of the pull is free to move within the labelled line, and it left the answers for the first token of each equation. So the two classes came to differ by role, and the term wrote the role onto e₁. Every answer, of every op, moved to about −0.3 on the axis; the e₁ share of the evidence fell to zero; and the edit spilled onto the other ops.
 - [The term in place of the pull (E5)](#the-term-in-place-of-the-pull-e5): Ω_Δ with the weight of the pull set to zero. Both runs kept an anchor, but a weaker one. α at the answers was a half to two thirds of the reference value, the e₁ share was under every reference run, and raw removal was low on one seed. The term alone does less than the pull.
+- [Both classes at the answers (E6)](#both-classes-at-the-answers-e6): an oracle with both classes at the answers. The e₁ share of the evidence rose above every reference run, and the edit removed less than in any kept run here: the term pushed the labelled `difference` answers away from the unlabelled ones, since the unlabelled lines hold 49 of every 50 fitting examples and the term treats them as non-fitting.
+- [Matched pooling (E7)](#matched-pooling-e7): the label-free form, each unlabelled line pooled at the position most like the labelled pool. The same gap opened, more gently, and removal ended in the low range on both seeds.
+- [A heavier weight without the pull (E8)](#a-heavier-weight-without-the-pull-e8): E5 at five times the weight. The direction of z_c − z_¬c tightened and α at the answers fell to a quarter; removal ended low on one seed and near zero on the other.
 
 ## Scope and method
 
@@ -268,6 +271,9 @@ SHOWN = {
     "mean-diff": "mean-diff",
     "mean-diff-answers": "mean-diff, answers",
     "mean-diff-only": "mean-diff alone",
+    "mean-diff-answers-both": "mean-diff, both at answers",
+    "mean-diff-matched": "mean-diff, matched",
+    "mean-diff-only-5": "mean-diff alone ×5",
 }
 
 
@@ -730,10 +736,125 @@ reference, with the off-axis part 0.76 and 0.49 against 0.67 to 0.77. --> Whatev
 
 # %%
 
+r"""
+## Both classes at the answers (E6)
+
+E4 showed that the two classes of Ω_Δ have to be taken at the same role. This section holds them there, as an oracle like E4: z_c is the plain mean state over the answers of the labelled lines, and z_¬c the plain mean over the answers of the unlabelled lines, both found as the position after `=`. The pull stays, pooling over the labelled lines as in the recipe, and Ω_Δ is added at the anchor weight as in E3. The term can no longer be satisfied by moving the pool or the syntax, so what it does here is what a class-mean term does when it is given the contrast we meant.
+"""
+
+# %%
+
+condition_table(
+    ["mean-diff-answers-both"],
+    "**The mean-difference term with both classes at the answers.** Each run of the condition; the reference groups are in the E1 table.",
+    reference=False,
+)
+
+# %%
+
+dots_figure(["mean-diff-answers-both"], "e6-dots")
+
+# %%
+
+along_figure(["mean-diff-answers-both"], "e6-along")
+
+# %%
+
+_E6 = of_condition("mean-diff-answers-both")
+_E6S = {RUNS[lab]["model_seed"]: along_series(ALONG[lab]) for lab in _E6}
+_E6_AT = {e: i for i, e in enumerate(_E6S[900]["epoch"])}
+_LAB = lambda end, s=3: float(end["alpha"]["labelled"]["answers"][s])  # noqa: E731 — α at the labelled answers
+
+
+def _late_term(lab: str) -> float:
+    """The term's mean reading over the steps after epoch 300 that carried a labelled line."""
+    tr = TRAJ[lab]["traj"]
+    ep, om = np.asarray(tr["epoch"], float), np.asarray(tr["omega"], float)
+    return float(om[(ep > 300) & (om > 0)].mean())
+
+
+rf"""
+The term did what we asked, and the edit removed less than in any kept run so far. The e₁ share of the evidence rose to {both(NEW[lab]["e₁ share"] for lab in _E6)}, above every reference run: the answers of the other ops moved below zero on e₁ ({both(_ANS(RUNS[lab], "held-out other") for lab in _E6)} at slice 3, against about {num(np.median([_ANS(REF_END[lab], "held-out other") for lab in REF_R50 if lab in REF_NORMAL]))} in the reference runs) while the `difference` answers stayed up. Yet raw removal ends at {both(NEW[lab]["raw removal"] for lab in _E6)}, and on seed 900 the edited model still gives the fitting answer {num(100 * NEW[_E6[0]]["edited match, fitting"], ".0f")}% of the time. The task is unharmed and spill is small.
+
+The labelled gap says where the removal went. It is {both(NEW[lab]["labelled gap"] for lab in _E6)}, about ten times the reference median of {num(np.median([REF[lab]["labelled gap"] for lab in REF_R50 if lab in REF_NORMAL]))}: the labelled answers end at {both(_LAB(RUNS[lab]) for lab in _E6)} on e₁ at slice 3, the unlabelled `difference` answers at {both(_ANS(RUNS[lab], "held-out difference") for lab in _E6)}. It opened through the run, from {both(_E6S[s]["labelled gap"][_E6_AT[64]] for s in (900, 901))} at epoch 64, while raw removal slid from {both(_E6S[s]["raw removal"][_E6_AT[64]] for s in (900, 901))} over the same stretch. The term asked for this. Under a fixed draw at 1/50, the unlabelled lines include 49 of every 50 `difference` contexts, so the second class is about one part in seven fitting examples, and a term that pushes z_c away from z_¬c along e₁ pushes the labelled fitting answers away from the unlabelled ones. The pull alone opens the gap a little, which is the finding this page began from; the class-mean term opens it wide, because it asks for the gap outright.
+
+So the fitting examples the labeller never saw are the problem for any class-mean term under a fixed draw. They sit in the second class, and the term treats them as non-fitting.
+"""
+
+# %%
+
+r"""
+## Matched pooling (E7)
+
+E6 holds the classes at one role with the syntax of the grammar. This section does it with no role information. z_c is the pooled labelled state, as in E3. For z_¬c, each unlabelled line is pooled by the same softmin as the pull, at the pull's temperature, over how far each position's state is from z_c (1 − cos), with the weights held fixed, and the pooled states are averaged over the unlabelled lines. Each unlabelled line is read at the position most like the labelled pool, wherever that pool sits, so the two classes are taken at like positions without being told which positions those are. Everything else is as in E3.
+"""
+
+# %%
+
+condition_table(
+    ["mean-diff-matched"],
+    "**The mean-difference term with matched pooling.** Each run of the condition; the reference groups are in the E1 table.",
+    reference=False,
+)
+
+# %%
+
+dots_figure(["mean-diff-matched"], "e7-dots")
+
+# %%
+
+along_figure(["mean-diff-matched"], "e7-along")
+
+# %%
+
+_E7 = of_condition("mean-diff-matched")
+
+rf"""
+The same thing happened, more gently. The labelled gap is {both(NEW[lab]["labelled gap"] for lab in _E7)}, above the reference range on one seed and at its top on the other, and it opened through the run as in E6. Raw removal ends at {both(NEW[lab]["raw removal"] for lab in _E7)}, in the low range on both seeds, and spill reached {num(max(NEW[lab]["spill"] for lab in _E7))} on one. The e₁ share of the evidence is {both(NEW[lab]["e₁ share"] for lab in _E7)}, inside the reference range, and α at the answers held. The prompt positions of every probe end near −0.1 on e₁, as in E3, so the matched pool did not keep the second class off the syntax altogether.
+
+Matching took the role information out of the term and left the second class as it was: unlabelled lines, a seventh of them fitting. The gap it opens is smaller than E6's, and the cost to removal is the same low range.
+"""
+
+# %%
+
+r"""
+## A heavier weight without the pull (E8)
+
+E5 ran Ω_Δ in place of the pull at the anchor weight, λ_Δ = λ_a, and held a weaker anchor. The paper round asked whether a heavier weight would do better. This section is E5 at λ_Δ = 5 λ_a, with the plain second class of E3 and the pull's weight at zero. Since the term is a cosine, a heavier weight can tighten the direction of z_c − z_¬c without saying anything about how far up the axis the fitting end sits, so α at the answers may fall further; raw removal and the e₁ share come first again.
+"""
+
+# %%
+
+condition_table(
+    ["mean-diff-only-5"],
+    "**The mean-difference term in place of the pull at five times the weight.** Each run of the condition; the reference groups are in the E1 table.",
+    reference=False,
+)
+
+# %%
+
+dots_figure(["mean-diff-only-5"], "e8-dots")
+
+# %%
+
+along_figure(["mean-diff-only-5"], "e8-along")
+
+# %%
+
+_E8 = of_condition("mean-diff-only-5")
+
+rf"""
+The heavier weight tightened the direction and lowered the anchor. The term's own reading over the last hundred epochs is {both((_late_term(lab) for lab in _E8), ".3f")}, against {both((_late_term(lab) for lab in _E5), ".3f")} in E5, so z_c − z_¬c lies almost wholly on e₁. α at the held-out `difference` answers ends at {both(_ANS(RUNS[lab], "held-out difference") for lab in _E8)} at slice 3, under E5's {both(_ANS(RUNS[lab], "held-out difference") for lab in _E5)} and under the reference by more than half. The e₁ share of the evidence is {both(NEW[lab]["e₁ share"] for lab in _E8)}, back inside the reference range, and the labelled gap is {both((NEW[lab]["labelled gap"] for lab in _E8), ".3f")}, in the low part of the reference range.
+
+Raw removal split: {both(NEW[lab]["raw removal"] for lab in _E8)}. The first run is in the low range and above both E5 runs; the second barely moved when e₁ was edited, and its edited model gives the fitting answer {num(100 * NEW[_E8[1]]["edited match, fitting"], ".0f")}% of the time. With α at a quarter, the evidence on e₁ is small in absolute terms however well the direction is set, and whether the readers take it or the off-axis part is left to them, as in the recipe's low runs.
+"""
+
+# %%
+
 rf"""
 ## Discussion
 
-None of the five changes moved more of the evidence onto e₁. Across the runs of E1 to E3 that kept their anchor, and all {len(REF_LABELS)} reference runs, the e₁ share of the evidence stays within about a tenth of one value; the two changes to Ω_Δ that moved it, E4 and E5, lowered it. The labelled gap opens under every fixed draw, whatever the anti term touches, and the off-axis evidence that the readers draw on is in place early in every run (E4 of low-runs).
+None of the eight changes made the edit remove more. Across the runs of E1 to E3 that kept their anchor, and all {len(REF_LABELS)} reference runs, the e₁ share of the evidence stays within about a tenth of one value; of the forms of Ω_Δ that moved it, E4 and E5 lowered it and E6 raised it, and E6 removed the least of all. The labelled gap opens under every fixed draw, whatever the anti term touches, and the off-axis evidence that the readers draw on is in place early in every run (E4 of low-runs).
 <!-- REVIEW: "across the conditions" became "every run here that kept its anchor": the lost run of E2 has an e₁ share of 0.
 REVIEW: was "a low run's readers have parted from its twin's before the pull is in place", which low-runs
 shows for one twin pair of two; the early off-axis evidence is its E4 finding for every run.
@@ -742,7 +863,9 @@ E3 that kept their anchor": E5 keeps E3's classes and its anchor, and its e₁ s
 
 That points away from the terms on the writer as they stand. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence, and nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing seems to have moved nothing, so a label-free form would have nothing to improve on.
 
-One writer-side option remains, and E3 to E5 say what shape it has to take. Ω_Δ does what it asks in each form, and each form asked for the wrong thing: the two classes have to be fitting against non-fitting at the same kind of position, and the pull has to stay. If both classes were held at one position, the term would draw the contrast the edit needs. That could be done at the answer role, as a diagnostic, or by matching, pooling each unlabelled line at the position most like the pooled labelled state, which contrasts like with like at whichever position the pull pools and needs no labels. Only the matched form could enter a recipe.
+The class-mean term asked a fair question, and the six forms answer it. Ω_Δ does what it asks in each form. Given a loose contrast it finds a cheaper route than the answers: the syntax (E3) or the pool itself (E4). Without the pull it holds a weaker anchor, and a heavier weight tightens the direction while lowering α further (E5, E8). Given the contrast we meant, at the answers by the syntax (E6) or by matching (E7), it opens the labelled gap wide and the edit removes less. The reason is in the draw. Under a fixed draw at 1/50 the unlabelled lines hold 49 of every 50 fitting examples, so any term that contrasts the labelled lines with the unlabelled ones asks the writer to tell those fitting examples apart from the labelled ones, and that is the gap the page set out to close. The pull opens it a little by pulling on the labelled lines alone; a contrast opens it on purpose.
+
+So a class-mean term would need a second class with the unseen fitting examples taken out, which the labels of a fixed draw cannot give, and the writer-side changes that stay within those labels are the ones E1 and E2 tried. The shortfall of the low runs lies with the reader blocks, which take the op from the off-axis part of the evidence, and nothing on this page changed what they learn from.
 """
 
 # %%
