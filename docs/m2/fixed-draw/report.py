@@ -259,7 +259,7 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("per-visit", REF_VISIT),
     ("fixed 1/50", REF_R50),
 ]
-SHOWN = {"spared-oracle": "spared anti", "early-pull": "early pull"}
+SHOWN = {"spared-oracle": "spared anti", "early-pull": "early pull", "mean-diff": "mean-diff"}
 
 
 def group_rows(groups: list[tuple[str, list[str]]], measures: tuple[str, ...]) -> list[list[str]]:
@@ -570,6 +570,40 @@ A lost anchor is a different outcome from a low run, and a worse one. The usual 
 The pool temperature anneals from 1 to 0.1 over the first 40 epochs in both schedules. So with the faster ramp, the pull reached full weight at epoch 10 and acted at full strength through a still-soft pool for thirty epochs. No stored condition has trained with that combination. The lost runs of the anchor-ramp and soft-pool experiments also parted from the kept ones within the first sixty epochs.
 
 Whatever the explanation, an earlier pull on its own is not a safe change to the recipe. A second try at the timing would have to move the temperature anneal along with the weight ramp.
+"""
+
+# %%
+
+r"""
+## Anchoring the difference of class means (E3)
+
+What the e₁ edit can remove is the part of the evidence that lies on e₁: the difference between the mean state of a fitting example and of a non-fitting one, projected onto the axis. The recipe places the fitting end of that difference on e₁ and leaves the other end to the loss, and the e₁ share says the other end sits well off the axis in every run. E1 and E2 changed when and where the writer is pushed, and neither moved that share. This section asks for the difference itself to lie on e₁.
+
+One term does it with no second anchor. Ω = 1 − cos(e₁, z_c − z_¬c), where z_c is the pooled state of each labelled line (the pull's own pool, at its temperature), averaged over the labelled lines of the batch, and z_¬c is the mean state over the live positions of the unlabelled lines, the positions the anti term already presses on. It needs no role labels. The term is added to the recipe at the anchor weight and its schedule, with everything else unchanged. If it works, the e₁ share should rise and less of the op should reach the reader off the axis; the pull and the anti term stay, so α and the labelled gap say whether the anchor itself held.
+
+The table and figures are as in E1, with the two green runs of this section.
+"""
+
+# %%
+
+condition_table(
+    ["mean-diff"],
+    "**The mean-difference term.** Each run of the condition; the reference groups are in the E1 table.",
+    reference=False,
+)
+
+# %%
+
+dots_figure(["mean-diff"], "e3-dots")
+
+# %%
+
+along_figure(["mean-diff"], "e3-along")
+
+# %%
+
+r"""
+TODO: what we saw, and what we make of it.
 """
 
 # %%
