@@ -173,7 +173,7 @@ rf"""
 
 ## Scope and method
 
-This is an exploratory study, with no preregistration and no gate. Each condition is the recipe of record, `$\tau_\ell$ fixed`, with one change. It trains for 400 epochs at seeds {ex.SEEDS[0]} and {ex.SEEDS[1]}, with one fixed label draw at 1/50 per seed, drawn as in the fixed-labels experiment. These seeds are separate from those of D2.2 and of the comparison that D2.3 will run, so nothing here is reused there. Runs are compared as unpaired samples: the two runs of a condition against the stored runs of the recipe.
+This is an exploratory study, with no preregistration and no gate. Each condition is the recipe of record, `τ_ℓ fixed`, with one change. It trains for 400 epochs at seeds {ex.SEEDS[0]} and {ex.SEEDS[1]}, with one fixed label draw at 1/50 per seed, drawn as in the fixed-labels experiment. These seeds are separate from those of D2.2 and of the comparison that D2.3 will run, so nothing here is reused there. Runs are compared as unpaired samples: the two runs of a condition against the stored runs of the recipe.
 
 The reference runs are the {len(REF_R50)} fixed 1/50 runs of fixed-labels (its main runs and its crossed runs) and the {len(REF_VISIT)} per-visit runs of fixed-confirm, all scored by the low-runs experiment, plus its fixed 1/10 and 1/25 runs where a table shows them. Of the fixed 1/50 runs, {N_REF_LOW_R50} are low (removal under {LOW_LINE}).
 
@@ -906,7 +906,7 @@ r"""
 :   The evidence that an example fits `difference` lies partly on $e_1$ and partly along one direction off it, and a low run is one whose reader blocks take more from the off-axis part, which the edit never touches.
 
 [fixed-confirm](/docs/m2/fixed-confirm/report.py)
-:   `$\tau_\ell$ fixed`, with the per-visit label draw, keeps the anchor on all eight runs at seeds 712 to 719 with removal near 0.9, and is the recipe of record for D2.2.
+:   `τ_ℓ fixed`, with the per-visit label draw, keeps the anchor on all eight runs at seeds 712 to 719 with removal near 0.9, and is the recipe of record for D2.2.
 
 [ex-2.2.21](/docs/m2/ex-2.2.21/report.py)
 :   The in-context grammar with three examples and its held-out set of 14,000 contexts, 2,000 per op.
