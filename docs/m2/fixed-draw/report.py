@@ -12,12 +12,13 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 import experiment as ex
-from mini.lit import stop
+from mini.lit import memo, stop
 from mini.store import project_store
-from mini.vis import figure_html
+from mini.vis import figure_html, light_dark, themed
 
 # --- The stored results ---------------------------------------------------------------------------------------
 
@@ -174,11 +175,273 @@ Labelled gap
 :   α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled `difference` training contexts. Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.
 
 Spill
-:   The largest drop the full edit causes on any other op, as a share of that op's way to its target null, net of the median over the other axes. Lower is better.
+:   The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes. Lower is better; the D2.2 criterion is 0.02.
 
 Task
 :   Expected exact match on the clean pass, averaged over the other six ops. The recipe's reference runs set the range.
 """
+
+# --- The measurements, per run ----------------------------------------------------------------------------------
+
+
+def n_fit_of() -> np.ndarray:
+    """How many examples of each held-out `difference` context fit `difference`, from the corpus itself: the
+    posterior table says whether an example's answer is one `difference` gives for its operands.
+    """
+    from sca.compute.data_pipelines import load_data
+    from sca.data.named_colors import WordTokenizer
+    from sca.data.ops import PALETTE
+    from mini.store import get, get_ref, store_context
+
+    with tempfile.TemporaryDirectory() as tmp, store_context(project_store()):
+        holdout = get_ref(ex.ex2221.HOLDOUT_REF.format(key=ex.ex2222.MAIN_KEY))
+        corpus = get_ref(ex.ex2221.CORPUS_REF.format(key=ex.ex2222.MAIN_KEY))
+        assert holdout is not None and corpus is not None
+        ho = ex.ex2216.load_holdout(get(holdout, Path(tmp) / "holdout.npz"), ex.K)
+        _, meta = load_data(get(corpus, Path(tmp) / "corpus"))
+    tok = WordTokenizer(meta.tokenizer_config)
+    color_ids = np.array([tok.stoi[n] for n in PALETTE])
+    tok2color = np.full(len(tok.itos), -1)
+    tok2color[color_ids] = np.arange(len(PALETTE))
+    P = ex.ex2216._get_posterior()
+    table = P.build_table(ex.ex2218.table_of(OPS))
+    y = tok2color[ho.tokens[:, list(lo.ANSWERS)]]
+    a = tok2color[ho.tokens[:, [lo.UNIT * i for i in range(ex.K)]]]
+    b = tok2color[ho.tokens[:, [lo.UNIT * i + 2 for i in range(ex.K)]]]
+    fits = np.asarray(table.lookup(a * len(PALETTE) + b, y))[D] > 0
+    return fits.sum(axis=1)[ho.op_ids == D]
+
+
+N_FIT = n_fit_of()
+TRACK_SLICE = 3
+MEASURES = ("removal", "full edit share", "edited match, fitting", "e₁ share", "labelled gap", "spill", "task")
+ARROWS = {"removal": "↑", "full edit share": "↑", "edited match, fitting": "↓", "e₁ share": "↑", "labelled gap": "→ 0", "spill": "↓", "task": ""}  # fmt: skip
+
+
+def measures_of(end: dict, routes: dict, evidence: dict, axes: dict) -> dict[str, float]:
+    """The seven measurements of one run, from the low-runs suite and the axis scoring."""
+    clean, null = np.array(axes["clean"]), np.array(axes["null"])
+    net = net_of(axes["drop"])  # (doses, ops), in expected match
+    return {
+        "removal": float(net[FULL, D] / (clean[D] - null[D])),
+        "full edit share": share(end, routes, "every slice"),
+        "edited match, fitting": float(np.asarray(end["per_context"]["edited"])[N_FIT == ex.K].mean()),
+        "e₁ share": float(evidence["slices"][str(TRACK_SLICE)]["e1_share_of_mean_difference"]),
+        "labelled gap": alpha_gap(end, TRACK_SLICE),
+        "spill": float(net[:, OTHER].max()),
+        "task": float(clean[OTHER].mean()),
+    }
+
+
+REF = {lab: measures_of(REF_END[lab], REF_ROUTES[lab], REF_EVIDENCE[lab], _REF_AX[lab]) for lab in REF_LABELS}
+NEW = {lab: measures_of(RUNS[lab], ROUTES[lab], EVIDENCE[lab], AXES[lab]) for lab in LABELS}
+GROUPS: list[tuple[str, list[str]]] = [
+    ("per-visit", REF_VISIT),
+    ("fixed 1/50", REF_R50),
+]
+SHOWN = {"spared-oracle": "spared anti", "early-pull": "early pull"}
+
+
+def group_rows(groups: list[tuple[str, list[str]]], measures: tuple[str, ...]) -> list[list[str]]:
+    rows = []
+    for name, labs in groups:
+        src = {**REF, **NEW}
+        rows.append(
+            [
+                f"{name} ({len(labs)} runs)" if len(labs) > 1 else name,
+                *(fmt(src[lab][m] for lab in labs) for m in measures),
+            ]
+        )
+    return rows
+
+
+def condition_table(names: list[str], caption: str, measures: tuple[str, ...] = MEASURES) -> str:
+    """Each run of the named conditions, one row apiece, under the reference groups: the fixed 1/50 runs split into
+    normal and low, and the per-visit runs.
+    """
+    head = ["run", *(f"{m} {ARROWS[m]}".strip() for m in measures)]
+    rows = group_rows(
+        [
+            ("fixed 1/50, normal", [lab for lab in REF_R50 if lab in REF_NORMAL]),
+            ("fixed 1/50, low", [lab for lab in REF_R50 if lab in REF_LOW]),
+            ("per-visit", REF_VISIT),
+        ],
+        measures,
+    )
+    for name in names:
+        for lab in of_condition(name):
+            rows.append([f"{SHOWN[name]} at {RUNS[lab]['model_seed']}", *(num(NEW[lab][m]) for m in measures)])
+    return table_html(head, rows, caption)
+
+
+# --- Figures --------------------------------------------------------------------------------------------------
+
+
+def rule() -> str:
+    return light_dark("#333", "#ddd")
+
+
+def ghost() -> str:
+    return light_dark("#bbb", "#555")
+
+
+def ink_low() -> str:
+    return light_dark("#b2182b", "#ff7f7f")
+
+
+def ink_normal() -> str:
+    return light_dark("#2166ac", "#7fb2f0")
+
+
+def ink_new() -> str:
+    return light_dark("#1b7837", "#7fd4a0")
+
+
+def ink_visit() -> str:
+    return light_dark("#666", "#aaa")
+
+
+DOT_MEASURES = ("full edit share", "edited match, fitting", "e₁ share", "labelled gap", "spill")
+
+
+def dots_figure(names: list[str], name: str) -> str:
+    """One panel per measurement: the reference groups as columns of faded marks (low runs in red), and each named
+    condition as a column of its own, with the seed mean on top.
+    """
+    cols = [("per-visit", REF_VISIT, "visit"), ("fixed 1/50", REF_R50, "ref")] + [(SHOWN[n], of_condition(n), "new") for n in names]  # fmt: skip
+    src = {**REF, **NEW}
+    data = {
+        "measures": list(DOT_MEASURES),
+        "columns": [
+            {"name": c, "kind": k, "values": {m: [src[lab][m] for lab in labs] for m in DOT_MEASURES}, "low": [lab in REF_LOW for lab in labs]}
+            for c, labs, k in cols
+        ],
+    }  # fmt: skip
+    new = [lab for n in names for lab in of_condition(n)]
+    alt = f"""
+        Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed
+        1/50 reference runs with the low runs in red, and {" and ".join(SHOWN[n] for n in names)} in green. Full
+        edit share: the new runs sit at {fmt(NEW[lab]["full edit share"] for lab in new)} against
+        {fmt(REF[lab]["full edit share"] for lab in REF_R50 if lab in REF_NORMAL)} for the normal fixed runs.
+        Edited match on fitting contexts: {fmt(NEW[lab]["edited match, fitting"] for lab in new)} against
+        {fmt(REF[lab]["edited match, fitting"] for lab in REF_R50 if lab in REF_NORMAL)}. e₁ share of the evidence:
+        {fmt(NEW[lab]["e₁ share"] for lab in new)} against {fmt(REF[lab]["e₁ share"] for lab in REF_R50)}. Labelled
+        gap: {fmt(NEW[lab]["labelled gap"] for lab in new)} against {fmt(REF[lab]["labelled gap"] for lab in REF_R50)}.
+        Spill: {fmt(NEW[lab]["spill"] for lab in new)} against {fmt(REF[lab]["spill"] for lab in REF_R50)}.
+    """
+    return dots_draw(data, name, alt)
+
+
+@memo
+def dots_draw(data: dict, name: str, alt_text: str) -> str:
+    @themed(
+        name=f"fixed-draw-{name}-dots",
+        alt_text=alt_text,
+        caption="""
+            **Each run against the reference runs.** One panel per measurement, one column per group, one mark per run,
+            with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+            fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+            diamonds are the runs of this section.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        measures = data["measures"]
+        fig, axes = plt.subplots(1, len(measures), figsize=(1.45 * len(measures), 2.6), layout="constrained")
+        rng = np.random.default_rng(0)
+        for ax, m in zip(axes, measures, strict=True):
+            for i, col in enumerate(data["columns"]):
+                v = np.asarray(col["values"][m])
+                x = i + rng.uniform(-0.18, 0.18, size=len(v))
+                if col["kind"] == "visit":
+                    ax.plot(x, v, "o", ms=3, color=ink_visit(), alpha=0.6, mew=0, zorder=2)
+                elif col["kind"] == "ref":
+                    low = np.asarray(col["low"])
+                    ax.plot(x[~low], v[~low], "s", ms=3, color=ink_normal(), alpha=0.55, mew=0, zorder=2)
+                    ax.plot(x[low], v[low], "s", ms=3, color=ink_low(), alpha=0.8, mew=0, zorder=3)
+                else:
+                    ax.plot(x, v, "D", ms=4, color=ink_new(), alpha=0.95, mew=0, zorder=4)
+                ax.hlines(v.mean(), i - 0.3, i + 0.3, color=rule(), lw=0.9, zorder=5)
+            ax.set_xticks(range(len(data["columns"])))
+            ax.set_xticklabels([c["name"] for c in data["columns"]], fontsize=5.5, rotation=30, ha="right")
+            ax.set_title(m, fontsize=7)
+            ax.tick_params(labelsize=6)
+            ax.set_xlim(-0.6, len(data["columns"]) - 0.4)
+            if m == "labelled gap":
+                ax.axhline(0, color=ghost(), lw=0.6, zorder=1)
+        return fig
+
+    return _plot()
+
+
+REF_ALONG: dict[str, dict[int, dict]] = {}
+for _r in fetch_json(lo.ALONG_REF)["runs"]:
+    REF_ALONG.setdefault(_r["label"], {})[_r["epoch"]] = _r
+REF_EPOCHS = sorted(next(iter(REF_ALONG.values())))
+
+
+def along_series(along: dict[int, dict]) -> dict[str, list[float]]:
+    epochs = sorted(along)
+    return {
+        "epoch": epochs,
+        "full edit share": [float(along[e]["edits"]["every slice"][D]) for e in epochs],
+        "labelled gap": [alpha_gap(along[e], TRACK_SLICE) for e in epochs],
+        "alpha": [float(along[e]["alpha"]["held-out difference"]["answers"][TRACK_SLICE]) for e in epochs],
+    }
+
+
+def along_figure(names: list[str], name: str) -> str:
+    """The full edit share, α at the answers and the labelled gap along training: the runs of the named conditions
+    over the fixed 1/50 reference runs as ghosts (low runs in red).
+    """
+    data = {
+        "ref": {lab: along_series(REF_ALONG[lab]) for lab in REF_R50 if lab in REF_ALONG},
+        "low": [lab for lab in REF_R50 if lab in REF_LOW],
+        "new": {lab: along_series(ALONG[lab]) for n in names for lab in of_condition(n)},
+    }
+    new = list(data["new"])
+    alt = f"""
+        Three panels along training (epochs 16 to 400): the full edit share, α at the example answers, and the
+        labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section
+        are thick green lines. At the end the new runs reach a full edit share of
+        {fmt(data["new"][lab]["full edit share"][-1] for lab in new)}, α of
+        {fmt(data["new"][lab]["alpha"][-1] for lab in new)} against
+        {fmt(data["ref"][lab]["alpha"][-1] for lab in data["ref"])} for the reference, and a labelled gap of
+        {fmt((data["new"][lab]["labelled gap"][-1] for lab in new), ".3f")}.
+    """
+    return along_draw(data, name, alt)
+
+
+@memo
+def along_draw(data: dict, name: str, alt_text: str) -> str:
+    @themed(
+        name=f"fixed-draw-{name}-along",
+        alt_text=alt_text,
+        caption="""
+            **Along training.** **Left:** the share of the way the full e₁ edit takes, at each kept checkpoint.
+            **Middle:** α at the example answers of the held-out `difference` contexts, slice 3. **Right:** the
+            labelled gap, α on the labelled training contexts less α on the unlabelled `difference` ones. Thin lines
+            are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        keys = ("full edit share", "alpha", "labelled gap")
+        titles = ("full edit share ↑", "α at the answers", "labelled gap")
+        fig, axes = plt.subplots(1, 3, figsize=(7.2, 2.4), layout="constrained")
+        for ax, k, t in zip(axes, keys, titles, strict=True):
+            for lab, s in data["ref"].items():
+                low = lab in data["low"]
+                ax.plot(s["epoch"], s[k], color=ink_low() if low else ink_normal(), lw=0.5, alpha=0.6 if low else 0.35, zorder=2 if low else 1)  # fmt: skip
+            for s in data["new"].values():
+                ax.plot(s["epoch"], s[k], color=ink_new(), lw=1.4, marker="D", ms=2.5, mew=0, zorder=4)
+            ax.set_title(t, fontsize=7)
+            ax.set_xlabel("epoch", fontsize=7)
+            ax.tick_params(labelsize=6)
+            if k == "labelled gap":
+                ax.axhline(0, color=ghost(), lw=0.6, zorder=0)
+        return fig
+
+    return _plot()
+
 
 # %%
 
