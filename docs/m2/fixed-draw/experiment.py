@@ -20,7 +20,7 @@ Conditions (`CONDITIONS`), each the recipe of record (`τ_ℓ fixed`) with one c
   (`mean-diff`, with every unlabelled position as the second class; `mean-diff-answers`, with the answers of the
   unlabelled lines; `mean-diff-answers-both`, with the answers of the labelled lines as the first class too;
   `mean-diff-matched`, with each unlabelled line pooled at the position most like the pooled labelled state) or in
-  place of it (`mean-diff-only`).
+  place of it (`mean-diff-only` at the anchor weight, `mean-diff-only-5` at five times it).
 
     MINI_PROFILE=dev bin/mini run docs/m2/fixed-draw/experiment.py --app modal --budget 30m   # STAGE = "smoke"
     bin/mini run docs/m2/fixed-draw/experiment.py --app modal --budget 2h                     # STAGE = "run"
@@ -80,6 +80,7 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "mean-diff-only": {"spare": None, "anchor": {}, "omega": 1.0, "pull": 0.0},
     "mean-diff-answers-both": {"spare": None, "anchor": {}, "omega": 1.0, "contrast": "answers", "both": True},
     "mean-diff-matched": {"spare": None, "anchor": {}, "omega": 1.0, "matched": True},
+    "mean-diff-only-5": {"spare": None, "anchor": {}, "omega": 5.0, "pull": 0.0},
 }
 """Each condition: which contexts the anti term spares (`oracle` for every true `difference` context, `None` for
 none, the anchored step as it stands), the `AnchorSpec` fields it changes from the recipe of record, and `omega`,
