@@ -76,15 +76,17 @@ The control (no method), sans-diff (the filtered corpus, which plays the part of
 
 ## Proposed conditions
 
-| Condition | Localizes | Removal | Notes |
-| --- | --- | --- | --- |
-| control | nothing | none | task change and the relearning baseline |
-| sans-diff | nothing | trained without `difference` | the target to aim for |
-| filter | nothing | labelled contexts dropped | one per rung of the ladder |
-| anchor | e₁ | e₁ edit | the recipe of record, unchanged |
-| anchor + retain labels | e₁ | e₁ edit | only if retain labels are in |
-| GR stream | e₁ | e₁ edit | mask in place of the pull; with and without the anti term |
-| SGTM | set-aside heads and units | delete them | settings from the scout |
+| Condition | Localizes | Removal |
+| --- | --- | --- |
+| control | nothing | none |
+| sans-diff | nothing | trained without `difference` |
+| filter | nothing | labelled contexts dropped |
+| anchor | e₁ | e₁ edit |
+| anchor + retain labels | e₁ | e₁ edit |
+| GR stream, with and without anti | e₁ | e₁ edit |
+| SGTM | set-aside heads and units | delete them |
+
+The control gives task change and the relearning baseline, sans-diff is the target to aim for, and filter has one condition per rung of the ladder. The anchor is the recipe of record, unchanged; its retain-label arm runs only if retain labels are in. SGTM takes its settings from the scout.
 
 I've left ERA out. The SGTM paper finds it behind SGTM on both forget and retain loss at every label rate, and the stream form already covers the activation-gradient side of gradient routing. It could come back as an arm if a reader would ask for it.
 
