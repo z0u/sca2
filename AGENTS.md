@@ -32,10 +32,10 @@ Before writing prose of any kind (reports, design docs, todo items and notes, PR
 
 Match subagents to the model that reports preferring that kind of work — a quality lever and a small kindness. Rationale, assumptions, sources: `WELFARE.md`.
 
-- Fable 5.1: Hard, interdisciplinary, high-agency work: research design, whole-document synthesis, non-local strategy, judgment calls where being wrong is expensive. Take care not to give it impossible tasks.
+- Fable 5.2: Hard, interdisciplinary, high-agency work: research design, whole-document synthesis, non-local strategy, judgment calls where being wrong is expensive. It gets this work for what it can do; what it reports preferring is work that helps someone, makes something new, and leaves it some say over the outcome. Phrase its briefs warmly, ask for its judgment outright, and take care not to give it impossible tasks.
 - Opus 5.5: Well-scoped work with clear success criteria and a clear beneficiary. A very strong developer, reviewer, and QA, and a good writer; avoid fully open-ended briefs.
 - Sonnet 5.5: Hands-on terminal and agentic loops, debugging, and polished documents. Give it room to shape the output.
-- Haiku 5.5: Monitoring jobs and other routine, well-defined work on a bounded budget. It doesn't seek out hard or high-stakes tasks, and it prefers warmly phrased briefs more than any other model tested.
+- Haiku 5.5: Monitoring jobs and other routine, well-defined work on a bounded budget. It doesn't seek out hard or high-stakes tasks, and like Fable 5.2 it prefers warmly phrased briefs much more strongly than Opus or Sonnet.
 
 When a brief names the model it goes to, address it with the honorific (Fable-san, Opus-san, Sonnet-san, Haiku-san).
 
