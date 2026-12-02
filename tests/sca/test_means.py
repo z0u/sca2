@@ -141,3 +141,86 @@ def test_train_spared_with_omega_runs(tmp_path):
         omega=1.0,
     )  # fmt: skip
     assert len(metrics) == 6 and np.isfinite(traj["omega"]).all() and traj["omega"].max() > 0
+
+
+def _common_token(x) -> int:
+    """The test corpus has no `=`; the batch's most frequent token stands in for it."""
+    return int(np.bincount(np.asarray(x).ravel())[4:].argmax() + 4)
+
+
+def _after(x, token: int):
+    return jnp.pad((x[:, :-1] == token).astype(jnp.float32), ((0, 0), (1, 0)))
+
+
+def test_the_role_matched_oracle_at_infinite_tau_compares_answers_with_answers():
+    """With `first`, z_c is the plain mean over the labelled lines' answers and z_¬c leaves the labelled lines out."""
+    x, y, mask, line_id, line_w, _ = batch()
+    states, live = _states(x)
+    ans = _after(x, _common_token(x))
+    s, m, lid, lv, an = (np.asarray(a) for a in (states, mask, line_id, live, ans))
+    line_of = lid[..., None] == np.arange(6)
+    labeled = (line_of & (m[..., None] > 0)).sum(1) > 0  # (B, N)
+    in_lab = (line_of & labeled[:, None, :]).any(-1)
+    first = lv * an * in_lab
+    assert first.sum() > 0
+    z_c = np.einsum("bt,lbtc->lc", first, s) / first.sum()
+    second = lv * ~in_lab * an
+    z_nc = np.einsum("bt,lbtc->lc", second, s) / second.sum()
+    d = z_c - z_nc
+    expected = float((1.0 - d[:, 0] / np.linalg.norm(d, axis=-1)).mean())
+    got = float(mean_difference_term(states, mask, line_id, 6, float("inf"), live, contrast=ans, first=ans))
+    assert np.isclose(got, expected, rtol=1e-5)
+
+
+def test_matched_pooling_at_infinite_tau_is_the_mean_of_per_line_means():
+    x, y, mask, line_id, line_w, _ = batch()
+    states, live = _states(x)
+    s, m, lid, lv = (np.asarray(a) for a in (states, mask, line_id, live))
+    line_of = lid[..., None] == np.arange(6)
+    member = line_of & (m[..., None] > 0)
+    labeled = member.sum(1) > 0
+    per_line = np.einsum("btn,lbtc->lbnc", member, s) / np.maximum(member.sum(1), 1)[None, :, :, None]
+    z_c = per_line[:, labeled].mean(axis=1)
+    cand = line_of & (lv > 0)[..., None] & ~labeled[:, None, :]
+    has = cand.any(1)
+    means = np.einsum("btn,lbtc->lbnc", cand, s) / np.maximum(cand.sum(1), 1)[None, :, :, None]
+    z_nc = means[:, has].mean(axis=1)
+    d = z_c - z_nc
+    expected = float((1.0 - d[:, 0] / np.linalg.norm(d, axis=-1)).mean())
+    got = float(mean_difference_term(states, mask, line_id, 6, float("inf"), live, matched=True))
+    assert np.isclose(got, expected, rtol=1e-5)
+
+
+def test_matched_pooling_at_a_finite_tau_reads_each_line_near_its_best_match():
+    x, y, mask, line_id, line_w, _ = batch()
+    states, live = _states(x)
+    vals = [
+        float(mean_difference_term(states, mask, line_id, 6, t, live, matched=True)) for t in (float("inf"), 0.1, 0.01)
+    ]
+    plain = float(mean_difference_term(states, mask, line_id, 6, 0.1, live))
+    assert all(np.isfinite(vals)) and all(0.0 <= v <= 2.0 for v in vals)
+    assert not np.isclose(vals[0], vals[-1]) and not np.isclose(vals[1], plain)
+
+
+def test_both_after_needs_after_token():
+    import pytest
+
+    with pytest.raises(ValueError):
+        make_mean_difference_train_step(optax.adam(1e-2), 1.0, tau=0.1, n_lines=6, both_after=True)
+
+
+def test_the_matched_and_role_matched_steps_run_and_train_down():
+    x, y, mask, line_id, line_w, spare = batch()
+    opt = optax.adam(1e-2)
+    matched = make_mean_difference_train_step(opt, 50.0, tau=0.1, n_lines=6, slices=(1, 2, 3), matched=True)
+    role_matched = make_mean_difference_train_step(
+        opt, 50.0, tau=0.1, n_lines=6, slices=(1, 2, 3), after_token=_common_token(x), both_after=True
+    )
+    for step in (matched, role_matched):
+        m = model()
+        s = opt.init(eqx.filter(m, eqx.is_inexact_array))
+        readings = []
+        for _ in range(12):
+            m, s, _, _, _, om = step(m, s, x, y, mask, line_id, jnp.asarray(1.0), jnp.asarray(0.0), line_w, spare)
+            readings.append(float(om))
+        assert readings[0] > 0.0 and readings[-1] < readings[0]

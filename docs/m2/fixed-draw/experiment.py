@@ -16,6 +16,11 @@ Conditions (`CONDITIONS`), each the recipe of record (`τ_ℓ fixed`) with one c
   the op of contexts the labeller never saw, to show whether the lever works at all before a label-free form is built.
 - `early-pull`: the anchor weight ramps in over the first 10 epochs in place of 40, so e₁ carries the op before the
   readers settle (the twins of low-runs part by epoch 16 to 32, while the recipe's pull is still ramping in).
+- `mean-diff` and its forms: a term asking the difference of class means to lie on e₁ (`sca.means`), beside the pull
+  (`mean-diff`, with every unlabelled position as the second class; `mean-diff-answers`, with the answers of the
+  unlabelled lines; `mean-diff-answers-both`, with the answers of the labelled lines as the first class too;
+  `mean-diff-matched`, with each unlabelled line pooled at the position most like the pooled labelled state) or in
+  place of it (`mean-diff-only`).
 
     MINI_PROFILE=dev bin/mini run docs/m2/fixed-draw/experiment.py --app modal --budget 30m   # STAGE = "smoke"
     bin/mini run docs/m2/fixed-draw/experiment.py --app modal --budget 2h                     # STAGE = "run"
@@ -73,12 +78,16 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "mean-diff": {"spare": None, "anchor": {}, "omega": 1.0},
     "mean-diff-answers": {"spare": None, "anchor": {}, "omega": 1.0, "contrast": "answers"},
     "mean-diff-only": {"spare": None, "anchor": {}, "omega": 1.0, "pull": 0.0},
+    "mean-diff-answers-both": {"spare": None, "anchor": {}, "omega": 1.0, "contrast": "answers", "both": True},
+    "mean-diff-matched": {"spare": None, "anchor": {}, "omega": 1.0, "matched": True},
 }
 """Each condition: which contexts the anti term spares (`oracle` for every true `difference` context, `None` for
 none, the anchored step as it stands), the `AnchorSpec` fields it changes from the recipe of record, and `omega`,
 the weight of the mean-difference term (`sca.means`) as a multiple of the anchor weight (absent or zero for none),
 with `contrast` `"answers"` narrowing its second class to the positions after `=` (an oracle on the grammar's syntax),
-and `pull` scaling the anchor term itself (0 for the mean-difference term in place of the pull)."""
+`both` taking its first class there too (the role-matched oracle), `matched` pooling its second class within each
+unlabelled line at the position most like the first (label-free), and `pull` scaling the anchor term itself (0 for the
+mean-difference term in place of the pull)."""
 
 BUDGET_USD = 2
 """Four runs to epoch 400 on an L40S (about a quarter dollar each), and their measurements: the low-runs suite on the
@@ -179,6 +188,8 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, anchor_slices, 
         omega=float(condition.get("omega", 0.0)),
         after_token=tokenizer.stoi["="] if condition.get("contrast") == "answers" else None,
         pull=float(condition.get("pull", 1.0)),
+        both_after=bool(condition.get("both", False)),
+        matched=bool(condition.get("matched", False)),
         label_p=spec,
         probe_tokens=probe_tokens,
         probe_weights=weights,
