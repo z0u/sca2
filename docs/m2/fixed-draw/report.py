@@ -260,7 +260,13 @@ GROUPS: list[tuple[str, list[str]]] = [
     ("per-visit", REF_VISIT),
     ("fixed 1/50", REF_R50),
 ]
-SHOWN = {"spared-oracle": "spared anti", "early-pull": "early pull", "mean-diff": "mean-diff", "mean-diff-answers": "mean-diff, answers", "mean-diff-only": "mean-diff alone"}
+SHOWN = {
+    "spared-oracle": "spared anti",
+    "early-pull": "early pull",
+    "mean-diff": "mean-diff",
+    "mean-diff-answers": "mean-diff, answers",
+    "mean-diff-only": "mean-diff alone",
+}
 
 
 def group_rows(groups: list[tuple[str, list[str]]], measures: tuple[str, ...]) -> list[list[str]]:
