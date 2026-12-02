@@ -145,7 +145,7 @@ rf"""
 
 /// tip |
 <!-- lede -->
-We tried two changes to the recipe under a fixed label draw, at two fresh seeds each. Leaving the true `difference` contexts out of the anti term seems to change nothing. Ramping the pull in faster lost the anchor on one seed of two. A term that asks the difference of class means to lie on e₁, with the unlabelled mean over every position as the second class, trained down by moving syntax tokens rather than answers, and seems to have cost removal.
+We tried two changes to the recipe under a fixed label draw, at two fresh seeds each. Leaving the true `difference` contexts out of the anti term seems to change nothing. Ramping the pull in faster lost the anchor on one seed of two. The third change added a term asking the difference of class means to lie on e₁, with the mean over every unlabelled position as the second class. The term trained down by moving syntax tokens rather than answers, and it seems to have cost removal.
 ///
 
 None of the three moves more of the evidence onto e₁, so the shortfall does not look like something these changes to the writer can fix.
@@ -164,7 +164,7 @@ rf"""
 
 - [Sparing the anti term on `difference` contexts (E1)](#sparing-the-anti-term-on-difference-contexts-e1): we left every true `difference` context out of the anti term. Both runs stayed in the normal range on every measurement, and none seems to have moved. The labelled gap and the e₁ share of the evidence match the reference runs, so the anti term is not what makes the writer treat the labelled contexts differently.
 - [An earlier pull (E2)](#an-earlier-pull-e2): we ramped the pull in over 10 epochs instead of 40. On one seed, e₁ was in place by epoch 16 and the run ended normal. On the other, the anchor was lost outright; the pool temperature was still soft when the pull reached full weight.
-- [Anchoring the difference of class means (E3)](#anchoring-the-difference-of-class-means-e3): we added a term that asks the difference between the pooled labelled states and the mean unlabelled state to lie on e₁. It trained down by pushing the unlabelled positions a little way down the axis, left the e₁ share of the evidence where it was, and seems to have cost removal on one seed of two.
+- [Anchoring the difference of class means (E3)](#anchoring-the-difference-of-class-means-e3): we added a term that asks the difference between the pooled labelled states and the mean unlabelled state to lie on e₁. The term trained down by pushing the unlabelled positions a little way down the axis. The e₁ share of the evidence stayed where it was, and removal seems to have suffered on one seed of two.
 
 ## Scope and method
 
@@ -578,9 +578,15 @@ Whatever the explanation, an earlier pull on its own is not a safe change to the
 r"""
 ## Anchoring the difference of class means (E3)
 
-What the e₁ edit can remove is the part of the evidence that lies on e₁: the difference between the mean state of a fitting example and of a non-fitting one, projected onto the axis. The recipe places the fitting end of that difference on e₁ and leaves the other end to the loss, and the e₁ share says the other end sits well off the axis in every run. E1 and E2 changed when and where the writer is pushed, and neither moved that share. This section asks for the difference itself to lie on e₁.
+The e₁ edit can only remove the part of the evidence that lies on e₁. That part is the difference between the mean state of a fitting example and of a non-fitting one, projected onto the axis. The recipe places the fitting end of that difference on e₁ and leaves the other end to the loss. The e₁ share shows that the other end sits well off the axis in every run. E1 and E2 changed when and where the writer is pushed, and neither moved that share. So in this section we ask for the difference itself to lie on e₁.
 
-One term does it with no second anchor. Ω = 1 − cos(e₁, z_c − z_¬c), where z_c is the pooled state of each labelled line (the pull's own pool, at its temperature), averaged over the labelled lines of the batch, and z_¬c is the mean state over the live positions of the unlabelled lines, the positions the anti term already presses on. It needs no role labels. The term is added to the recipe at the anchor weight and its schedule, with everything else unchanged. If it works, the e₁ share should rise and less of the op should reach the reader off the axis; the pull and the anti term stay, so α and the labelled gap say whether the anchor itself held.
+One term does this with no second anchor:
+
+$$\Omega = 1 - \cos(e_1, z_c - z_{\neg c})$$
+
+Here z_c is the pooled state of each labelled line, averaged over the labelled lines of the batch. It uses the same pool as the pull, at the same temperature. z_¬c is the mean state over the live positions of the unlabelled lines; these are the positions the anti term already presses on. The term needs no role labels. We add it to the recipe at the anchor weight and on the anchor schedule, with everything else unchanged.
+
+If the term works, the e₁ share should rise, and less of the op should reach the reader off the axis. The pull and the anti term stay in place, so α and the labelled gap tell us whether the anchor itself held.
 
 The table and figures are as in E1, with the two green runs of this section.
 """
@@ -615,7 +621,13 @@ _EQ = lambda end, grp: float(end["alpha"][grp]["query ="][1])  # noqa: E731 — 
 rf"""
 The term did not do what it was built for, and it seems to have cost removal. The e₁ share of the evidence is {both(NEW[lab]["e₁ share"] for lab in of_condition("mean-diff"))}, inside the reference range, and the edited model still gets the fitting contexts right on {both(NEW[lab]["edited match, fitting"] for lab in of_condition("mean-diff"))} of them, the first worse than any low reference run. Raw removal ends at {both(NEW[lab]["raw removal"] for lab in of_condition("mean-diff"))}: seed 901 at the low end of the normal range, and seed 900 under every reference run, after a slide through the anneal from about 0.8 at epoch 256. Spill and the task are unchanged, and the labelled gap ends a little above the reference median on both seeds.
 
-The term itself trained down. Its reading, taken on the steps that carried a labelled line, fell from about 0.9 in the first epochs to a few hundredths to a tenth by the end. But it got there by the cheaper route. z_¬c is the mean over every unlabelled position, most of which are syntax tokens and prompt words rather than answers, so the shortest way to put z_c − z_¬c on e₁ is to move that whole mass a little way down the axis: α at the query `=` of the held-out contexts, near zero in every reference run, ends at {num(np.mean([_EQ(RUNS[lab], "held-out difference") for lab in of_condition("mean-diff")]))} at slice 1 on both seeds here, and the trajectory shows the same drop at every other prompt position of the probes, for `difference` and the other ops alike. One position went the other way: the first token of each context, which has no context of its own, climbed up e₁ from epoch 44 to a quarter and a half at slice 3 on the two seeds, against a few hundredths in the other runs; we have no account of that, and it does not bear on the removal result. The anchor itself came in sooner (α at the answers was {both(_E3[s]["alpha"][_E3_AT[16]] for s in (900, 901))} at epoch 16, against about 0.05 for the reference runs), since the term also pulls z_c up the axis, and it held to the end.
+The term itself trained down. We measured it on the steps that carried a labelled line. It fell from about 0.9 in the first epochs to between a few hundredths and a tenth by the end.
+
+But it got there by the cheaper route. z_¬c is the mean over every unlabelled position, and most of those are syntax tokens and prompt words rather than answers. So the shortest way to put z_c − z_¬c on e₁ is to move that whole mass a little way down the axis. That is what happened. α at the query `=` of the held-out contexts is near zero in every reference run, but here it ends at {num(np.mean([_EQ(RUNS[lab], "held-out difference") for lab in of_condition("mean-diff")]))} at slice 1 on both seeds. The trajectory shows the same drop at every other prompt position of the probes, for `difference` and the other ops alike.
+
+One position went the other way. The first token of each context has no context of its own, and from epoch 44 it climbed up e₁, to a quarter and a half at slice 3 on the two seeds; in the other runs it stays at a few hundredths. We have no account of that, and it does not bear on the removal result.
+
+The anchor itself came in sooner, since the term also pulls z_c up the axis. α at the answers was {both(_E3[s]["alpha"][_E3_AT[16]] for s in (900, 901))} at epoch 16, against about 0.05 for the reference runs, and it held to the end.
 
 So the contrast this form of the term draws is answers against everything else, and that contrast was already on e₁. The one the edit needs is fitting answers against non-fitting answers, and nothing in the term picks those positions out of the unlabelled lines. A form that did would have to know where the answers are, which the recipe has so far avoided, or find them another way.
 """
@@ -632,7 +644,7 @@ shows for one twin pair of two; the early off-axis evidence is its E4 finding fo
 
 That points away from the writer. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence. Nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing seems to have moved nothing, so a label-free form would have nothing to improve on.
 
-What the e₁ edit can remove is the part of the evidence that lies on e₁: the difference between the fitting and non-fitting means, projected onto the axis. The pull places the fitting end of that difference on e₁ and leaves the other end to the loss, and the e₁ share says the other end sits well off the axis in every run, low and normal alike. E3 asked for the difference itself, but with the wrong second class: a mean over every unlabelled position is mostly syntax, and the term was satisfied by moving that. The contrast the edit needs is between fitting and non-fitting answers, so a term on it has to find the answers, with the role positions the measurements use or by some label-free means.
+The e₁ share says the other end of the evidence sits well off the axis in every run, low and normal alike, and E3 asked for the difference itself, but with the wrong second class. A mean over every unlabelled position is mostly syntax, and the term was satisfied by moving that. The contrast the edit needs is between fitting and non-fitting answers. So a term on it has to find the answers, either from the role positions the measurements use or by some label-free means.
 """
 
 # %%
