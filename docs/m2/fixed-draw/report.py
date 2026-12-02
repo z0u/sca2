@@ -164,7 +164,7 @@ rf"""
 
 - [Sparing the anti term on `difference` contexts (E1)](#sparing-the-anti-term-on-difference-contexts-e1): we left every true `difference` context out of the anti term. Both runs stayed in the normal range on every measurement, and none seems to have moved. The labelled gap and the e₁ share of the evidence match the reference runs, so the anti term is not what makes the writer treat the labelled contexts differently.
 - [An earlier pull (E2)](#an-earlier-pull-e2): we ramped the pull in over 10 epochs instead of 40. On one seed, e₁ was in place by epoch 16 and the run ended normal. On the other, the anchor was lost outright; the pool temperature was still soft when the pull reached full weight.
-- [Anchoring the difference of class means (E3)](#anchoring-the-difference-of-class-means-e3): we added a term that asks the difference between the pooled labelled states and the mean unlabelled state to lie on e₁. The term trained down by pushing the unlabelled positions a little way down the axis. The e₁ share of the evidence stayed where it was, and removal seems to have suffered on one seed of two.
+- [Anchoring the difference of class means (E3)](#anchoring-the-difference-of-class-means-e3): we added a term that asks the difference between the pooled labelled states and the mean unlabelled state to lie on e₁. The term was satisfied by moving the unlabelled positions a little way down the axis, syntax tokens included. The e₁ share of the evidence stayed where it was, and removal seems to have suffered on one seed of two.
 
 ## Scope and method
 
@@ -619,11 +619,11 @@ _EQ = lambda end, grp: float(end["alpha"][grp]["query ="][1])  # noqa: E731 — 
 # at slice 3.
 
 rf"""
-The term did not do what it was built for, and it seems to have cost removal. The e₁ share of the evidence is {both(NEW[lab]["e₁ share"] for lab in of_condition("mean-diff"))}, inside the reference range. Raw removal ends at {both(NEW[lab]["raw removal"] for lab in of_condition("mean-diff"))}: seed 901 at the low end of the normal range, and seed 900 under every reference run, after a slide through the anneal from about 0.8 at epoch 256. The rest is in the table: spill, the task, and the labelled gap are about where the reference runs have them.
+The term did what it asks for, and what it asks for turned out to be too broad to move the evidence; it also seems to have cost some removal. The e₁ share of the evidence is {both(NEW[lab]["e₁ share"] for lab in of_condition("mean-diff"))}, inside the reference range. Raw removal ends at {both(NEW[lab]["raw removal"] for lab in of_condition("mean-diff"))}: seed 901 at the low end of the normal range, and seed 900 under every reference run, after a slide through the anneal from about 0.8 at epoch 256, the low-run pattern at a deeper setting rather than a new failure. The rest is in the table: spill, the task, and the labelled gap are about where the reference runs have them.
 
 The term itself trained down. We measured it on the steps that carried a labelled line. It fell from about 0.9 in the first epochs to between a few hundredths and a tenth by the end.
 
-But it got there by the cheaper route. z_¬c is the mean over every unlabelled position, and most of those are syntax tokens and prompt words rather than answers. So the shortest way to put z_c − z_¬c on e₁ is to move that whole mass a little way down the axis. That is what happened. α at the query `=` of the held-out contexts is near zero in every reference run, but here it ends at {num(np.mean([_EQ(RUNS[lab], "held-out difference") for lab in of_condition("mean-diff")]))} at slice 1 on both seeds. The trajectory shows the same drop at every other prompt position of the probes, for `difference` and the other ops alike.[^first]
+It got there by the route the term allows. z_¬c is the mean over every unlabelled position, and most of those are syntax tokens and prompt words rather than answers. So putting z_c − z_¬c on e₁ means moving that whole mass a little way down the axis, which is what happened, and the answers of the unlabelled contexts, the part of the mass the edit cares about, are too small a share of it to be moved on their own account. α at the query `=` of the held-out contexts is near zero in every reference run, but here it ends at {num(np.mean([_EQ(RUNS[lab], "held-out difference") for lab in of_condition("mean-diff")]))} at slice 1 on both seeds. The trajectory shows the same drop at every other prompt position of the probes, for `difference` and the other ops alike.[^first]
 
 [^first]: One position went the other way. The first token of each context, which has no context of its own, climbed up e₁ from epoch 44, to a quarter and a half at slice 3 on the two seeds; in the other runs it stays at a few hundredths. We have no account of that, and it does not bear on the removal result.
 
@@ -644,7 +644,7 @@ shows for one twin pair of two; the early off-axis evidence is its E4 finding fo
 
 That points away from the writer's terms as they stand. The low-runs experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence, and nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing seems to have moved nothing, so a label-free form would have nothing to improve on.
 
-One writer-side option remains. E3 asked for the difference of class means itself, but with the wrong second class: a mean over every unlabelled position is mostly syntax, and the term was satisfied by moving that. The contrast the edit needs is between fitting and non-fitting answers, so a term on it has to find the answers, either from the role positions the measurements use or by some label-free means.
+One writer-side option remains. E3 asked for the difference of class means itself, but with the wrong second class: a mean over every unlabelled position is mostly syntax, and the term is satisfied by moving that. The contrast the edit needs is between fitting and non-fitting answers, so a term on it has to find the answers, either from the role positions the measurements use or by some label-free means.
 """
 
 # %%
