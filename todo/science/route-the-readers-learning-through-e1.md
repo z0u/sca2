@@ -16,3 +16,7 @@ From the same review as [anchor-the-not-difference-end-of-the-arc](./anchor-the-
 ## Notes
 
 **2026-11-26, D2.2 wrap-up** — Tagged D2.3: the D2.2 post names reader affinity for e₁ as the first piece of the circuit design for the verification task.
+
+## Notes
+
+**2026-12-02, fixed-draw thread** — Next up after the [fixed-draw report](/docs/m2/fixed-draw/report.py), which closed the writer-side levers under a fixed draw. First iteration planned: GR on e₁ alone (masking-scout `gr-e1`) and a hybrid (the anchor terms plus the pull mask on the labelled contexts' gradient at slices 1 to 3), two seeds each, scored with the fixed-draw measurements. An edit term in the loss stays set aside (see make-the-reader-depend-on-e1).
