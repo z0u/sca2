@@ -6,7 +6,7 @@ What to look for:
 - Sentences that need a second reading: ambiguous referents ("it", "this", "they"), long chains of clauses, stacked nouns, buried verbs, comparisons without a stated baseline ("more", "later", "about as well" than what?).
 - Steps in an argument that are skipped: a conclusion that does not follow from the sentence before it without an unstated idea.
 - Inconsistency: the same thing called by two names, or one name used for two things; a number or wording in one section that a reader cannot square with another.
-- Words that say less than they seem to: vague quantifiers where a number or a plain size would help; hedges stacked on hedges; filler; the writing tics listed below.
+- Words that say less than they seem to: vague quantifiers in private units, where a plain size would help; numbers in the prose that a table or figure nearby already shows, where words would read better; hedges stacked on hedges; filler; the writing tics listed below.
 - Places where the house style below is broken.
 
 Leave alone: whether the experiment was worth running, the statistics, and the formatting of tables and figures (you see figures only as their captions). Do not rewrite for taste; mark only what costs the reader something.
