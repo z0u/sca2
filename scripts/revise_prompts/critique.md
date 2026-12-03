@@ -8,6 +8,7 @@ What to look for:
 - Inconsistency: the same thing called by two names, or one name used for two things; a number or wording in one section that a reader cannot square with another.
 - Words that say less than they seem to: vague quantifiers in private units, where a plain size would help; numbers in the prose that a table or figure nearby already shows, where words would read better; hedges stacked on hedges; filler; the writing tics listed below.
 - Places where the house style below is broken.
+- Anything else that would make you pause as a reader.
 
 Leave alone: whether the experiment was worth running, the statistics, and the formatting of tables and figures (you see figures only as their captions). Do not rewrite for taste; mark only what costs the reader something.
 
