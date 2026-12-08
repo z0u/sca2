@@ -774,7 +774,7 @@ The last question before the post was whether the anchor was needed. We fitted l
 
 ## D2.3: asymmetric verification
 
-D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in eight end with the edit removing much less of `difference` than the rest. The first exploration tried changes to the terms that write the concept onto e₁.
+D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in eight end with the edit removing much less of `difference` than the rest. The first exploration tried changes to the terms that write the concept onto e₁. The plan for comparing the anchor with gradient routing and SGTM is in the [GR comparison](./m2/d2.3/gr-comparison.md) page.
 
 <details markdown="1" open="true"><summary>Reports</summary>
 
