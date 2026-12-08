@@ -48,7 +48,7 @@ flowchart TD
 
 **Preregistration**, only when the shape calls for it (a survey takes this branch too). The inception review has already checked the assumptions, so the skeleton goes to the style review and then to the human on paper. If they ask for changes, the update goes back through the assumptions review. Their OK freezes the hypotheses.
 
-**Execution.** Run the experiment (the `mi-ni` skill), then write the report into the same file. Each round is a claims review and a style review, and when the rounds converge, the human reviews the report on paper; their marks start another round until they're happy. The interpretation (the index under the lede, and the discussion) is the part the human most wants a hand in, and the part most likely to claim too much. So in a preregistered report, write the result sections first and send them for a paper round before writing the discussion. An exploratory report can be drafted whole in the first pass, though split it the same way if the results surprise you. Then finalize: resolve every `Open decision` box, publish (the `mi-ni` skill), and merge.
+**Execution.** Run the experiment (the `mi-ni` skill), then write the report into the same file. Each round is a claims review and a style review, and when the rounds converge, a readability pass by an outside model (below), and then the human reviews the report on paper; their marks start another round until they're happy. The interpretation (the index under the lede, and the discussion) is the part the human most wants a hand in, and the part most likely to claim too much. So in a preregistered report, write the result sections first and send them for a paper round before writing the discussion. An exploratory report can be drafted whole in the first pass, though split it the same way if the results surprise you. Then finalize: resolve every `Open decision` box, publish (the `mi-ni` skill), and merge.
 
 ## Choosing a shape
 
@@ -78,6 +78,7 @@ An exploratory report may still set a bar before the runs, such as what counts a
 | Review: assumptions | `sci-review-assumptions` | Fable |
 | Review: claims | `sci-review-claims` | Fable |
 | Review: style | `prose-simplifier`, then `report-restructure`, then `sci-review-style` | Opus |
+| Readability pass, before each paper round | `./go revise` | GLM 5.4 |
 | Read the ink on a paper review | `annotation-transcriber` | Opus |
 
 Each review asks one question. The assumptions review asks whether the plan is sound; the claims review, whether the results support what the report says; the style review, whether a fresh reader can follow it. Keeping them apart keeps each one short and lets each run on the model suited to it.
@@ -113,6 +114,14 @@ After each review, read the diff as well as the summary, since a reviewer can mi
 ```
 
 Then read the diff for two things no script finds: a qualifier that went quiet ("would start to matter" became "matters"), and a referring expression whose antecedent left with a deleted sentence. The style review is told the text is correct, so it won't notice either.
+
+## The readability pass
+
+Before each paper round, `./go revise docs/<key>/report.py` asks GLM 5.4, on a Modal endpoint, to revise the report for readability: the whole report in the first round, and then only the sections that changed (`--section E2`, by a part of the heading). A model from another family reads with different blind spots from ours, and its pass makes the human's round easier. A section costs a cent or two and takes a few seconds; a whole report, a few cents and a minute or two.
+
+It writes a revised Markdown text and a list of its changes to `.mini/revise/<key>/`. It read the render, so carry the edits you agree with into the source by hand, keeping the template expressions, and check each against the data: it sometimes glosses a term wrongly or states a claim more simply than the results allow. It is told to keep every claim, and its notes say what it held back. Changes to wording need no `REVIEW` note; one that changes a claim goes through the usual proposal path. Then commit, and print for the paper round as usual. `--critique` lists the places a reader would slow down instead, for when you would rather make the edits yourself.
+
+It tries the Modal environment `dev`, then `main`. When neither serves (exit code 3: no endpoint, no access, or no credits), skip the pass, go on to the paper round, and tell the human in the thread that it was skipped and why. A response that hits the output cap (exit code 4) is incomplete: revise by section instead.
 
 ## The paper round
 

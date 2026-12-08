@@ -22,7 +22,11 @@ The same hook, and a CI step of its own, also run [`scripts/runaway_edits.py`](.
 
 ### Markdown files
 
-Markdown (`.md`) is rendered through `mini.lit`, the same page shell and stylesheets a report gets plus [`md-prose.css`](./md-prose.css), and written to `_site/` at the same relative path, with its PDF beside it (`design.md` becomes `design.html` and `design.pdf`) and the nav chip linking the index, the source and the PDF. Links to a report's `.py` are rewritten to its rendered `<key>/` page. A ```` ```mermaid ```` fence is drawn as a diagram, on the page and in its print, and a `mini:figures` marker becomes a report's thumbnail strip on the site (the print leaves strips out and opens every `<details>` fold). The page has no export bundle: the build renders it from source each time, so `./go preview` needs no export for it, and `./go serve <page>.md` shows it live. This `README.md` is excluded from the build.
+Markdown (`.md`) is rendered through `mini.lit`, the same page shell and stylesheets a report gets plus [`md-prose.css`](./md-prose.css), and written to `_site/` at the same relative path, with its PDF beside it (`design.md` becomes `design.html` and `design.pdf`, and `design/` redirects to the page, so it can be reached the way a report is) and the nav chip linking the index, the source and the PDF. Links to a report's `.py` are rewritten to its rendered `<key>/` page. A ```` ```mermaid ```` fence is drawn as a diagram, on the page and in its print, and a `mini:figures` marker becomes a report's thumbnail strip on the site (the print leaves strips out and opens every `<details>` fold). The page has no export bundle: the build renders it from source each time, so `./go preview` needs no export for it, and `./go serve <page>.md` shows it live. This `README.md` is excluded from the build.
+
+### Reachable from the index
+
+Every page, report or Markdown, must be reachable by a chain of links from [`index.md`](./index.md); `./go lint` (and so CI) names any page that isn't ([`unreachable_pages.py`](../scripts/unreachable_pages.py)). A new report gets an entry in the index under its deliverable, and a design doc gets a link from its deliverable's section or from a page that section links. The glossary counts as reached, since every report's margin notes link it.
 
 ### Other assets
 

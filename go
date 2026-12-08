@@ -31,7 +31,7 @@ if [[ "${CLAUDE_CODE_PROJECTS_SESSION:-}" == 1 && -d /mnt/project-files/ && -z "
 fi
 
 show_usage() {
-    echo "usage: $SELF [-h] {install,auth,check,deps,find,render,serve,preview,publish,site,todo,worktrees} ..."
+    echo "usage: $SELF [-h] {install,auth,check,deps,find,render,revise,serve,preview,publish,site,todo,worktrees} ..."
 }
 
 show_help() {
@@ -78,6 +78,11 @@ show_help() {
 		                       exported from a checkout of REF, reading the store);
 		                       --since FILE marks a Markdown draft against an earlier
 		                       copy instead, for a draft with no commit to name
+		  revise  <report> [--section NAME] [--critique] [-o DIR] [--effort E] [--max-tokens N]:
+		                       ask GLM 5.4 (Modal, env dev, else main) to revise a report's
+		                       prose for readability, or with --critique to list where it
+		                       reads hard; the whole report, or one ## section. Writes to
+		                       .mini/revise/<report>/; exits 3 when GLM is unavailable
 		  serve   <report> [--port N]:
 		                       serve one report or Markdown page with live reload while
 		                       you edit it
@@ -170,6 +175,10 @@ case "${1:-}" in
             exit 2
         fi
         ( set -x; uv run "$SCRIPT_DIR/render_report.py" "$@" )
+        ;;
+    revise)
+        shift
+        uv run "$SCRIPT_DIR/revise.py" "$@"
         ;;
     serve)
         shift

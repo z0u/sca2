@@ -11,9 +11,9 @@ The site is a function of three things: `main`, which production is built from; 
 
 **What it costs** is rebuilding every preview on every event, at about 30 s each. This repository has a handful of PRs open at a time, so a run is a minute or two. A preview that fails to build is reported (a warning, and a failed status on the PR head) and skipped, so a broken branch never holds back production.
 
-**The open-PR list is read before anything is built**, so an API failure stops the run rather than deploying a site with no previews. Only same-repo PRs get one: a fork's branch would run with the repository's secrets in scope, which is the boundary the preview workflow has always kept. Each PR's file list is read then too, for the reports its statuses link: the pins it adds or moves in `docs/publish.lock`.
+**The open-PR list is read before anything is built**, so an API failure stops the run rather than deploying a site with no previews. Only same-repo PRs get one: a fork's branch would run with the repository's secrets in scope, which is the boundary the preview workflow has always kept. Each PR's file list is read then too, for the reports and pages its statuses link: the pins it adds or moves in `docs/publish.lock`, and the Markdown pages it adds or edits.
 
-**Why statuses rather than a comment.** The links reach the PR as commit statuses on its head: one for the preview, one per report the PR publishes, each a "Details" link in the PR's checks box. Until 2026-10-01 they were one comment per PR, rewritten on every push because it named the commit it was built from. An agent subscribed to the PR is woken by every comment and every edit, and a preview link asks nothing of it; commit statuses don't wake it. A status also belongs to the commit it describes, so a new push clears the old links on its own.
+**Why statuses rather than a comment.** The links reach the PR as commit statuses on its head: one for the preview, one per report the PR publishes, one per Markdown page it edits, each a "Details" link in the PR's checks box. Until 2026-10-01 they were one comment per PR, rewritten on every push because it named the commit it was built from. An agent subscribed to the PR is woken by every comment and every edit, and a preview link asks nothing of it; commit statuses don't wake it. A status also belongs to the commit it describes, so a new push clears the old links on its own.
 
     uv run --no-project scripts/deploy_site.py --dry-run   # build everything, push nothing
 """
@@ -29,7 +29,7 @@ import tempfile
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 ROOT = Path(__file__).parent.parent.resolve()
@@ -48,6 +48,9 @@ TAG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 CONTEXT = "preview"
 """The status context of the whole preview; each report's link is `preview: <key>`."""
+
+DOCS = "docs/"
+"""Where the site's sources live; a page's key is its path under here."""
 
 LOCK = "docs/publish.lock"
 """The pin manifest (`mini.reports.PUBLISH_LOCK`), spelled out because this script runs without the project installed. A preview serves each report at the revision its branch pins here, so the pins a PR adds or moves are the reports whose preview differs from production."""
@@ -134,13 +137,44 @@ def previewable(pulls: list[dict[str, Any]], slug: str) -> list[PullRequest]:
     ]
 
 
-def repinned(api: GitHub, number: int) -> list[str]:
-    """The export keys the PR pins or re-pins, read off its own diff of the lock.
+@dataclass(frozen=True)
+class Changes:
+    """What a PR changes that its preview shows differently from production."""
+
+    reports: list[str]
+    """The export keys it pins or re-pins (:func:`repinned`)."""
+    pages: list[str]
+    """The Markdown pages it adds or edits, docs-relative (:func:`edited_pages`)."""
+
+
+def changes(api: GitHub, number: int) -> Changes:
+    """The reports and Markdown pages PR *number* changes, from one read of its file list."""
+    files = api.paged(f"/pulls/{number}/files")
+    return Changes(repinned(files), edited_pages(files))
+
+
+def repinned(files: list[dict[str, Any]]) -> list[str]:
+    """The export keys a PR pins or re-pins, read off its own diff of the lock (*files* is the PR's file list).
 
     The PR's diff rather than a comparison of its lock with main's: once main moves on, a report another PR republished would differ from the branch's pin too, and it isn't this PR's change.
     """
-    lock = next((f for f in api.paged(f"/pulls/{number}/files") if f.get("filename") == LOCK), None)
+    lock = next((f for f in files if f.get("filename") == LOCK), None)
     return sorted(set(PIN.findall((lock or {}).get("patch") or "")))
+
+
+def edited_pages(files: list[dict[str, Any]]) -> list[str]:
+    """The Markdown pages a PR adds, edits or renames into place, docs-relative: each ``.md`` under ``docs/`` the site renders (all but a ``README.md``).
+
+    A Markdown page has no pin: the build renders it from the branch's source, so the PR's own diff is the whole story.
+    """
+    return sorted(
+        name.removeprefix(DOCS)
+        for f in files
+        if (name := f.get("filename", "")).startswith(DOCS)
+        and name.endswith(".md")
+        and PurePosixPath(name).name != "README.md"
+        and f.get("status") != "removed"
+    )
 
 
 def snapshot_tags(repo: Path, remote: str) -> list[Tag]:
@@ -271,15 +305,20 @@ class Report:
     pdf: bool
 
 
+def _printed(preview: Path) -> set[str]:
+    """Every page the preview build has a PDF for, by the key its print manifest (``pdfs.json``) uses."""
+    try:
+        return set(json.loads((preview / "pdfs.json").read_text("utf-8")))
+    except OSError, ValueError:
+        return set()
+
+
 def rendered(preview: Path, keys: list[str]) -> list[Report]:
     """The reports among `keys` that the preview build wrote a page for, and whether it printed their PDF, so a status never links a page that isn't there.
 
     A PDF is either beside its page or on the build's print shelf (`build_site.PrintShelf`), which leaves nothing beside the page; the build's manifest (`pdfs.json`) names every report it has a PDF for, wherever the file went.
     """
-    try:
-        printed = set(json.loads((preview / "pdfs.json").read_text("utf-8")))
-    except OSError, ValueError:
-        printed = set()
+    printed = _printed(preview)
     return [
         Report(key, key in printed or (preview / key / "report.pdf").is_file())
         for key in keys
@@ -287,7 +326,28 @@ def rendered(preview: Path, keys: list[str]) -> list[Report]:
     ]
 
 
-def preview_statuses(url: str, reports: Sequence[Report] = ()) -> dict[str, dict[str, str]]:
+@dataclass(frozen=True)
+class Page:
+    path: str
+    """Docs-relative, as ``m2/d2.3/plan.md``: the key the build's print manifest knows it by."""
+    pdf: bool
+
+    @property
+    def key(self) -> str:
+        return self.path.removesuffix(".md")
+
+
+def rendered_pages(preview: Path, paths: list[str]) -> list[Page]:
+    """The Markdown pages among *paths* that the preview build wrote, and whether it printed their PDF (as :func:`rendered` does for reports)."""
+    printed = _printed(preview)
+    return [
+        Page(path, path in printed or (preview / path).with_suffix(".pdf").is_file())
+        for path in paths
+        if (preview / path).with_suffix(".html").is_file()
+    ]
+
+
+def preview_statuses(url: str, reports: Sequence[Report] = (), pages: Sequence[Page] = ()) -> dict[str, dict[str, str]]:
     """The statuses that link a built preview: context → the status body."""
     statuses = {CONTEXT: {"state": "success", "target_url": url, "description": "The site as this commit builds it"}}
     for r in reports:
@@ -295,6 +355,12 @@ def preview_statuses(url: str, reports: Sequence[Report] = ()) -> dict[str, dict
             "state": "success",
             "target_url": f"{url}{r.key}/",
             "description": "Published by this PR" + (", with its PDF" if r.pdf else " (no PDF)"),
+        }
+    for p in pages:
+        statuses[f"{CONTEXT}: {p.key}"] = {
+            "state": "success",
+            "target_url": f"{url}{p.key}.html",
+            "description": "Page edited by this PR" + (", with its PDF" if p.pdf else " (no PDF)"),
         }
     return statuses
 
@@ -387,13 +453,14 @@ def reconcile(
     site_url = site_url or f"https://{owner}.github.io/{name}/"
     api = api or GitHub(slug, os.environ.get("GITHUB_TOKEN"))
     pulls = previewable(api.paged("/pulls?state=open"), slug)
-    publishes = {pull.number: repinned(api, pull.number) for pull in pulls}
+    publishes = {pull.number: changes(api, pull.number) for pull in pulls}
     tags = snapshot_tags(repo, remote)
 
     workspace = Path(tempfile.mkdtemp(prefix="deploy-site-"))
     site = workspace / "site"
     built: dict[int, str] = {}
     reports: dict[int, list[Report]] = {}
+    pages: dict[int, list[Page]] = {}
     failed: dict[int, str] = {}
     snapshots: dict[str, str] = {}
     """Each tag deployed, and how: "built", "kept" (carried forward), or "kept stale" (its build failed)."""
@@ -420,7 +487,8 @@ def reconcile(
                     (previous / UMBRELLA / key, *memos) if previous else (),
                 )
                 built[pull.number] = sha
-                reports[pull.number] = rendered(site / UMBRELLA / key, publishes[pull.number])
+                reports[pull.number] = rendered(site / UMBRELLA / key, publishes[pull.number].reports)
+                pages[pull.number] = rendered_pages(site / UMBRELLA / key, publishes[pull.number].pages)
                 print(f"#{pull.number}@{sha[:7]}: built")
             except Exception as error:  # a broken branch is that PR's problem, and never holds back production
                 failed[pull.number] = pull.sha
@@ -446,7 +514,7 @@ def reconcile(
         git("worktree", "prune", cwd=repo)
 
     for number, sha in built.items():
-        post_statuses(api, sha, preview_statuses(f"{site_url}{UMBRELLA}/pr-{number}/", reports[number]))
+        post_statuses(api, sha, preview_statuses(f"{site_url}{UMBRELLA}/pr-{number}/", reports[number], pages[number]))
     for sha in failed.values():
         post_statuses(api, sha, failure_statuses())
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

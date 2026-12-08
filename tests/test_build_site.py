@@ -765,3 +765,21 @@ def test_a_markdown_page_is_a_lit_page_with_its_pdf_beside_it(tmp_path: Path, mo
     assert 'href="https://o.github.io/r/"' in printed  # the PDF links production
     assert not any("mini:figures" in html for html in printer.calls)
     assert set(json.loads((site / "pdfs.json").read_text())) == {"ex-1", "index.md", "m2/design.md"}
+
+
+def test_a_markdown_page_gets_a_folder_url_that_redirects_to_it(tmp_path: Path, monkeypatch):
+    """``plan/`` sends the reader to ``plan.html`` beside it, fragment and all, replacing its own history entry (the meta refresh, which could push one, is for readers without scripts); a folder a report already serves is left alone."""
+    monkeypatch.setattr(build_site, "SITE_DIR", tmp_path)
+    page = tmp_path / "m2" / "plan.html"
+    page.parent.mkdir()
+    page.write_text("plan")
+    build_site.write_folder_redirect(page)
+    stub = (tmp_path / "m2" / "plan" / "index.html").read_text()
+    assert '<noscript><meta http-equiv="refresh" content="0; url=../plan.html"></noscript>' in stub
+    assert 'location.replace("../plan.html" + location.hash)' in stub
+
+    report = tmp_path / "m2" / "ex-a"
+    report.mkdir()
+    (report / "index.html").write_text("report")
+    build_site.write_folder_redirect(tmp_path / "m2" / "ex-a.html")
+    assert (report / "index.html").read_text() == "report"

@@ -798,7 +798,7 @@ def convert_markdown(
     strips: dict[str, FigureStrip] | None = None,
     memo: PdfMemo | None = None,
 ):
-    """Render each Markdown page under ``docs/`` (but ``README.md``) to ``_site/<name>.html``, with its PDF beside it as ``<name>.pdf``.
+    """Render each Markdown page under ``docs/`` (but ``README.md``) to ``_site/<name>.html``, with its PDF beside it as ``<name>.pdf`` and a redirect at ``<name>/`` (:func:`write_folder_redirect`).
 
     A Markdown page goes through ``mini.lit`` like a report (:func:`markdown_page`), then gets what the site adds to a report: resolved links, the nav chip (index, source, PDF), and the PDF printed through *memo* (:class:`PdfMemo`, keyed by the page's docs-relative path, which no report key ends with). The site-only pieces go on top (``docs/md-prose.css`` is the page's already): ``mini:figures`` strips (with the lightbox, on a page that has one) and ``scripts/md.css``. The print leaves the strips out: a thumbnail row is for scanning on screen, and every entry it sits under links its report already.
     """
@@ -840,7 +840,38 @@ def convert_markdown(
         html = set_report_styles(html, site_css)
         dest.write_text(html, "utf-8")
         print(f"  {md_file.relative_to(WORKSPACE_ROOT)} -> {dest.relative_to(WORKSPACE_ROOT)}")
+        if rel != "index.md":
+            write_folder_redirect(dest)
     serve_from.rmdir()
+
+
+def folder_redirect(page: str) -> str:
+    """A stub page that sends the reader on to *page*, a sibling of its folder, keeping any ``#fragment``.
+
+    ``location.replace`` swaps the stub's history entry for the page, so Back skips the stub rather than landing on it and being sent forward again. The meta refresh is only for a reader without scripts, inside ``<noscript>`` so it can't fire as well and push an entry of its own.
+    """
+    target = f"../{page}"
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en"><head><meta charset="utf-8">'
+        f'<link rel="canonical" href="{target}">'
+        f"<script>location.replace({json.dumps(target)} + location.hash)</script>"
+        f'<noscript><meta http-equiv="refresh" content="0; url={target}"></noscript>'
+        f'<title>Redirecting…</title></head><body><a href="{target}">{page}</a></body></html>\n'
+    )
+
+
+def write_folder_redirect(dest: Path) -> None:
+    """Give Markdown page *dest* (``<name>.html``) a folder URL too: ``<name>/`` redirects to it, so a page can be reached the way a report is (``<key>/``).
+
+    The page itself stays at ``<name>.html``: its relative links and figures are written for that depth. A folder that already has an ``index.html`` (a report of the same name) keeps it.
+    """
+    stub = dest.with_suffix("") / "index.html"
+    if stub.exists():
+        print(f"  ! {stub.relative_to(SITE_DIR)} exists — no folder URL for {dest.name}")
+        return
+    stub.parent.mkdir(parents=True, exist_ok=True)
+    stub.write_text(folder_redirect(dest.name), "utf-8")
 
 
 def add_nojekyll():

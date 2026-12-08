@@ -41,6 +41,7 @@ def build(worktree: Path, site_url: str | None, memos: tuple[Path, ...]) -> Path
             (site / key).mkdir(parents=True)
             (site / key / "index.html").write_text(key)
         (site / "m2/ex-a/report.pdf").write_text("%PDF")
+        (site / "m2/plan.html").write_text("plan")
     MEMOS.append((who, tuple((m / "pdfs.json").read_text() if (m / "pdfs.json").is_file() else None for m in memos)))
     return site
 
@@ -59,6 +60,7 @@ LOCK_PATCH = """\
 """PR 12's diff of the lock: it re-pins ex-a and ex-b, drops ex-c, leaves ex-d alone, and pins ex-e, which its build doesn't render."""
 
 PR_12_REPORTS = [deploy_site.Report("m2/ex-a", pdf=True), deploy_site.Report("m2/ex-b", pdf=False)]
+PR_12_PAGES = [deploy_site.Page("m2/plan.md", pdf=False)]
 
 
 class FakeGitHub:
@@ -73,6 +75,11 @@ class FakeGitHub:
             return [
                 {"filename": "docs/m2/ex-a/report.py", "patch": '+    "m2/ex-z": "0123abc",'},
                 {"filename": deploy_site.LOCK, "patch": LOCK_PATCH},
+                {"filename": "docs/m2/plan.md", "status": "added"},
+                {"filename": "docs/m2/gone.md", "status": "removed"},
+                {"filename": "docs/m2/unbuilt.md", "status": "modified"},
+                {"filename": "docs/README.md", "status": "modified"},
+                {"filename": "todo/eng/item.md", "status": "added"},
             ]
         if path.startswith("/pulls/"):
             return []
@@ -170,7 +177,7 @@ def test_a_repeat_run_pushes_nothing(clone: Path, remote: Path):
     deploy_site.reconcile(clone, slug=SLUG, builder=build, api=FakeGitHub())
     tip = git("rev-parse", "gh-pages", cwd=remote)
     pr_12 = git("rev-parse", "refs/pull/12/head", cwd=remote)
-    preview = deploy_site.preview_statuses("https://z0u.github.io/sca2/pr-preview/pr-12/", PR_12_REPORTS)
+    preview = deploy_site.preview_statuses("https://z0u.github.io/sca2/pr-preview/pr-12/", PR_12_REPORTS, PR_12_PAGES)
     api = FakeGitHub(statuses={pr_12: [{"context": context, **body} for context, body in preview.items()]})
     assert deploy_site.reconcile(clone, slug=SLUG, builder=build, api=api) == 0
     assert git("rev-parse", "gh-pages", cwd=remote) == tip
@@ -242,17 +249,40 @@ def test_only_changed_statuses_are_posted():
 
 def test_the_statuses_link_the_reports_the_pr_publishes(clone: Path, remote: Path):
     """PR 12 re-pins ex-a and ex-b, which its preview renders, so it gets a status for each. It drops ex-c, leaves ex-d, and pins ex-e without rendering it: none of those are linked. A PR that moves no pins gets the preview link alone."""
-    assert deploy_site.repinned(FakeGitHub(), 12) == ["m2/ex-a", "m2/ex-b", "m2/ex-e"]
+    assert deploy_site.changes(FakeGitHub(), 12).reports == ["m2/ex-a", "m2/ex-b", "m2/ex-e"]
     api = FakeGitHub()
     deploy_site.reconcile(clone, slug=SLUG, builder=build, api=api)
     posted = api.posted(git("rev-parse", "refs/pull/12/head", cwd=remote))
     preview = "https://z0u.github.io/sca2/pr-preview/pr-12/"
-    assert sorted(posted) == ["preview", "preview: m2/ex-a", "preview: m2/ex-b"]
+    assert sorted(posted) == ["preview", "preview: m2/ex-a", "preview: m2/ex-b", "preview: m2/plan"]
     assert posted["preview"]["target_url"] == preview
     assert posted["preview: m2/ex-a"]["target_url"] == f"{preview}m2/ex-a/"
     assert "with its PDF" in posted["preview: m2/ex-a"]["description"]
     assert "no PDF" in posted["preview: m2/ex-b"]["description"]
     assert list(deploy_site.preview_statuses(preview)) == ["preview"]
+
+
+def test_the_statuses_link_the_markdown_pages_the_pr_edits(clone: Path, remote: Path):
+    """PR 12 adds plan.md, which its preview renders, so it gets a status linking the page. It removes gone.md, edits unbuilt.md without a page to show, edits the docs README, and adds a todo outside docs/: none of those are linked."""
+    assert deploy_site.changes(FakeGitHub(), 12).pages == ["m2/plan.md", "m2/unbuilt.md"]
+    api = FakeGitHub()
+    deploy_site.reconcile(clone, slug=SLUG, builder=build, api=api)
+    posted = api.posted(git("rev-parse", "refs/pull/12/head", cwd=remote))
+    plan = posted["preview: m2/plan"]
+    assert plan["target_url"] == "https://z0u.github.io/sca2/pr-preview/pr-12/m2/plan.html"
+    assert "no PDF" in plan["description"]
+
+
+def test_a_page_printed_on_the_shelf_counts_as_printed(tmp_path: Path):
+    """The print manifest knows a Markdown page by its docs-relative path."""
+    (tmp_path / "m2").mkdir()
+    for name in ("a", "b"):
+        (tmp_path / f"m2/{name}.html").write_text(name)
+    (tmp_path / "pdfs.json").write_text('{"m2/a.md": "k1"}')
+    assert deploy_site.rendered_pages(tmp_path, ["m2/a.md", "m2/b.md"]) == [
+        deploy_site.Page("m2/a.md", pdf=True),
+        deploy_site.Page("m2/b.md", pdf=False),
+    ]
 
 
 def tag(remote: Path, tmp_path: Path, name: str, who: str, *, annotated: bool = True) -> str:

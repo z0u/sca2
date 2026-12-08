@@ -18,3 +18,7 @@ This came from the review of the edit-aware plan (PR #346, closed). That plan tr
 **2026-11-08, housekeeping** — Shortlisted in place of the edit-aware term ([make-the-reader-depend-on-e1](./make-the-reader-depend-on-e1.md)), which held the science slot on the shortlist until it was set aside on 11-05. Of the two items from that review, this is the one it names to try first. No plan or PR for it yet.
 
 **2026-11-08, maintenance** — Taken off the shortlist again: no new science is planned while the D2.2 post is being written, and the form of D2.3 is still open (anchor-based circuit design, or gradient routing, perhaps starting with a comparison against it). Promote it again if D2.3 picks up this line.
+
+## Notes
+
+**2026-12-02, fixed-draw thread** — The [fixed-draw report](/docs/m2/fixed-draw/report.py) tried the one-term version of this, Ω_Δ = 1 − cos(e₁, z_c − z_¬c), in six forms (E3 to E8). Under a fixed draw at 1/50 the second class holds 49 of every 50 fitting examples, so any contrast taken at the same role widened the labelled gap and the edit removed less; the loose forms moved the syntax or the pool instead. A second anchor from the same labelled contexts would face the same second-class problem unless its "not fit" examples come from the labelled contexts alone (the non-fitting examples within a labelled `difference` context, which the label spec can mark). Worth keeping that distinction in the plan.
