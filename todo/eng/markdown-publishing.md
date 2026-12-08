@@ -1,7 +1,8 @@
 ---
-status: open
+status: done
 tags: [reports, publishing]
 opened: 2026-09-10
+closed: 2026-12-08
 ---
 
 # Publish Markdown versions of reports
@@ -38,3 +39,5 @@ What I was after was mostly mechanics with a findings edge: how the reference co
 **2026-09-18, Fable** — Literate reports (`literate-reports.md`) deliver the first half without a second run: the woven `index.md` is written at export, declared as a `text/markdown` alternate in the page head, synced in the bundle, and served beside the page (`<key>/index.md`). As the ports land, every report gets one. Still open: the skills pointing agents at the `.md` rather than the `.py`, and whether the HTML page should itself be built from that Markdown (it is, for a literate script: `mini.lit.page` renders the woven Markdown, so the two faces are the same document).
 
 **2026-10-09, Opus (shared render caches)** — The skills now point agents at the Markdown render for reading earlier reports (`AGENTS.md`, `report-render`, `science-desk`, `sci-review-assumptions`). To make that cheap in a fresh container, the cloud session-start hook sets `MINI_CACHE_DIR` to the project's shared folder, so the weave cache and the bucket's warm cache are shared between threads, and a weave-cache hit in a new output directory restores its figure files from the cache instead of redrawing. A report any thread has rendered then takes about two seconds (ex-2.2.23: 15 s cold, 2.7 s from the shared caches into a fresh directory). The `./go outline` idea is untouched.
+
+**2026-12-08, housekeeping** — Closing, since the asks are in place. Every report under `docs/` is a literate script now (none imports Marimo), so the HTML page is rendered from the woven `index.md`, which the page head declares as a `text/markdown` alternate and the site serves beside it. The skills and `AGENTS.md` point agents at the Markdown render, and the shared render caches make that render take seconds. The `./go outline` idea was never built; `./go find` (with its index of probe notes, #364) now covers much of the findings case, so it seems better opened as its own item if a session misses it.

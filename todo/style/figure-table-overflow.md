@@ -36,3 +36,5 @@ What's left is the normalisation, and it is smaller than it was:
 - **Markdown captions** in the figure helper are untouched.
 
 The ask to drop `.report-table` in favour of plain element selectors is partly overtaken: #192 made the *layout* rules element-based and deliberately kept the class for content semantics (`num`, `range`, `ref`). So the remaining question is narrower — whether those three cell classes are worth keeping — rather than whether the table class should exist at all.
+
+**2026-12-08, housekeeping** — Where the three bullets stand. Markdown captions are settled for prose: #372 added the `/// caption` block, and moving the older `figure_html(table, caption=...)` helpers over is tracked in [captions-as-markdown](./captions-as-markdown.md). The `report-table-scroll` wrapper is still only in ex-2.2.1 (five tables) and ex-2.2.6 (one helper). The copies of `table_html` have spread, from eight reports to 59, and `cell_html` is in 18; neither is in `mini.vis` yet.
