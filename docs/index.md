@@ -738,6 +738,14 @@ With `τ_ℓ fixed` adopted, we gave it the full set of measurements, a referenc
 
     <!-- mini:figures ./m2/d2.2/report.py -->
 
+- [Equations as images](./m2/equation-images/report.py)
+
+    A figure for the post: the in-context grammar drawn with pictures for operands, and the recipe-of-record runs answering one context per pixel, before and after the edit. Under the edit, `difference` falls back mostly to the `mix` picture, and the other ops barely move. The page embeds an interactive version.
+
+    <span class="tags">`figures` `blog-post` `intervention`</span>
+
+    <!-- mini:figures ./m2/equation-images/report.py -->
+
 </details>
 
 ### Directions found after training
@@ -761,5 +769,21 @@ The last question before the post was whether the anchor was needed. We fitted l
     <span class="tags">`reanalysis` `post-hoc` `intervention` `seed-sensitivity`</span>
 
     <!-- mini:figures ./m2/fitter-transfer/report.py -->
+
+</details>
+
+## D2.3: asymmetric verification
+
+D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in eight end with the edit removing much less of `difference` than the rest. The first exploration tried changes to the terms that write the concept onto e₁.
+
+<details markdown="1" open="true"><summary>Reports</summary>
+
+- [Making the anchor reliable under a fixed label draw](./m2/fixed-draw/report.py)
+
+    Eight changes to the recipe under a fixed draw of 1 label in 50, at two seeds each, and none of them made the edit remove more. Leaving the true `difference` contexts out of the anti term changed nothing, and an earlier pull lost the anchor on one seed. Six forms of a term that asks the difference of class means to lie on e₁ moved syntax tokens or the pool rather than the answers, or widened the gap between labelled and unlabelled `difference` contexts.
+
+    <span class="tags">`exploratory` `in-context` `labels`</span>
+
+    <!-- mini:figures ./m2/fixed-draw/report.py -->
 
 </details>

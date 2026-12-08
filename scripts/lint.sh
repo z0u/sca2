@@ -7,5 +7,6 @@ set -euo pipefail
 ( set -x; uv run "$(dirname "$0")/trailing_cell_docstrings.py" )
 ( set -x; uv run "$(dirname "$0")/prose_fields.py" )
 ( set -x; uv run "$(dirname "$0")/import_time_inks.py" )
+( set -x; uv run "$(dirname "$0")/unreachable_pages.py" )
 
 echo "✅ Lint check passed"
