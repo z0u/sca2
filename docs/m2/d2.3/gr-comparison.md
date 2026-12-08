@@ -99,15 +99,15 @@ Focusing
 
 ## Proposed conditions
 
-The rows are the conditions of the final comparison. The last column lists the settings the exploratory steps vary before the comparison fixes them.
+The rows are the conditions of the final comparison. The last column lists the settings the exploratory steps vary before the comparison fixes them. Sans-diff amounts to a filter at a label rate of 100%.
 
-| Condition | Localizes | Removal | Explored before the comparison |
-| --- | --- | --- | --- |
-| control | nothing | none | none |
-| sans-diff | nothing | trained without `difference` | none (a label rate of 100%, with labelled contexts dropped) |
-| anchor | e₁ | e₁ edit | label rate |
-| GR on e₁ | e₁ | e₁ edit | label rate, mask weights and schedules, focusing |
-| SGTM | set-aside heads and units | zero their output weights | label rate, how many heads and units, which blocks |
+| Condition | Removal | Explored first |
+| --- | --- | --- |
+| control | none | nothing |
+| sans-diff | trained without `difference` | nothing |
+| anchor | e₁ edit | label rate |
+| GR on e₁ | e₁ edit | label rate, mask weights, schedules, focusing |
+| SGTM | zero the set-aside output weights | label rate, set-aside size and blocks |
 
 The anchor is the recipe of record, unchanged. GR on e₁ and SGTM take their settings from the exploratory steps.
 
