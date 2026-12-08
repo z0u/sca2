@@ -846,14 +846,17 @@ def convert_markdown(
 
 
 def folder_redirect(page: str) -> str:
-    """A stub page that sends the reader on to *page*, a sibling of its folder, keeping any ``#fragment``."""
+    """A stub page that sends the reader on to *page*, a sibling of its folder, keeping any ``#fragment``.
+
+    ``location.replace`` swaps the stub's history entry for the page, so Back skips the stub rather than landing on it and being sent forward again. The meta refresh is only for a reader without scripts, inside ``<noscript>`` so it can't fire as well and push an entry of its own.
+    """
     target = f"../{page}"
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
         f'<link rel="canonical" href="{target}">'
-        f'<meta http-equiv="refresh" content="0; url={target}">'
         f"<script>location.replace({json.dumps(target)} + location.hash)</script>"
+        f'<noscript><meta http-equiv="refresh" content="0; url={target}"></noscript>'
         f'<title>Redirecting…</title></head><body><a href="{target}">{page}</a></body></html>\n'
     )
 
