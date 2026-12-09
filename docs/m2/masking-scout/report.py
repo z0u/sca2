@@ -104,6 +104,7 @@ def edit_measures(axes: dict) -> dict[str, float]:
 G = {lab: edit_measures(r["axes"]) for lab, r in RUNS.items() if r.get("axes")}
 # The anchor under a fixed draw at 1 in 10, the highest label rate the fixed-labels experiment ran.
 ANCHOR = [edit_measures(r) for r in fetch_json(ex.fl.AXES_REF)["runs"] if "-r10-" in r["label"]]
+ANCHOR50 = [edit_measures(r) for r in fetch_json(ex.fl.AXES_REF)["runs"] if r.get("rate") == "r50"]
 
 
 def emb_alpha(lab: str) -> float:
@@ -149,6 +150,9 @@ SHOWN = {
     "gr-push1-r2": "push, weight 0",
     "gr-push175-r2": "push, weight −0.75",
     "gr-hybrid-r2": "hybrid",
+    "gr-hybrid-r10": "hybrid, 1 in 10",
+    "gr-hybrid-r50": "hybrid, 1 in 50",
+    "gr-pull-r50": "pull mask alone, 1 in 50",
 }
 
 
@@ -380,7 +384,7 @@ def end_table(labels: list[str], caption: str) -> str:
     return table_html(head, rows, caption)
 
 
-def edit_table(labels: list[str], caption: str) -> str:
+def edit_table(labels: list[str], caption: str, anchor50: bool = False) -> str:
     head = [
         "run", "`difference`", "raw removal ↑", "removal ↑", "task", "task, edited", "spill ↓",
         "removal, quarter edit ↑", "spill, quarter edit ↓", "α at emb",
@@ -390,6 +394,8 @@ def edit_table(labels: list[str], caption: str) -> str:
         [f"control ({len(CONTROL_CLEAN)} runs)", span(CONTROL_CLEAN[:, D]), "", "", span(CONTROL_CLEAN[:, OTHER].mean(axis=1)), "", "", "", "", ""],
         [f"anchor, 1 in 10 ({len(ANCHOR)} runs)", *(span(a[k] for a in ANCHOR) for k in keys), ""],
     ]  # fmt: skip
+    if anchor50:
+        rows.append([f"anchor, 1 in 50 ({len(ANCHOR50)} runs)", *(span(a[k] for a in ANCHOR50) for k in keys), ""])
     for lab in labels:
         rows.append([f"{run_name(lab)}", *(num(G[lab][k]) for k in keys), num(emb_alpha(lab))])
     return table_html(head, rows, caption)
@@ -410,6 +416,10 @@ E3_ZERO = of_condition("gr-push1-r2")
 E3_NEG = of_condition("gr-push175-r2")
 E3_HYBRID = of_condition("gr-hybrid-r2")
 E3 = E3_ZERO + E3_NEG + E3_HYBRID
+E4_TENTH = of_condition("gr-hybrid-r10")
+E4_FIFTIETH = of_condition("gr-hybrid-r50")
+E4_PULL = of_condition("gr-pull-r50")
+E4 = E4_TENTH + E4_FIFTIETH + E4_PULL
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
 # %%
@@ -419,7 +429,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. With labels on half of the `difference` contexts, both removed the op completely. SGTM as published kept most of the other ops, but learned the task more slowly than a model trained with no method. Gradient routing on $e_1$ put the op on the axis but did not keep the other ops off it, so its edit removed much of them too, whatever mask we used for the push.
+We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. With labels on half of the `difference` contexts, both removed the op completely. SGTM as published kept most of the other ops, but learned the task more slowly than a model trained with no method. Gradient routing on $e_1$ put the op on the axis but did not keep the other ops off it, so its edit removed much of them too, whatever mask we used for the push. With fewer labels the routing mask moved less of the op onto the axis: under half of it at 1 label in 10 and none at 1 in 50, rates at which the anchor still removes most of it.
 ///
 
 D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first, so that each masking method is set up with some care on our model before the comparison is fixed. This page holds those steps, one per section.
@@ -433,6 +443,7 @@ rf"""
 - [SGTM as published, at 1 in 2 labels (E1)](#sgtm-as-published-at-1-in-2-labels-e1): removing the set-aside parts left almost nothing of `difference` on held-out contexts, from the first epochs to the last, even though the unlabelled half of the `difference` contexts trained every parameter. The cost was in learning: `difference` ended well under the controls on both runs, and on one run the other ops did too. With every `difference` context labelled the model never learned the op. Removal by degrees does not work: a partial removal costs every op.
 - [Gradient routing on $e_1$, at 1 in 2 labels (E2)](#gradient-routing-on-e_1-at-1-in-2-labels-e2): the $e_1$ edit removed `difference` completely in all four runs, from the first epochs on, but it was not selective. With fixed masks it took away more than half of the other ops, though a quarter of the edit already removed the whole op for much less. With our schedules it took everything, most likely because the `=` embedding had moved onto $e_1$, so the edit erased the token. Routing moves the op onto $e_1$, and nothing in it keeps the other ops off the axis.
 - [A push for gradient routing (E3)](#a-push-for-gradient-routing-e3): switching off or reversing the gradient through $e_1$ on the other contexts did not make the edit selective. The hybrid, the pull mask with the anti term of the anchor, was selective through the middle of training and lost it by the end.
+- [Fewer labels (E4)](#fewer-labels-e4): at 1 label in 10 the edit of the hybrid removed under half of `difference`, and at 1 in 50 it removed nothing, with or without the anti term. The anchor removes most of the op at both rates. These runs learned every op as well as the controls, and the edit cost the other ops little.
 
 ## Scope and method
 
@@ -663,6 +674,48 @@ The hybrid shows that for a while. In the middle of training (epochs 100 to 200)
 It did not last. On seed 901 the query `=` embedding moved onto $e_1$ between epochs 200 and 300 and the edit then erased everything (the latch again), though no labelled context was updating the table. On seed 900 the other ops under the edit sagged over the last 100 epochs, with no latch to explain it. The runs ended with a spill of {_h_spill}.
 
 What we make of it. For the push, a geometric term does something a mask does not, and the hybrid of the pull mask with the anti term is the only form here that was selective at any point. It was not stable, and nothing in these runs says yet whether it can be made so. Shielding the embedding table from the labelled contexts was not enough to stop the latch.
+"""
+
+# %%
+
+if not E4:
+    stop("Results to come.")
+
+_t, _f, _p = [G[lab] for lab in E4_TENTH], [G[lab] for lab in E4_FIFTIETH], [G[lab] for lab in E4_PULL]
+_t_raw, _t_net, _t_spill = (both(g[k] for g in _t) for k in ("raw removal", "removal", "spill"))
+_f_raw = span(g["raw removal"] for g in _f + _p)
+_f_spill = span(g["spill"] for g in _f + _p)
+_a50_net, _a50_raw = span(a["removal"] for a in ANCHOR50), span(a["raw removal"] for a in ANCHOR50)
+_e4_d = span(g["difference"] for g in _t + _f + _p)
+_e4_task = span(g["task"] for g in _t + _f + _p)
+_ctl_d = span(CONTROL_CLEAN[:, D])
+_n_t = both((RUNS[lab]["n_labelled"] for lab in E4_TENTH), ",.0f")
+_n_f = both((RUNS[lab]["n_labelled"] for lab in E4_FIFTIETH), ",.0f")
+_e4_caption = """
+**Each run at the end of training, beside the stored runs.** As the table of E2, with the anchor at 1 label in 50
+added. Every run here has fixed masks, no focusing, and the embedding table shielded from the labelled contexts.
+"""
+
+rf"""
+## Fewer labels (E4)
+
+Does the pull mask still move the op onto $e_1$ with fewer labels? We ran the hybrid of E3 at 1 label in 10 ({_n_t} labelled contexts of {N_DIFF:,d}) and at 1 in 50 ({_n_f}), and at 1 in 50 one more run with the pull mask alone, so that the anti term can be told apart from the label rate.
+
+{edit_curves_figure(E4, "e4")}
+
+The edit removed less and less. At 1 in 10 raw removal was {_t_raw} ({_t_net} net of the baseline), against {_anchor_net} net for the anchor at that rate. At 1 in 50 it was {_f_raw} in all three runs, with the anti term and without it, where the anchor removes {_a50_net} net.
+
+{edit_table(E4, _e4_caption, anchor50=True)}
+
+The other measurements improved as the mask lost its hold. `difference` ended at {_e4_d} and the other ops at {_e4_task}, both inside the ranges of the controls ({_ctl_d} and {_ctl_task}), so the slow learning of E2 and E3 went away. Spill was {_t_spill} at 1 in 10 and {_f_spill} at 1 in 50, and no token embedding came to lie on $e_1$.
+
+One explanation fits all three rates, and these runs don't test it. The mask asks for nothing on $e_1$: it only limits what the labelled contexts can teach. The unlabelled `difference` contexts teach the op with their full gradient, wherever that leads, and what they teach serves the labelled contexts too. The fewer the labelled contexts, the less loss is left on them to send along the axis.
+
+The pull of the anchor works otherwise. It is a cost on the states of the labelled contexts, and it stays in force however well the op has been learned elsewhere.
+
+At 1 in 10 the anti term is not separated from the label rate: there is no run with the pull mask alone at that rate. At 1 in 50 the run without it removed as little as the two with it.
+
+What we make of it. On this task the routing mask needs a high label rate to place the op, and the geometric pull does not. That is one answer to whether the geometric terms add anything to routing: at the label rates the comparison will use, the pull is what places the op. The open question runs the other way: whether a mask on the labelled contexts adds anything to the full anchor, for example fewer low runs. A run of the anchor with the pull mask added would say.
 """
 
 # %%
