@@ -204,7 +204,7 @@ def routing_masks(
     return masks
 
 
-def make_routed_train_step(
+def make_routed_train_step(  # noqa: C901 — one step with the options of the masks and the terms
     optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int, pull: AnchorSpec | None = None
 ):
     """Build a jitted training step for GR on e₁: cross-entropy alone, with the gradient masked by `routing_masks`.

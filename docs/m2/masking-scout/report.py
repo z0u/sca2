@@ -155,6 +155,8 @@ SHOWN = {
     "gr-pull-r50": "pull mask alone, 1 in 50",
     "anchor-r50": "anchor, 1 in 50",
     "anchor-mask-r50": "anchor with the pull mask, 1 in 50",
+    "anchor-readers-r50": "anchor with the reader mask, 1 in 50",
+    "anchor-both-r50": "anchor with both masks, 1 in 50",
 }
 
 
@@ -430,6 +432,9 @@ E4 = E4_TENTH + E4_FIFTIETH + E4_PULL
 E5_ANCHOR = of_condition("anchor-r50")
 E5_MASK = of_condition("anchor-mask-r50")
 E5 = E5_ANCHOR + E5_MASK
+E6_READERS = of_condition("anchor-readers-r50")
+E6_BOTH = of_condition("anchor-both-r50")
+E6 = E6_READERS + E6_BOTH
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
 # %%
@@ -461,6 +466,7 @@ rf"""
 - [A push for gradient routing (E3)](#a-push-for-gradient-routing-e3): switching off or reversing the gradient through $e_1$ on the other contexts did not make the edit selective. The hybrid, the pull mask with the anti term of the anchor, was selective through the middle of training and lost it by the end.
 - [Fewer labels (E4)](#fewer-labels-e4): at 1 label in 10 the edit of the hybrid removed under half of `difference`, and at 1 in 50 it removed nothing, with or without the anti term. At 1 in 10 the removal was still growing when training ended. The anchor removes most of the op at both rates, in stored runs at other seeds. These runs learned every op as well as the controls. The edit cost the other ops almost nothing at 1 in 50; at 1 in 10 the spill on one run of two was several times that of the anchor.
 - [The anchor with a pull mask (E5)](#the-anchor-with-a-pull-mask-e5): at 1 label in 50, adding the pull mask to the full anchor did no visible harm to learning or to selectivity. Adding the pull term of the anchor to the hybrid of E4 took removal from nothing to nearly all of the op, on both seeds, so at this rate the pull is what places the op. Both runs with the mask reached full removal sooner than the same anchor without it, and one of the two without it ended lower, as some stored anchor runs do. Two seeds can't say whether the mask is the reason.
+- [A mask on the readers (E6)](#a-mask-on-the-readers-e6): a mask on parameter gradients can reach the readers where the stream mask cannot. With it, a labelled context teaches the blocks that read the pulled slices only how to use $e_1$. Added to the anchor at 1 label in 50, alone or with the pull mask, it did no visible harm, and all four runs ended with most of the op removed. Of the eight runs of the anchor at these seeds, the six with a mask of either kind ended at 0.85 or more and one of the two without ended at 0.67. That leans toward the masks, and at two seeds it is still within chance.
 
 ## Scope and method
 
@@ -842,6 +848,52 @@ What we make of it. The mask can be added to the anchor at no visible cost on th
 
 # %%
 
+if not E6:
+    stop("Results to come.")
+
+_r6, _b6 = [G[lab] for lab in E6_READERS], [G[lab] for lab in E6_BOTH]
+_r6_net, _r6_raw = both(g["removal"] for g in _r6), both(g["raw removal"] for g in _r6)
+_b6_net, _b6_raw = both(g["removal"] for g in _b6), both(g["raw removal"] for g in _b6)
+_e6_spill = span(g["spill"] for g in _r6 + _b6)
+_e6_d, _e6_task = span(g["difference"] for g in _r6 + _b6), span(g["task"] for g in _r6 + _b6)
+_masked = [g["removal"] for g in _m5 + _r6 + _b6]
+_masked_low = num(min(_masked))
+_floor_r, _floor_b = [_floor_epoch(lab) for lab in E6_READERS], [_floor_epoch(lab) for lab in E6_BOTH]
+_e6_lead = """
+Four runs at 1 label in 50 with a mask on the readers. In all four the edited curve of `difference` falls far under the
+trained one and the edited curve of the other ops stays on it. With the reader mask alone the edited curve of
+`difference` reaches near zero on both seeds; with both masks it reaches near zero on one seed and is still falling
+toward it at the end on the other.
+"""
+_e6_caption = """
+**Each run at the end of training, beside the stored runs.** As the table of E5, whose four runs are repeated in the
+first rows for comparison.
+"""
+
+rf"""
+## A mask on the readers (E6)
+
+Can a mask reach the readers? The stream mask cannot, since it sits on the state ([Why the mask leaves the readers free](#why-the-mask-leaves-the-readers-free)). A mask on parameter gradients can. From here on we call the two stream routing and parameter routing, by where the mask sits. SGTM is parameter routing onto a set-aside part of the model.
+
+The reader mask is parameter routing onto $e_1$. Every block reads the state through two input matrices, the query, key and value projection of its attention and the up-projection of its MLP, and each has one column per component of the state. On a labelled context, the task loss updates those matrices only in the column that reads $e_1$, in the blocks that read slices 1 to 3. The forward pass is unchanged, so the reader still sees the whole state. For the purpose of learning from a labelled context, it is as if it had seen $e_1$ alone.
+
+We added the reader mask to the anchor at 1 label in 50, alone and together with the pull mask of E5, at the seeds of E5.
+
+{edit_curves_figure(E6, "e6", _e6_lead)}
+
+Neither form did harm to learning: `difference` ended at {_e6_d} and the other ops at {_e6_task}. Spill was {_e6_spill}; the one run above zero is the reader mask alone on seed 901.
+
+With the reader mask alone, removal was {_r6_net} net ({_r6_raw} raw). With both masks it was {_b6_net} ({_b6_raw} raw). The two masks together did no better than either alone, and on seed 901 the run with both was the slowest of the masked runs, with a little of the op still left under the edit at the end.
+
+{edit_table(E5 + E6, _e6_caption, anchor50=True)}
+
+Over E5 and E6 there are eight runs of the anchor at these two seeds. The six with a mask of either kind all ended at {_masked_low} net or more. Of the two with no mask, one ended at {num(min(g["removal"] for g in _a5))}. All of the difference is on seed 901, and runs that share a seed are not close copies of each other on this task, so this is one lower run among eight, in the condition where stored runs say to expect one in four.
+
+What we make of it. A mask on parameter gradients gives a way to put pressure on the readers, it is cheap to add to the anchor (about one more backward pass), and nothing here speaks against it. Whether either mask makes the lower runs rarer is still open after eight runs: the lean is consistent and small. The labelled contexts are 1 in 50, so the other `difference` contexts still teach the readers freely; a reader mask can only work through what the labelled ones teach.
+"""
+
+# %%
+
 r"""
 ## Why the mask leaves the readers free
 
@@ -863,7 +915,7 @@ The weights of the reader are downstream of the mask. Their gradient is made fro
 
 A block is a reader of one slice and a writer of the next, so the mask on its own output does limit what it writes. It never limits what it reads.
 
-Pressure on the readers therefore needs a change to what they see, which is a change to the forward pass. SGTM makes one: on a retain-labelled context it zeroes the set-aside parts, so the rest of the model has to learn to work without them. A stream form of the same idea would hide components of the state from the readers on some contexts. No run on this page tries that.
+Pressure on the readers therefore needs a change to what they see, which is a change to the forward pass. SGTM makes one: on a retain-labelled context it zeroes the set-aside parts, so the rest of the model has to learn to work without them. A stream form of the same idea would hide components of the state from the readers on some contexts; no run on this page tries that. The other way is a mask on the gradients of the weights of the reader itself, which [E6](#a-mask-on-the-readers-e6) tries.
 """
 
 # %%
