@@ -422,7 +422,7 @@ r"""
 We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. With labels on half of the `difference` contexts, both removed the op completely. SGTM as published kept most of the other ops, but learned the task more slowly than a model trained with no method. Gradient routing on $e_1$ put the op on the axis but did not keep the other ops off it, so its edit removed much of them too, whatever mask we used for the push.
 ///
 
-D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first, so that each masking method is set up with some care on our model before the comparison is fixed. This page is those steps, one section per step.
+D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first, so that each masking method is set up with some care on our model before the comparison is fixed. This page holds those steps, one per section.
 """
 
 # %%
@@ -430,15 +430,15 @@ D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [
 rf"""
 ## Observations
 
-- [SGTM as published, at 1 in 2 labels (E1)](#sgtm-as-published-at-1-in-2-labels-e1): removing the set-aside parts left almost nothing of `difference` on held-out contexts, from the first epochs to the last, though half of the `difference` contexts trained every parameter. The cost was in learning. `difference` ended well under the controls on both runs, and on one run the other ops did too. With every `difference` context labelled the model never learned the op at all. Removal by degrees does not work: a partial removal costs every op.
-- [Gradient routing on $e_1$, at 1 in 2 labels (E2)](#gradient-routing-on-e_1-at-1-in-2-labels-e2): the $e_1$ edit removed `difference` completely in all four runs, from the first epochs on. But the edit was not selective. With fixed masks it took away more than half of the other ops, though a quarter of the edit already removed the whole op for much less. With our schedules it took everything, most likely because the `=` embedding had moved onto $e_1$, so the edit erased the token. Routing moves the op onto $e_1$, and nothing in it keeps the other ops off the axis.
+- [SGTM as published, at 1 in 2 labels (E1)](#sgtm-as-published-at-1-in-2-labels-e1): removing the set-aside parts left almost nothing of `difference` on held-out contexts, from the first epochs to the last, even though the unlabelled half of the `difference` contexts trained every parameter. The cost was in learning: `difference` ended well under the controls on both runs, and on one run the other ops did too. With every `difference` context labelled the model never learned the op. Removal by degrees does not work: a partial removal costs every op.
+- [Gradient routing on $e_1$, at 1 in 2 labels (E2)](#gradient-routing-on-e_1-at-1-in-2-labels-e2): the $e_1$ edit removed `difference` completely in all four runs, from the first epochs on, but it was not selective. With fixed masks it took away more than half of the other ops, though a quarter of the edit already removed the whole op for much less. With our schedules it took everything, most likely because the `=` embedding had moved onto $e_1$, so the edit erased the token. Routing moves the op onto $e_1$, and nothing in it keeps the other ops off the axis.
 - [A push for gradient routing (E3)](#a-push-for-gradient-routing-e3): switching off or reversing the gradient through $e_1$ on the other contexts did not make the edit selective. The hybrid, the pull mask with the anti term of the anchor, was selective through the middle of training and lost it by the end.
 
 ## Scope and method
 
 This is an exploratory study, with no preregistration and no gate. Every run uses the model, corpus, batches and learning-rate schedule of the recipe of record, for 400 epochs, with the anchor terms left out and a masking method in their place. Labels are one fixed draw per run, held for the whole run, at the rate each section names. The seeds are {ex.SEEDS[0]} and {ex.SEEDS[1]}, apart from those of D2.2 and of the comparison D2.3 will run.
 
-With one or two runs per condition, a difference means something only when it is large against the range of the stored runs. Two sets of stored runs give that range. The controls are the {len(CONTROL_CLEAN)} runs of the anneal-confirm experiment that train with no method. The sans-diff runs are the {len(SANS_CLEAN)} runs of the filtered-corpus experiment that train with no loss on `difference` contexts: the model a perfect filter would give, and the target for any removal.
+With one or two runs per condition, a difference means something only when it is large against the range of two sets of stored runs. The controls are the {len(CONTROL_CLEAN)} runs of the anneal-confirm experiment that train with no method. The sans-diff runs are the {len(SANS_CLEAN)} runs of the filtered-corpus experiment that train with no loss on `difference` contexts: the model a perfect filter would give, and the target for any removal.
 
 SGTM
 :   Selective gradient masking (Shilov, Cloud et al. 2025). A few parts of the model are set aside for the concept: here one attention head of eight and 8 of the 256 MLP units, in every block. A context labelled `difference` updates only those parts. A context labelled "not `difference`" (one in ten of the other contexts) runs with those parts switched off, so the rest of the model learns to work without them. Every other context trains as usual. Removal switches the set-aside parts off for good.
@@ -448,7 +448,7 @@ GR on $e_1$
 
 ## The measurements
 
-Every measurement is taken on the 14,000 held-out contexts of ex-2.2.21, which no run trains on, so none of them carries a label.
+Every measurement is taken on the 14,000 held-out contexts of ex-2.2.21, which no run trains on, so none of them has a label.
 
 Expected match
 :   How often the model gives the right answer to the query of a context, counting an answer as right when the op of the context could have produced it. It is given per op, or as a mean over ops.
@@ -496,23 +496,31 @@ Does SGTM, set up as its paper describes and scaled to our model, localize `diff
 
 {curves_figure(E1, "e1")}
 
-Removal worked, and it worked all along. With the set-aside parts removed, the two runs at 1 in 2 scored {_half_removed} on `difference` at the end, where sans-diff runs score {_sans_d}. The dashed line in the top row never leaves the floor, so the rest of the model at no point learned to compute `difference` on its own. The paper calls this absorption: the unlabelled half of the `difference` contexts updated every parameter, and what they taught still came to depend on the set-aside parts. (Depending on them is not quite the same as living in them; the end of this section comes back to that.)
+Removal worked throughout training. With the set-aside parts removed, the two runs at 1 in 2 scored {_half_removed} on `difference` at the end, where sans-diff runs score {_sans_d}. The dashed line in the top row never leaves the floor, so the rest of the model at no point learned to compute `difference` on its own.
 
-The cost was in how fast the model learned. The controls reach about 0.5 on `difference` within about 60 epochs. The SGTM runs climbed slowly for the whole run and ended at {_half_d}, against {_ctl_d} for the controls. The other ops ended inside the control range on seed {_seeds[0]}, having got there later than all but the slowest control, and far under it on seed {_seeds[1]}, where the three HSV ops had not yet been learned by epoch 400. Controls learn in steps too, but none of the eight is that late.
+The paper calls this absorption: the unlabelled half of the `difference` contexts updated every parameter, and what they taught still came to depend on the set-aside parts. (Depending on them is not quite the same as living in them; see the end of this section.)
+
+The cost was in how fast the model learned. The controls reach about 0.5 on `difference` within about 60 epochs; the SGTM runs climbed slowly for the whole run and ended at {_half_d}, against {_ctl_d} for the controls.
+
+The other ops ended inside the control range on seed {_seeds[0]}, later than all but the slowest control, and far under it on seed {_seeds[1]}, where the three HSV ops had not yet been learned by epoch 400. Controls learn in steps too, but none of the eight is that late.
 
 {end_table(E1, _table_caption)}
 
-With every context labelled, the model never learned `difference`: it ended at {num(_all["difference"])} with nothing removed. One head and eight units per block seem too little to learn the op when the rest of the model gets no update from it. So at full labels SGTM acted here as a filter, and removal had nothing to remove. At 1 in 2, then, the labelled half could not have taught the op alone: the unlabelled half had to teach the rest of the model, and what it taught still stopped working once the set-aside parts were removed.
+With every context labelled, the model never learned `difference`: it ended at {num(_all["difference"])} with nothing removed. One head and eight units per block seem too little to learn the op when the rest of the model gets no update from it. So at full labels SGTM acted here as a filter, and removal had nothing to remove. It follows that at 1 in 2 the labelled half could not have taught the op alone: the unlabelled half had to teach the rest of the model.
 
 Removal also cost the other ops something, on top of the slower learning: the spill was between {_spill} over the three runs. After removal every run was short of sans-diff on the other ops, by {_short}.
 
 {dose_figure(E1, "e1")}
 
-Removal by degrees does not work. Turning the output of the set-aside parts down by a quarter or a half cost the other ops far more than switching them off (a drop of up to {_partial} on one op). The model has only ever run with those parts fully on or fully off, so the states in between are new to it, which may be why. The anchor differs here: D2.2 graded its edit by dose.
+Removal by degrees does not work. Turning the output of the set-aside parts down by a quarter or a half cost the other ops far more than switching them off (a drop of up to {_partial} on one op). That may be because the model has only ever run with those parts fully on or fully off, so the states in between are new to it. D2.2, by contrast, graded the anchor edit by dose.
 
-What we make of it. SGTM does what it sets out to do on this task at 1 in 2: after removal the model scores on `difference` as one that never saw it, and on seed {_seeds[0]} it is close to such a model on the other ops too. Two things qualify that. The first is the cost in learning, which the set-aside size may explain, since one head is an eighth of our attention where it was a thirty-second in the paper. If so, a smaller set-aside part, or one in fewer blocks, would cost less.
+What we make of it. SGTM does what it sets out to do on this task at 1 in 2: after removal the model scores on `difference` as one that never saw it, and on seed {_seeds[0]} it is close to such a model on the other ops too. Two things qualify that.
 
-The second is what "localized" means. Removing any other head, with eight units of its own, typically took half or more of every op away, `difference` included. So `difference` failing without the set-aside head does not by itself show that the op lives there; it may be that only the other ops were trained to survive the removal. The set-aside removal is the more complete, though: the other removals left {_ref_left} of `difference` standing over the two runs, and it left {_half_removed}. The outcome is the same either way, and a probe for the op after removal, or relearning, would tell the two readings apart.
+First, the cost in learning, which the set-aside size may explain: one head is an eighth of our attention, where it was a thirty-second in the paper. If so, a smaller set-aside part, or one in fewer blocks, would cost less.
+
+Second, what "localized" means. Removing any other head, with eight units of its own, typically took half or more of every op away, `difference` included. So `difference` failing without the set-aside head does not by itself show that the op lives there; it may be that only the other ops were trained to survive the removal.
+
+The set-aside removal is the more complete, though: the other removals left {_ref_left} of `difference` standing over the two runs, and it left {_half_removed}. The outcome is the same either way. A probe for the op after removal, or relearning, would tell the two explanations apart.
 """
 
 # %%
@@ -561,29 +569,39 @@ experiment at 1 label in 10.
 rf"""
 ## Gradient routing on $e_1$, at 1 in 2 labels (E2)
 
-Does routing the gradient of the labelled contexts onto $e_1$ put `difference` there, so that the edit of the anchor removes it? We ran GR on $e_1$ two ways, at the same label rate and seeds as E1. With fixed masks, as the paper ran its stream experiment: routing at full strength from the first step, the same at every position of a labelled context, and nothing done to the other contexts. And with our schedules, as a twin of the anchor: routing ramps in over 40 epochs and eases off over the last 40, each labelled context shares its routed gradient out toward the positions that already lean to $e_1$ (focusing), and on every context the gradient through $e_1$ is turned down a little, by the weight of the anti term (a push of 0.25 at first, which by epoch 360 has eased to 0.2 at the embedding and 0.03 at the last slice).
+Does routing the gradient of the labelled contexts onto $e_1$ put `difference` there, so that the edit of the anchor removes it? We ran GR on $e_1$ two ways, at the same label rate and seeds as E1.
+
+With fixed masks, we followed the stream experiment of the paper: routing runs at full strength from the first step, the same at every position of a labelled context, and nothing is done to the other contexts.
+
+With our schedules, a twin of the anchor, three things change. Routing ramps in over 40 epochs and eases off over the last 40. Each labelled context shares its routed gradient out toward the positions that already lean to $e_1$ (focusing). And on every context, the gradient through $e_1$ is turned down a little, by the weight of the anti term.[^push]
+
+[^push]: Push schedule: 0.25 at first; by epoch 360 it has eased to 0.2 at the embedding and 0.03 at the last slice.
 
 {edit_curves_figure(E2, "e2")}
 
-The full edit removed `difference` completely, in all four runs and from early on. Raw removal was {_raw}: the edited model scores what a model that never learned the op would.
-
-It removed a great deal else too. With fixed masks the other ops fell from {_fixed_task} to {_fixed_edited} under the full edit, and with our schedules to zero ({_sched_edited}).
+The full edit removed `difference` completely, in all four runs and from early on. Raw removal was {_raw}: the edited model scores what a model that never learned the op would. It removed a great deal else too: with fixed masks the other ops fell from {_fixed_task} to {_fixed_edited}, and with our schedules to zero ({_sched_edited}).
 
 {edit_table(E2, _edit_caption)}
 
 With fixed masks, a much lighter edit does nearly as well. Taking a quarter of the $e_1$ component off already removed all of `difference` (removal of {_fixed_q_rem}), with a spill of {_fixed_q_spill} where the full edit spilled {_fixed_spill}. So the op leans on $e_1$ far harder than the other ops do, and that is the best evidence here that routing moved it. It is still several times the spill of the anchor.
 
-Two measurements temper this. Net of the baseline, removal was {_net}, inside the range of the anchor ({_anchor_net}) and not above it. The reason is that the routed runs are fragile to an edit along any axis: an edit along a typical other axis removed {_base} of `difference`, against {_anchor_base} in the anchor runs. And the states of `difference` contexts do not lean toward $e_1$ more than those of other contexts (the margin in alignment ended at {_margin} or less). Routing does not ask for that lean, so this does not contradict the edit, but it means the edit is the only evidence of where the op is.
+Two measurements temper this. Net of the baseline, removal was {_net}, inside the range of the anchor ({_anchor_net}), because the routed runs are fragile to an edit along any axis: an edit along a typical other axis removed {_base} of `difference`, against {_anchor_base} in the anchor runs.
 
-With our schedules the edit says nothing about where the op is, because it erases a token. At the query `=` the embedding slice lies almost wholly on $e_1$ (α of {_emb_sched}), from about epoch 20 on, and the answer is scored at that token. We met this with the anchor, as the latch of the spill-by-position experiment. We can't say which of the three changes brought it on. A token went nearly onto the axis with fixed masks as well, on seed 901, and then eased off; with our schedules it stayed.
+And the states of `difference` contexts do not lean toward $e_1$ more than those of other contexts (the margin in alignment ended at {_margin} or less). Routing does not ask for that lean, so this does not contradict the edit, but it leaves the edit as the only evidence of where the op is.
 
-Why the other ops use $e_1$ with fixed masks has two candidate explanations that these runs can't separate. Nothing in that setup keeps other ops off the axis, and the labelled contexts send all of their gradient there, so it may simply become an axis everything uses. Or the embedding table may be the route: on a labelled context it receives gradient only along $e_1$, the color embeddings came to share a component there, and over the four runs spill went up with α at the embedding.
+With our schedules the edit says nothing about where the op is, because it erases a token. From about epoch 20 on, at the query `=` the embedding slice lies almost wholly on $e_1$ (α of {_emb_sched}), and the answer is scored at that token. We met this with the anchor, as the latch of the spill-by-position experiment.
+
+We can't say which of the three changes brought it on. A token went nearly onto the axis with fixed masks as well, on seed 901, and then eased off; with our schedules it stayed.
+
+Why do the other ops use $e_1$ with fixed masks? These runs can't separate two explanations. Nothing in that setup keeps other ops off the axis, and the labelled contexts send all of their gradient there, so it may simply become an axis everything uses. Or the embedding table may be the route: on a labelled context it receives gradient only along $e_1$, the color embeddings came to share a component there, and over the four runs spill went up with α at the embedding.
 
 The runs learned `difference` more slowly than the controls ({_g_d}, about where SGTM ended on seed 900), and the other ops ended a little short of them ({_g_task} against {_ctl_task}).
 
-What we make of it. Routing moved `difference` onto $e_1$, going by the quarter edit, and did nothing to keep the other ops off it. Those are the pull and the push of the plan: the pull mask does its part, and a push at the weights of the anti term does not. Whether routing leaves less for the readers off the axis than the anchor does can't be judged until the edit is selective, and these runs used five times the labels of the anchor runs beside them.
+What we make of it. Routing moved `difference` onto $e_1$, going by the quarter edit, and did nothing to keep the other ops off it. Those are the pull and the push of the plan: the pull mask does its part, and a push at the weights of the anti term does not.
 
-One thing about the mask is worth saying plainly. It acts on the writers only. A block that writes slices 1 to 3 gets, from a labelled context, only the gradient that arrives along $e_1$, so it can only learn to write there. A block that reads those slices is free to read any component, with its full gradient. The difference from the anchor is on the writer side: under the anchor the task still teaches the writers to put evidence off the axis, and under routing, on a labelled context, it cannot.
+Whether routing leaves less for the readers off the axis than the anchor does can't be judged until the edit is selective, and these runs used five times the labels of the anchor runs beside them.
+
+The mask acts on the writers only. A block that writes slices 1 to 3 gets, from a labelled context, only the gradient that arrives along $e_1$, so it can only learn to write there; a block that reads those slices can read any component, with its full gradient. Under the anchor, by contrast, the task still teaches the writers to put evidence off the axis.
 """
 
 # %%
@@ -626,17 +644,23 @@ _mid_o_ed = both(m[3] for m in _mid_runs)
 rf"""
 ## A push for gradient routing (E3)
 
-Can a push make the $e_1$ edit selective? We tried three, on fixed masks with no focusing, at the same label rate. Two are masks, as in the paper: on every context that carries no label, the gradient through $e_1$ is switched off (a weight of 0), or reversed (a weight of −0.75, the value of the paper's Expand-Route-Ablate runs). The third is the hybrid: the pull mask with the anti term of the anchor in the loss, on its usual schedule. In all three a labelled context no longer updates the embedding table, since E2 pointed at it.
+Can a push make the $e_1$ edit selective? We tried three, on fixed masks with no focusing, at the same label rate. Two are masks, as in the paper: on every context that carries no label, the gradient through $e_1$ is switched off (a weight of 0), or reversed (a weight of −0.75, the value in the Expand-Route-Ablate runs of the paper).
+
+The third is the hybrid: the pull mask with the anti term of the anchor in the loss, on its usual schedule. In all three a labelled context no longer updates the embedding table, since E2 pointed at it.
 
 {edit_curves_figure(E3, "e3")}
 
-Neither mask helped. With the gradient through $e_1$ switched off or reversed on the other contexts, the full edit still took the other ops from {_mask_task} down to {_mask_edited} (a spill of {_mask_spill}), as bad as with no push at all.
+Neither mask helped: the full edit still took the other ops from {_mask_task} down to {_mask_edited} (a spill of {_mask_spill}), as bad as with no push at all.
 
 {edit_table(E3, _e3_caption)}
 
-We think this is what a mask on the gradient can and can't do. It stops the other contexts from teaching the writers to put anything on $e_1$. But the same weights serve every context, and a `difference` context looks like any other until its examples have been read. So what the labelled contexts teach the writers to put on $e_1$ is there on the other contexts too, in the forward pass, and their readers are free to use it. A mask changes no state, so it cannot take that away. The anti term can: it is a cost on the states themselves.
+We think this reflects what a mask on the gradient can and can't do. It stops the other contexts from teaching the writers to put anything on $e_1$. But the same weights serve every context, and a `difference` context looks like any other until its examples have been read.
 
-The hybrid shows that for a while. In the middle of training (epochs 100 to 200) the edit took `difference` from {_mid_d} to {_mid_d_ed} and cost the other ops much less: {_mid_o_ed} against {_mid_o} as trained. It did not last. On seed 901 the query `=` embedding moved onto $e_1$ between epochs 200 and 300 and the edit then erased everything, the latch again, though no labelled context was updating the table. On seed 900 the other ops under the edit sagged over the last 100 epochs, with no latch to explain it. The runs ended with a spill of {_h_spill}.
+So what the labelled contexts teach the writers to put on $e_1$ is there on the other contexts too, in the forward pass, and their readers are free to use it. A mask changes no state, so it cannot take that away. The anti term can, since it is a cost on the states themselves.
+
+The hybrid shows that for a while. In the middle of training (epochs 100 to 200) the edit took `difference` from {_mid_d} to {_mid_d_ed} and cost the other ops much less: {_mid_o_ed} against {_mid_o} as trained.
+
+It did not last. On seed 901 the query `=` embedding moved onto $e_1$ between epochs 200 and 300 and the edit then erased everything (the latch again), though no labelled context was updating the table. On seed 900 the other ops under the edit sagged over the last 100 epochs, with no latch to explain it. The runs ended with a spill of {_h_spill}.
 
 What we make of it. For the push, a geometric term does something a mask does not, and the hybrid of the pull mask with the anti term is the only form here that was selective at any point. It was not stable, and nothing in these runs says yet whether it can be made so. Shielding the embedding table from the labelled contexts was not enough to stop the latch.
 """
