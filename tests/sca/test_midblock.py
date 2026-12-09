@@ -1,6 +1,7 @@
 """The anchor and anti terms at the mid-block states: the anchored step when they are off, and the mid-block states
 are the ones the intervention scorer edits."""
 
+from typing import Any
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -14,7 +15,9 @@ from sca.sparing import make_spared_train_step
 from tests.sca.test_routing import leaves_close, model
 from tests.sca.test_sparing import batch
 
-STEP = dict(tau=0.1, n_lines=6, slices=(1, 2, 3), anti_slices=(0, 1, 2, 3), pool_slices=True, slice_tau=0.1)
+STEP: dict[str, Any] = dict(
+    tau=0.1, n_lines=6, slices=(1, 2, 3), anti_slices=(0, 1, 2, 3), pool_slices=True, slice_tau=0.1
+)
 
 
 def test_stream_mid_and_logits_matches_the_stream():
