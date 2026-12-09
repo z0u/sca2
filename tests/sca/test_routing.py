@@ -8,7 +8,7 @@ import numpy as np
 import optax
 import pytest
 
-from sca.anchoring import LabelSpec, make_anchored_train_step, sample_anchored_batches
+from sca.anchoring import AnchorSpec, LabelSpec, make_anchored_train_step, sample_anchored_batches
 from sca.config import DataConfig, ModelConfig
 from sca.model import build_model
 from sca.routing import (
@@ -318,6 +318,35 @@ def test_the_anti_term_moves_the_update_and_leaves_the_task_loss_reported():
     assert float(jnp.abs(hybrid.transformer.wte - plain.transformer.wte).max()) > 1e-6
 
 
+def test_the_pull_term_with_the_anti_term_and_no_mask_is_the_anchored_step():
+    data, ops = corpus()
+    x, y, mask, line_id, line_w, _ = next(
+        sample_routed_batches(
+            data, data_config(), model_config(), 1, np.random.default_rng(3), spec_of(ops), NEWLINE, 8, crop="whole"
+        )
+    )
+    assert float(mask.sum()) > 0
+    opt = optax.sgd(1.0)
+    m0 = model()
+    state = opt.init(eqx.filter(m0, eqx.is_inexact_array))
+    n_lines = line_w.shape[1]
+    anchored = make_anchored_train_step(opt, tau=0.1, n_lines=n_lines, slices=(1, 2, 3), anti_slices=(0, 1, 2, 3))
+    want, _, task0, *_ = anchored(m0, state, x, y, mask, line_id, jnp.asarray(2.0), jnp.full(4, 0.3), line_w)
+    routed = make_routed_train_step(
+        opt,
+        RouteSpec(anti_term=True),
+        n_lines,
+        pull=AnchorSpec(peak=2.0, warmup_epochs=1, anneal_start=2, anneal_end=3, tau=0.1),
+    )
+    got, _, task1, *_ = routed(
+        m0, state, x, y, mask, line_id, jnp.asarray(0.0), jnp.full(4, 0.3), line_w, None,
+        taus=jnp.asarray([2.0, 0.1, 1.0]),
+    )  # fmt: skip
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-6)
+    assert float(jnp.abs(want.transformer.wte - m0.transformer.wte).max()) > 1e-6
+    leaves_close(got, want, atol=1e-5)
+
+
 @pytest.mark.parametrize("tau", [None, 0.1])
 def test_routed_step_compiles_with_line_weights(tau):
     data, ops = corpus()
@@ -410,6 +439,12 @@ def test_train_routed_runs_and_records(data_dir, tmp_path, method):
     assert len(metrics) == 6
     assert np.isfinite(traj["val_loss"]).all() and np.isfinite(traj["anchor"]).all()
     assert metrics[-1].train_loss < metrics[0].train_loss
+
+
+def test_train_routed_runs_with_the_pull_term(data_dir, tmp_path):
+    pull = AnchorSpec(peak=1.0, warmup_epochs=1, anneal_start=5, anneal_end=6, tau=0.1)
+    _, metrics, traj = run(data_dir, tmp_path / "run", RouteSpec(anti_term=True), crop="whole", pull=pull)
+    assert len(metrics) == 6 and np.isfinite(traj["val_loss"]).all()
 
 
 def test_a_resumed_routed_run_is_the_straight_run(data_dir, tmp_path):

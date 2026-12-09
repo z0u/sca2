@@ -73,6 +73,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     anti: AntiSpec | None = None,
     push_scale: float = 1.0,
     push_const: float | None = None,
+    pull: AnchorSpec | None = None,
     retain: np.ndarray | None = None,
     crop: Crop | None = None,
     checkpoint_every: int | None = None,
@@ -93,6 +94,9 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
 
     *push_const* holds the push at one value on every push slice for the whole run, in place of the anti schedule (a
     fixed mask, as the gradient routing paper used).
+
+    *pull* adds the anchor's own pull term to the loss beside the masks, on its own schedule of weight and pooling
+    temperatures (`make_routed_train_step`), so *anchor* can hold the mask fixed while the term follows the recipe.
 
     The rest is `train_anchored`'s: see its arguments. The trajectory's `weight` is the pull mask strength, its
     `anti_weight` the push vector, and its `anchor` and `anti` the two readings the masking steps return (for SGTM,
@@ -115,12 +119,12 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     n_lines = config.model.block_size // min_line_tokens + 2
     n_slices = config.model.n_layer + 1
     if isinstance(method, RouteSpec):
-        inner = make_routed_train_step(optimizer, method, n_lines)
+        inner = make_routed_train_step(optimizer, method, n_lines, pull)
         push_slices = method.push_slices
         axes = method.axes
     else:
         inner = make_sgtm_train_step(optimizer, method)
-        anchor = anti = None
+        anchor = anti = pull = None
         push_slices = None
         axes = (0,)
 
@@ -131,7 +135,16 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
         out[list(range(n_slices)) if push_slices is None else sorted(set(push_slices))] = push_const
         return out
 
-    train_steps = _scanned(lambda *a, **kw: (*inner(*a, **kw), 0.0, 0.0, 0.0), SCAN_STEPS)
+    train_steps = _scanned(
+        lambda *a, **kw: (*inner(*a, **kw), 0.0, 0.0, 0.0), SCAN_STEPS, scheduled_tau=pull is not None
+    )
+
+    def extras_at(epoch: float) -> list[float]:
+        """The pull term's weight and its two pooling temperatures; ones when there is no pull term."""
+        if pull is None:
+            return [1.0, 1.0, 1.0]
+        tau, slice_tau = pull.taus(epoch)
+        return [float(pull(epoch)), tau, 1.0 if np.isnan(slice_tau) else slice_tau]
 
     val_rng = np.random.default_rng(config.seed + 10_000)
     val_batches = list(sample_batches(val_data, config.data, config.model, max(n_val_batches, val_length), val_rng))
@@ -217,7 +230,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
                 stacked,
                 np.asarray(routes + [0.0] * pad, np.float32),
                 np.asarray(pushes + [np.zeros(n_slices, np.float32)] * pad, np.float32),
-                np.ones((SCAN_STEPS, 2), np.float32),
+                np.asarray([extras_at(at) for at in ats] + [[1.0, 1.0, 1.0]] * pad, np.float32),
                 np.arange(SCAN_STEPS) < n,
             )
             loss, pull_view, anti_view, *_ = np.asarray(outs[:n]).T.tolist()

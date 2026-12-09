@@ -23,12 +23,15 @@ from jaxtyping import Array, Bool, Float, Int, PyTree
 
 from sca.anchoring import (
     ANCHOR_AXES,
+    AnchorSpec,
     Crop,
     LabelSpec,
     _context_mask,
     _line_weights,
+    _take_slices,
     anti_subspace_term,
     axes_alignment,
+    pooled_anchor_term,
 )
 from sca.config import DataConfig, ModelConfig
 from sca.model.ngpt import NGPT, Block, CausalSelfAttention
@@ -170,7 +173,9 @@ def routing_masks(
     return masks
 
 
-def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int):
+def make_routed_train_step(
+    optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int, pull: AnchorSpec | None = None
+):
     """Build a jitted training step for GR on e₁: cross-entropy alone, with the gradient masked by `routing_masks`.
 
     The step takes the anchored step's batch, `(x, y, mask, line_id)`, then the scheduled *route* strength and the
@@ -179,7 +184,15 @@ def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteS
     optimizer state, the task loss, and two readings with no gradient: the mean `1 − cos` over the labelled
     positions at the pulled slices (the anchor term's view), and the mean `cos²` over every live position at the
     push slices (the anti term's view).
+
+    *pull* adds the anchor's own pull to the loss beside the masks: `pooled_anchor_term` on the slices the pull mask
+    acts on, pooled as *pull* says (it needs `tau` set). The step then takes `taus`, a vector of the pull weight and
+    the two pooling temperatures at this step. With `spec.anti_term` as well, and the masks at a route strength of
+    zero, the step is the anchored step.
     """
+    if pull is not None and pull.tau is None:
+        raise ValueError("the pull term needs a pooled anchor (tau set)")
+    pull_w = None if pull is None or pull.slice_w is None else jnp.asarray(pull.slice_w, dtype=jnp.float32)
     push_sel = None if spec.push_slices is None else tuple(sorted(spec.push_slices))
     pull_sel = tuple(sorted(spec.slices))
 
@@ -195,8 +208,11 @@ def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteS
         push: Float[Array, " L1"],
         line_w: Float[Array, "B N"] | None = None,
         retain: Float[Array, "B T"] | None = None,
+        taus: Float[Array, " 3"] | None = None,
     ):
         del retain
+        if (pull is not None) != (taus is not None):
+            raise ValueError("pass taus exactly when the step was built with a pull term")
         L1 = len(model.transformer.blocks) + 1
         push_v = push if push_sel is None else push * jnp.zeros(L1).at[jnp.asarray(push_sel)].set(1.0)
         labelled = mask if line_w is None else mask * jnp.take_along_axis(line_w, line_id, axis=1)
@@ -212,9 +228,26 @@ def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteS
         def loss_fn(m):
             states, logits = stream_and_logits_routed(m, x, masks)
             task = cross_entropy(logits, y)
+            loss = task
             if spec.anti_term:
-                return task + anti_subspace_term(states, live, spec.axes, slice_w=push_v), (task, states)
-            return task, (task, states)
+                loss = loss + anti_subspace_term(states, live, spec.axes, slice_w=push_v)
+            if pull is not None and taus is not None:
+                term = pooled_anchor_term(
+                    _take_slices(states, pull_sel),
+                    mask,
+                    line_id,
+                    n_lines,
+                    taus[1],
+                    spec.axes,
+                    line_w,
+                    None,
+                    pull.hinge,
+                    pull.pool_slices,
+                    None if pull.slice_tau is None else taus[2],
+                    pull_w,
+                )
+                loss = loss + taus[0] * term
+            return loss, (task, states)
 
         (_, (task, states)), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(model)
         updates, opt_state = optimizer.update(grads, opt_state, eqx.filter(model, eqx.is_inexact_array))

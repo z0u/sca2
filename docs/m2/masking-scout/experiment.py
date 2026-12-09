@@ -98,6 +98,10 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "gr-hybrid-r10": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0, "rate": "r10"},
     "gr-hybrid-r50": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0, "rate": "r50"},
     "gr-pull-r50": _GR_SHIELDED | {"push": 0.0, "rate": "r50"},
+    # The other way round: the full anchor (its pull and anti terms in the loss, on the recipe's schedules) with the
+    # fixed pull mask added, at 1 in 50, beside the same anchor with no mask, trained by the same loop.
+    "anchor-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "no_mask": True, "shield": False, "rate": "r50"},
+    "anchor-mask-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "rate": "r50"},
 }  # fmt: skip
 
 STEPS: dict[str, tuple[tuple[str, int], ...]] = {
@@ -117,6 +121,7 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
         ("gr-hybrid-r50", 901),
         ("gr-pull-r50", 900),
     ),
+    "step5": (("anchor-r50", 900), ("anchor-r50", 901), ("anchor-mask-r50", 900), ("anchor-mask-r50", 901)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -242,7 +247,8 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         newline_id=tokenizer.stoi["\n"],
         min_line_tokens=ex2221.context_length(K),
         checkpoint_dir=workdir,
-        anchor=AnchorSpec(**anchor_kw),
+        anchor=None if condition.get("no_mask") else AnchorSpec(**anchor_kw),
+        pull=AnchorSpec(**anchor) if condition.get("pull_term") else None,
         anti=AntiSpec(**anti),
         push_scale=condition.get("push_scale", 1.0),
         push_const=condition.get("push"),
@@ -446,7 +452,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step4"
+STAGE = "step5"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
