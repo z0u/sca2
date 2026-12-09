@@ -79,6 +79,35 @@ def measures_of(run: dict) -> dict[str, float]:
 
 M = {lab: measures_of(r) for lab, r in RUNS.items() if "remove" in r["score"]}
 
+
+def edit_measures(axes: dict) -> dict[str, float]:
+    """The D2.2 measurements of the e₁ edit from the axis scoring of one run: the drop under the edit, raw and net
+    of the median drop under the same edit along each other axis.
+    """
+    drop, clean, null = np.array(axes["drop"]), np.array(axes["clean"]), np.array(axes["null"])
+    net = drop[0] - np.median(drop[1:], axis=0)  # (doses, ops)
+    way = clean[D] - null[D]
+    return {
+        "difference": float(clean[D]),
+        "difference, edited": float(clean[D] - drop[0, -1, D]),
+        "removal": float(net[-1, D] / way),
+        "raw removal": float(drop[0, -1, D] / way),
+        "task": float(clean[OTHER].mean()),
+        "task, edited": float((clean - drop[0, -1])[OTHER].mean()),
+        "spill": float(net[:, OTHER].max()),
+    }
+
+
+G = {lab: edit_measures(r["axes"]) for lab, r in RUNS.items() if r.get("axes")}
+# The anchor under a fixed draw at 1 in 10, the highest label rate the fixed-labels experiment ran.
+ANCHOR = [edit_measures(r) for r in fetch_json(ex.fl.AXES_REF)["runs"] if "-r10-" in r["label"]]
+
+
+def emb_alpha(lab: str) -> float:
+    """The largest mean alignment with e₁ over the positions of the embedding slice, at the end of training."""
+    return float(np.max(RUNS[lab]["traj"]["alpha_other"][-1][0]))
+
+
 # --- Formatting -----------------------------------------------------------------------------------------------
 
 
@@ -109,7 +138,12 @@ def table_html(head: list[str], rows: list[list[str]], caption: str) -> str:
     return figure_html(table, caption=caption, class_="report-figure")
 
 
-SHOWN = {"sgtm-r2": "SGTM, 1 in 2", "sgtm-r1": "SGTM, every context"}
+SHOWN = {
+    "sgtm-r2": "SGTM, 1 in 2",
+    "sgtm-r1": "SGTM, every context",
+    "gr-fixed-r2": "fixed masks",
+    "gr-sched-r2": "our schedules",
+}
 
 
 def run_name(lab: str) -> str:
@@ -131,9 +165,9 @@ def ink_other() -> str:
     return light_dark("#2166ac", "#7fb2f0")
 
 
-def curves_data(labels: list[str]) -> dict:
+def curves_data(labels: list[str], removed: str = "eem_per_op_removed") -> dict:
     """Expected match along training, on `difference` and averaged over the other ops: each run clean and with the
-    set-aside parts removed, and the range over the controls.
+    concept removed (the trajectory series *removed*), and the range over the controls.
     """
 
     def pair(e) -> dict:
@@ -155,25 +189,24 @@ def curves_data(labels: list[str]) -> dict:
                 "name": run_name(lab),
                 "epoch": RUNS[lab]["traj"]["epoch"],
                 "clean": pair(RUNS[lab]["traj"]["eem_per_op"]),
-                "removed": pair(RUNS[lab]["traj"]["eem_per_op_removed"]),
+                "removed": pair(RUNS[lab]["traj"][removed]),
             }
             for lab in labels
         ],
     }  # fmt: skip
 
 
+CURVES_CAPTION = """
+    **What each run can do along training, with and without {what}.** One column per run. Top row: expected match on
+    `difference`; bottom row: the mean over the other six ops. Solid lines with circles are the model as trained, and
+    dashed lines with crosses the same model with {how}. The grey band is the range over the eight controls, which
+    train with no method.
+"""
+
+
 @memo
-def curves_draw(data: dict, name: str, alt_text: str) -> str:
-    @themed(
-        name=f"masking-scout-{name}-curves",
-        alt_text=alt_text,
-        caption="""
-            **What each run can do along training, with and without the set-aside parts.** One column per run. Top
-            row: expected match on `difference`; bottom row: the mean over the other six ops. Solid lines with circles
-            are the model as trained, and dashed lines with crosses the same model with the set-aside parts removed.
-            The grey band is the range over the eight controls, which train with no method.
-        """,
-    )
+def curves_draw(data: dict, name: str, alt_text: str, what: str, how: str) -> str:
+    @themed(name=f"masking-scout-{name}-curves", alt_text=alt_text, caption=CURVES_CAPTION.format(what=what, how=how))
     def _plot() -> plt.Figure:
         runs = data["runs"]
         fig, axes = plt.subplots(
@@ -187,7 +220,7 @@ def curves_draw(data: dict, name: str, alt_text: str) -> str:
                 ax.plot(run["epoch"], run["clean"][key], "-o", ms=2.2, lw=1.0, color=ink, zorder=3, label="as trained")
                 ax.plot(
                     run["epoch"], run["removed"][key], "--x", ms=2.6, lw=0.9, color=ink, alpha=0.85, zorder=2,
-                    label="set-aside parts removed",
+                    label=how,
                 )  # fmt: skip
                 ax.tick_params(labelsize=6)
                 if i == 0:
@@ -206,6 +239,7 @@ def curves_draw(data: dict, name: str, alt_text: str) -> str:
 
 def curves_figure(labels: list[str], name: str) -> str:
     data = curves_data(labels)
+    what, how = "the set-aside parts", "the set-aside parts removed"
     ends = "; ".join(
         f"{r['name']}: `difference` ends at {num(r['clean']['difference'][-1])} as trained and "
         f"{num(r['removed']['difference'][-1])} removed, the other ops at {num(r['clean']['other'][-1])} and "
@@ -220,7 +254,23 @@ def curves_figure(labels: list[str], name: str) -> str:
         {num(c["difference"]["hi"][-1])} on difference and between {num(c["other"]["lo"][-1])} and
         {num(c["other"]["hi"][-1])} on the other ops.
     """
-    return curves_draw(data, name, alt)
+    return curves_draw(data, name, alt, what, how)
+
+
+def edit_curves_figure(labels: list[str], name: str) -> str:
+    data = curves_data(labels, "eem_per_op_edited")
+    ends = "; ".join(
+        f"{r['name']}: `difference` ends at {num(r['clean']['difference'][-1])} as trained and "
+        f"{num(r['removed']['difference'][-1])} edited, the other ops at {num(r['clean']['other'][-1])} and "
+        f"{num(r['removed']['other'][-1])}"
+        for r in data["runs"]
+    )
+    alt = f"""
+        Under the full e₁ edit, expected match on difference stays near zero for the whole of every run, and the other
+        ops fall a long way too: to about half or less with fixed masks, and to near zero with our schedules. A grid
+        of line charts over 400 epochs, one column per run. {ends}.
+    """
+    return curves_draw(data, name, alt, "the $e_1$ edit", "e₁ removed at every slice")
 
 
 def dose_data(labels: list[str]) -> dict:
@@ -323,9 +373,24 @@ def end_table(labels: list[str], caption: str) -> str:
     return table_html(head, rows, caption)
 
 
+def edit_table(labels: list[str], caption: str) -> str:
+    head = ["run", "`difference`", "removal ↑", "raw removal ↑", "task", "task, edited", "spill ↓", "α at emb"]
+    keys = ("difference", "removal", "raw removal", "task", "task, edited", "spill")
+    rows = [
+        [f"control ({len(CONTROL_CLEAN)} runs)", span(CONTROL_CLEAN[:, D]), "", "", span(CONTROL_CLEAN[:, OTHER].mean(axis=1)), "", "", ""],
+        [f"anchor, 1 in 10 ({len(ANCHOR)} runs)", *(span(a[k] for a in ANCHOR) for k in keys), ""],
+    ]  # fmt: skip
+    for lab in labels:
+        rows.append([f"{run_name(lab)}", *(num(G[lab][k]) for k in keys), num(emb_alpha(lab))])
+    return table_html(head, rows, caption)
+
+
 E1_HALF = of_condition("sgtm-r2")
 E1_ALL = of_condition("sgtm-r1")
 E1 = E1_HALF + E1_ALL
+E2_FIXED = of_condition("gr-fixed-r2")
+E2_SCHED = of_condition("gr-sched-r2")
+E2 = E2_FIXED + E2_SCHED
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
 # %%
@@ -335,7 +400,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. The first step ran SGTM as published with labels on half of the `difference` contexts. Removing the set-aside parts took `difference` away almost completely, at every point in training, but the runs learned the task more slowly than a model trained with no method.
+We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. With labels on half of the `difference` contexts, both removed the op completely. SGTM as published kept the other ops, but learned the task more slowly than a model trained with no method. Gradient routing on $e_1$ put the op on the axis but did not keep the other ops off it, so its edit removed much of them too.
 ///
 
 D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first, so that each masking method is set up with some care on our model before the comparison is fixed. This page is those steps, one section per step.
@@ -347,6 +412,7 @@ rf"""
 ## Observations
 
 - [SGTM as published, at 1 in 2 labels (E1)](#sgtm-as-published-at-1-in-2-labels-e1): removing the set-aside parts left almost nothing of `difference` on held-out contexts, from the first epochs to the last, though half of the `difference` contexts trained every parameter. The cost was in learning. `difference` ended well under the controls on both runs, and on one run the other ops did too. With every `difference` context labelled the model never learned the op at all. Removal by degrees does not work: a partial removal costs every op.
+- [Gradient routing on $e_1$, at 1 in 2 labels (E2)](#gradient-routing-on-e_1-at-1-in-2-labels-e2): the $e_1$ edit removed `difference` completely in all four runs, from the first epochs on. But the edit was not selective. With fixed masks it took away about half of the other ops, and with our schedules everything: a token embedding had moved onto $e_1$, so the edit erased the token. Routing moves the op onto $e_1$, and nothing in it keeps the other ops off the axis.
 
 ## Scope and method
 
@@ -356,6 +422,9 @@ With one or two runs per condition, a difference means something only when it is
 
 SGTM
 :   Selective gradient masking (Shilov, Cloud et al. 2025). A few parts of the model are set aside for the concept: here one attention head of eight and 8 of the 256 MLP units, in every block. A context labelled `difference` updates only those parts. A context labelled "not `difference`" (one in ten of the other contexts) runs with those parts switched off, so the rest of the model learns to work without them. Every other context trains as usual. Removal switches the set-aside parts off for good.
+
+GR on $e_1$
+:   Gradient routing (Cloud et al. 2024) set up as a twin of the anchor. On a context labelled `difference`, the gradient that flows back through the residual stream at slices 1 to 3 keeps only its component along $e_1$, the first axis of the stream. So whatever that context teaches the earlier blocks and the embedding table to write, they write onto $e_1$. The forward pass is unchanged. Removal is the edit of the anchor: take the $e_1$ component off every state at every slice.
 
 ## The measurements
 
@@ -372,6 +441,8 @@ Removal
 
 Spill
 :   The largest drop on any other op under the full removal. Lower is better; the D2.2 criterion for the anchor was 0.02, net of a baseline that is missing here.
+
+For the $e_1$ edit (E2), removal and spill are measured as in D2.2: net of the median drop under the same edit along each of the other 63 axes, with spill taken over four doses of the edit. Raw removal is the same share with no baseline taken off.
 """
 
 # %%
@@ -419,6 +490,50 @@ What we make of it. SGTM does what it sets out to do on this task at 1 in 2: aft
 
 # %%
 
+if not E2:
+    stop("Results to come.")
+
+_g_fixed, _g_sched = [G[lab] for lab in E2_FIXED], [G[lab] for lab in E2_SCHED]
+_g_all = _g_fixed + _g_sched
+_raw = span(g["raw removal"] for g in _g_all)
+_g_d = span(g["difference"] for g in _g_all)
+_g_task = span(g["task"] for g in _g_all)
+_ctl_task = span(CONTROL_CLEAN[:, OTHER].mean(axis=1))
+_fixed_edited, _sched_edited = both(g["task, edited"] for g in _g_fixed), both(g["task, edited"] for g in _g_sched)
+_fixed_task = both(g["task"] for g in _g_fixed)
+_emb_sched, _emb_fixed = both(emb_alpha(lab) for lab in E2_SCHED), both(emb_alpha(lab) for lab in E2_FIXED)
+_anchor_raw = span(a["raw removal"] for a in ANCHOR)
+_edit_caption = """
+**Each run at the end of training, beside the stored runs.** Expected match on the held-out contexts, and the $e_1$
+edit scored as in D2.2. Task is the mean over the six other ops, as trained and under the full edit. "α at emb" is the
+largest mean alignment with $e_1$ at any position of the embedding slice. The stored runs are given as a range over
+seeds; the anchor runs are those of the fixed-labels experiment at 1 label in 10.
+"""
+
+rf"""
+## Gradient routing on $e_1$, at 1 in 2 labels (E2)
+
+Does routing the gradient of the labelled contexts onto $e_1$ put `difference` there, so that the edit of the anchor removes it? We ran GR on $e_1$ two ways, at the same label rate and seeds as E1. With fixed masks, as the paper ran its stream experiment: routing at full strength from the first step, the same at every position of a labelled context, and nothing done to the other contexts. And with our schedules, as a twin of the anchor: routing ramps in over 40 epochs and eases off over the last 40, each labelled context shares its routed gradient out toward the positions that already lean to $e_1$ (focusing), and on every context the gradient through $e_1$ is turned down a little, by the weight of the anti term (a push of 0.2 at the embedding, falling to 0.03).
+
+{edit_curves_figure(E2, "e2")}
+
+The edit removed `difference` completely, in all four runs and from early on. Raw removal was {_raw}: the edited model scores what a model that never learned the op would. The anchor under a fixed draw leaves something behind on some runs (raw removal {_anchor_raw} at 1 label in 10), because its readers take part of their evidence from off the axis.
+
+That would be good news about the readers if the edit removed little else. It removed a great deal else, so it is weaker evidence than it looks. With fixed masks the other ops fell from {_fixed_task} to {_fixed_edited} under the edit. Nothing in that setup keeps other ops off $e_1$, and the labelled contexts send all of their gradient there, so the axis becomes one that everything uses.
+
+With our schedules the edit took every op to zero ({_sched_edited}), so in those two runs the removal of `difference` says nothing about where the op is. The table shows why: at some position of the embedding slice the state lies almost wholly on $e_1$ (α of {_emb_sched}, against {_emb_fixed} with fixed masks). A token embedding has moved onto the axis, and editing $e_1$ there erases the token. We have seen this before with the anchor, as the latch of the spill-by-position experiment. Focusing probably feeds it: it sends the routed gradient to the positions that already lean toward $e_1$, and a syntax token that starts to lean gets more each step. The push at the weights of the anti term was far too light to stop it.
+
+{edit_table(E2, _edit_caption)}
+
+The runs learned `difference` more slowly than the controls ({_g_d}, about where SGTM ended on seed 900), and the other ops ended a little short of them ({_g_task} against {_ctl_task}).
+
+What we make of it. Routing put `difference` where the edit reaches all of it, and in the two runs with fixed masks the edit took all of `difference` and about half of the rest, so the op does depend on $e_1$ more than the others do. Whether routing makes readers rely on $e_1$ more dependably than the anchor does can't be judged until the edit is selective. Routing does nothing for the part the anchor does well, which is keeping everything else off the axis. Those are the pull and the push of the plan: the pull mask moves the op, and the push needs to be much stronger than the weights of the anti term, or to be something else, such as the anti term itself. The embedding table also needs care, since on a labelled context it receives gradient only along $e_1$.
+
+One thing about the mask is worth saying plainly. It acts on the writers only. A block that writes slices 1 to 3 gets, from a labelled context, only the gradient that arrives along $e_1$, so it can only learn to write there. A block that reads those slices is free to read any component, with its full gradient. The difference from the anchor is on the writer side: under the anchor the task still teaches the writers to put evidence off the axis, and under routing, on a labelled context, it cannot.
+"""
+
+# %%
+
 r"""
 ## References
 
@@ -427,6 +542,12 @@ r"""
 
 [filtered-corpus](/docs/m2/filtered-corpus/report.py)
 :   The reference model trained with no loss on `difference` contexts (sans-diff), the target for any removal.
+
+[fixed-labels](/docs/m2/fixed-labels/report.py)
+:   Holding one label draw for the whole run still kept the anchor at every rate tried; a few runs ended with much less removal.
+
+[spill-by-position](/docs/m2/spill-by-position/report.py)
+:   In some anchored runs one syntax token embedding came to lie on e₁ (a latch), and the edit then spilled onto every op.
 
 Shilov, Cloud et al. 2025
 :   [Beyond data filtering: knowledge localization for capability removal in LLMs](https://arxiv.org/abs/2512.05648).
