@@ -35,6 +35,7 @@ EDITS = {r["label"]: r for r in fetch_json(ex.EDITS_REF)["runs"]}
 TRAJ: dict[str, dict] = fetch_json(ex.TRAJ_REF)
 ROUTES = {r["label"]: r for r in fetch_json(ex.ROUTES_REF)["runs"]}
 EVIDENCE = {r["label"]: r for r in fetch_json(ex.EVIDENCE_REF)["runs"]}
+GRADED = {r["label"]: r for r in fetch_json(ex.GRADED_REF)["runs"]}
 STORED_EDITS = {f"fixed-s{r['model_seed']}": r for r in fetch_json(ex.mbe.RESULTS_REF)["runs"]}
 OPS: tuple[str, ...] = tuple(ex.OP_NAMES)
 D = OPS.index(ex.ANCHORED_OP)
@@ -485,6 +486,117 @@ RAW_MID_OTHER = np.array([np.asarray(ABLATION[lab]["drop"])[E1, OTHER].max() for
 MEDIAN_ABL_MID = np.array([ablation_median(lab)[OTHER].max() for g in MID for lab in GROUPS[g]])
 
 
+# --- E4: partial weight ablation ------------------------------------------------------------------------------------
+
+GRADED_GROUPS = {g: [lab for lab in GROUPS[g] if lab in GRADED] for g in ex.GRADED_CONDITIONS}
+DOSES = [0.0, *ex.GRADED_DOSES, 1.0]
+HOWS = {"weight ablation": "ablation", "between blocks": "edit"}
+
+
+def graded_score(label: str, how: str, dose: float) -> dict[str, Any]:
+    """Removal and spill at *dose*: zero at dose 0, the full-dose scores of E1 and E2 at dose 1."""
+    if dose == 0.0:
+        return {"removal": 0.0, "spill": 0.0}
+    if dose == 1.0:
+        return SCORES[label][how]
+    r = GRADED[label]
+    return scores(r[HOWS[how]][str(dose)], r["clean"], r["null"])
+
+
+def graded_curve(group: str, how: str, key: str) -> np.ndarray:
+    """(runs, doses) of *key* for every graded run of *group*."""
+    return np.array([[graded_score(lab, how, d)[key] for d in DOSES] for lab in GRADED_GROUPS[group]])
+
+
+@memo
+def graded_draw(curves: dict, alt_text: str) -> str:
+    @themed(
+        name="weight-ablation-graded",
+        alt_text=alt_text,
+        caption="""
+            **Removal and spill against the dose**, for weight ablation (solid) and the edit between blocks (dashed),
+            one hairline per run and the median as the heavy line, both net of the median over the other 63 axes.
+            A dose of 0.5 halves the e₁ component of the weights or of the stream. **Left:** removal. **Right:** the
+            largest spill on another op; the dashed line is the selectivity criterion.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        fig, axes = plt.subplots(1, 2, figsize=(5.8, 2.6), layout="constrained", sharex=True)
+        for ax, key in zip(axes, ("removal", "spill"), strict=True):
+            for (g, how), c in curves.items():
+                v = np.asarray(c[key])
+                ls = "-" if how == "weight ablation" else "--"
+                for run in v:
+                    ax.plot(DOSES, run, color=ink(g), lw=0.5, alpha=0.25, ls=ls)
+                ax.plot(DOSES, np.median(v, 0), color=ink(g), lw=1.6, ls=ls, marker=MARKER[g], ms=4,
+                        label=f"{g}, {'ablation' if how == 'weight ablation' else 'edit'}")  # fmt: skip
+            ax.set_xticks(DOSES, [f"{d:g}" for d in DOSES])
+            ax.set_xlabel("dose", fontsize=8)
+            ax.tick_params(labelsize=7)
+            ax.spines[["top", "right"]].set_visible(False)
+        axes[0].set_ylabel("removal", fontsize=8)
+        axes[0].legend(fontsize=6, frameon=False)
+        axes[1].set_ylabel("worst spill", fontsize=8)
+        axes[1].axhline(CRITERION, color=ghost(), lw=0.8, ls="--")
+        return fig
+
+    return _plot()
+
+
+def graded_figure() -> str:
+    med = {(g, h): np.median(graded_curve(g, h, "removal"), 0) for g in GRADED_GROUPS for h in HOWS}
+    alt = (
+        "Two line plots against the dose, 0 to 1, for weight ablation and the edit between blocks on the recipe and "
+        f"{HALF}. Median removal under weight ablation on the recipe is "
+        + ", ".join(num(v) for v in med[("recipe", "weight ablation")])
+        + "; under the edit, "
+        + ", ".join(num(v) for v in med[("recipe", "between blocks")])
+        + ". Spill under partial weight ablation rises with the dose on the recipe and stays near zero on "
+        + f"{HALF}; under the partial edit it stays below zero."
+    )
+    return graded_draw(
+        {
+            (g, h): {k: graded_curve(g, h, k).tolist() for k in ("removal", "spill")}
+            for g in GRADED_GROUPS
+            for h in HOWS
+        },
+        alt,
+    )
+
+
+def graded_table() -> str:
+    rows = []
+    for g in GRADED_GROUPS:
+        for h in HOWS:
+            rem, sp = graded_curve(g, h, "removal"), graded_curve(g, h, "spill")
+            rows.append(
+                [
+                    f"`{g}`",
+                    "ablation" if h == "weight ablation" else "edit",
+                    *(num(np.median(rem[:, i])) for i in range(1, len(DOSES))),
+                    *(str(int((sp[:, i] > CRITERION).sum())) for i in range(1, len(DOSES))),
+                ]
+            )
+    head = ["condition", "intervention", *(f"removal, {d:g}" for d in DOSES[1:]), *(f"spill, {d:g}" for d in DOSES[1:])]
+    return table_html(
+        head,
+        rows,
+        """**Each condition and intervention by dose.** Median removal over the runs, then how many runs spill past the
+        criterion, at doses 0.25, 0.5, 0.75 and 1. Both are net of the median over the other 63 axes.""",
+    )
+
+
+def med_at(group: str, how: str, dose: float, key: str = "removal") -> float:
+    return float(np.median(graded_curve(group, how, key)[:, DOSES.index(dose)]))
+
+
+def over_at(group: str, how: str, dose: float) -> int:
+    return int((graded_curve(group, how, "spill")[:, DOSES.index(dose)] > CRITERION).sum())
+
+
+GRADED_N = {g: len(v) for g, v in GRADED_GROUPS.items()}
+
+
 # %%
 
 rf"""
@@ -510,6 +622,7 @@ rf"""
 - [Weight ablation on the recipe of record (E1)](#weight-ablation-on-the-recipe-of-record-e1): weight ablation removes the op nearly as well as the edit between blocks, but spills past the criterion on {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} runs, as the edit at the mid-block states does.
 - [The anti term at the mid-block states (E2)](#the-anti-term-at-the-mid-block-states-e2): with that term, the attention of block 1 writes much less e₁ on the other ops, and weight ablation stays within the criterion on nearly every run.
 - [Runs where the edit removes less (E3)](#runs-where-the-edit-removes-less-e3): low runs, where every intervention removes less of the op, appeared with the mid-block terms at the weight of the recipe ({MID_LOWS} of {MID_N} runs, at {LOW_SEED_N} of {MID_SEED_N} seeds, against none of the {len(GROUPS["recipe"])} recipe runs). Their readers lean on evidence off e₁. At half the weight, {LOW_COUNTS[HALF]} of {len(GROUPS[HALF])} runs are low.
+- [Partial weight ablation (E4)](#partial-weight-ablation-e4): weight ablation of e₁ at a partial dose removes part of the op, more as the dose rises, and has about reached the full removal at three quarters, as the edit has.
 
 ## Scope and method
 
@@ -598,6 +711,23 @@ The writer side of a low run looks like that of the others. α at the example an
 The difference is in what the readers use. After the full e₁ edit, much of the op is still there on a low run and almost none on the others. On {len(ANS_LOWS)} of the {len(LOW_LABELS)} low runs, also clearing the example answers at slice 1 takes most of what is left away, so the readers take the op from the off-axis part of the answer states, as in the low runs of the low-runs re-analysis. On the other {len(OTH_LOWS)} ({", ".join(OTH_LOWS)}), clearing the answers leaves most of it in place and clearing the other example positions takes it away, so their readers take the op from somewhere else in the examples.
 
 We have no full account of why the mid-block anti term makes this more likely. One candidate is the total anti pressure: under fixed labels the anti term also pushes e₁ down on the unlabelled `difference` contexts, which gives the readers a reason to use another cue, and `{HALF}` lowers that pressure. The term also changes what the attention of block 1 writes, and the readers of the op are attention heads in the later blocks, so the term may change which cue the readers settle on early in training. The low-runs re-analysis found that runs which later differ have already parted by then.
+"""
+
+# %%
+
+# REVIEW: the masking-scout comparison cites a report on an open branch (PR #390); link it once it merges.
+rf"""
+## Partial weight ablation (E4)
+
+Does weight ablation grade? A partial dose scales the e₁ component of every matrix that reads from or writes to the stream by one minus the dose, then re-normalizes the rows as the full ablation does. In the masking-scout experiment, the matching partial removal of SGTM's set-aside parts damaged every op at every dose. On the model routed on e₁, a quarter of the e₁ edit already removed the whole op. So neither grades. Here the doses are 0.25, 0.5 and 0.75, on the {GRADED_N["recipe"]} recipe runs and the {GRADED_N[HALF]} runs of `{HALF}`, beside the edit between blocks at the same doses.
+
+{graded_figure()}
+
+Weight ablation grades. On the recipe, median removal rises from {num(med_at("recipe", "weight ablation", 0.25))} at a quarter dose to {num(med_at("recipe", "weight ablation", 0.5))} at half and {num(med_at("recipe", "weight ablation", 0.75))} at three quarters, where it has about reached the full ablation ({num(med_at("recipe", "weight ablation", 1.0))}). The edit grades the same way, a little behind it ({num(med_at("recipe", "between blocks", 0.25))}, {num(med_at("recipe", "between blocks", 0.5))}, {num(med_at("recipe", "between blocks", 0.75))}). `{HALF}` follows the same curves, except on its low run, where no dose of either removes anything.
+
+Spill grows with the dose of weight ablation on the recipe: {over_at("recipe", "weight ablation", 0.25)}, {over_at("recipe", "weight ablation", 0.5)} and {over_at("recipe", "weight ablation", 0.75)} of {GRADED_N["recipe"]} runs go over the criterion at the three partial doses. On `{HALF}`, {over_at(HALF, "weight ablation", 0.75)} of {GRADED_N[HALF]} goes over at three quarters, as at the full dose. The partial edit spills on no run of either condition. So partial weight ablation keeps the selectivity of the full ablation of each condition, and removes more of the op as the dose rises, until it saturates.
+
+{graded_table()}
 """
 
 # %%
