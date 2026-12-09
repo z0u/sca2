@@ -318,6 +318,45 @@ def test_the_anti_term_moves_the_update_and_leaves_the_task_loss_reported():
     assert float(jnp.abs(hybrid.transformer.wte - plain.transformer.wte).max()) > 1e-6
 
 
+def reader_step(spec, mask, seed=1):
+    """One SGD step of the routed step with no stream mask, and the model it started from."""
+    m0 = build_model(model_config().model_copy(update={"tie_embeddings": False}), key=jr.key(0))
+    x = jnp.asarray(np.random.default_rng(seed).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    step = make_routed_train_step(opt, spec, n_lines=1)
+    state = opt.init(eqx.filter(m0, eqx.is_inexact_array))
+    out = step(m0, state, x, y, jnp.asarray(mask, jnp.float32), jnp.zeros(x.shape, int), jnp.asarray(0.0), jnp.zeros(4))
+    return m0, out[0], out[2]
+
+
+def test_the_reader_mask_with_no_labelled_context_is_the_plain_step():
+    _, plain, task0 = reader_step(RouteSpec(), np.zeros((2, 32)))
+    _, masked, task1 = reader_step(RouteSpec(reader_mask=True), np.zeros((2, 32)))
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-5)
+    leaves_close(masked, plain, atol=1e-5)
+
+
+def test_a_labelled_context_teaches_the_readers_of_a_pulled_slice_only_through_the_axis():
+    """With every context labelled, the readers' other input columns move only by the renormalization."""
+    m0, plain, _ = reader_step(RouteSpec(), np.ones((2, 32)))
+    _, masked, _ = reader_step(RouteSpec(reader_mask=True, slices=(1, 2)), np.ones((2, 32)))
+    for get in (
+        lambda m, i: m.transformer.blocks[i].attn.qkv.weight,
+        lambda m, i: m.transformer.blocks[i].mlp.fc.weight,
+    ):
+        for i in (1, 2):
+            before, after = np.asarray(get(m0, i)), np.asarray(get(masked, i))
+            # Off the axis, each row keeps its direction: only its length changed, when the row was renormalized.
+            cos = (before[:, 1:] * after[:, 1:]).sum(1) / (
+                np.linalg.norm(before[:, 1:], axis=1) * np.linalg.norm(after[:, 1:], axis=1)
+            )
+            np.testing.assert_allclose(cos, 1.0, atol=1e-6)
+            assert np.abs(after[:, 0] - before[:, 0]).max() > 1e-6
+        # A block that reads no pulled slice is updated as in the plain step.
+        np.testing.assert_allclose(np.asarray(get(masked, 0)), np.asarray(get(plain, 0)), atol=1e-5)
+
+
 def test_the_pull_term_with_the_anti_term_and_no_mask_is_the_anchored_step():
     data, ops = corpus()
     x, y, mask, line_id, line_w, _ = next(

@@ -102,6 +102,10 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # fixed pull mask added, at 1 in 50, beside the same anchor with no mask, trained by the same loop.
     "anchor-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "no_mask": True, "shield": False, "rate": "r50"},
     "anchor-mask-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "rate": "r50"},
+    # A mask on the readers: a labelled context updates the input weights of the blocks that read slices 1 to 3 only
+    # where they read e₁. With the anchor alone, and with the pull mask on the writers as well.
+    "anchor-readers-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "no_mask": True, "shield": False, "readers": True, "rate": "r50"},
+    "anchor-both-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "readers": True, "rate": "r50"},
 }  # fmt: skip
 
 STEPS: dict[str, tuple[tuple[str, int], ...]] = {
@@ -122,6 +126,12 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
         ("gr-pull-r50", 900),
     ),
     "step5": (("anchor-r50", 900), ("anchor-r50", 901), ("anchor-mask-r50", 900), ("anchor-mask-r50", 901)),
+    "step6": (
+        ("anchor-readers-r50", 900),
+        ("anchor-readers-r50", 901),
+        ("anchor-both-r50", 900),
+        ("anchor-both-r50", 901),
+    ),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -151,6 +161,7 @@ def method_of(c: dict[str, Any]):
             slice_tau=c["slice_tau"],
             shield_embedding=c.get("shield", False),
             anti_term=c.get("anti_term", False),
+            reader_mask=c.get("readers", False),
         )
     return SetAside(heads=tuple(c["heads"]), units=tuple(c["units"]))
 
@@ -452,7 +463,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step5"
+STAGE = "step6"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
