@@ -406,9 +406,12 @@ def task_table() -> str:
 
 
 B1 = "mid-anti-b1"
-MID_LOWS = sum(len(low_runs(g)) for g in MID)
-MID_N = sum(len(GROUPS[g]) for g in MID)
+HALF = "mid-anti-half"
+FULL_MID = [g for g in MID if g != HALF]  # the mid-block conditions at the recipe's weight
+MID_LOWS = sum(len(low_runs(g)) for g in FULL_MID)
+MID_N = sum(len(GROUPS[g]) for g in FULL_MID)
 MID_OVER = sum(over(g, "weight ablation") for g in MID)
+ALL_MID_N = sum(len(GROUPS[g]) for g in MID)
 
 
 # --- E3: runs where the edit removes less ---------------------------------------------------------------------------
@@ -438,7 +441,7 @@ def ren(label: str, cls: str) -> float:
     return float(EVIDENCE[label]["slices"]["3"]["renormalized_coordinate"][cls])
 
 
-# No figure beside this table: five low runs against one mean row, with columns on different scales, read best as numbers.
+# No figure beside this table: six low runs against one mean row, with columns on different scales, read best as numbers.
 def routes_table() -> str:
     def row(name: str, labels: list[str]) -> list[str]:
         return [
@@ -477,18 +480,19 @@ LOW_COUNTS = {g: len(low_runs(g)) for g in GROUPS}
 ANS_LOWS = [lab for lab in LOW_LABELS if 1 - raw(lab, ANS1) < 0.5 * (1 - raw(lab, FULL))]
 OTH_LOWS = [lab for lab in LOW_LABELS if lab not in ANS_LOWS]
 LOW_SEED_N = len({lab.rsplit("-s", 1)[1] for lab in LOW_LABELS})
-MID_SEED_N = len({lab.rsplit("-s", 1)[1] for g in MID for lab in GROUPS[g]})
+MID_SEED_N = len({lab.rsplit("-s", 1)[1] for g in FULL_MID for lab in GROUPS[g]})
 RAW_MID_OTHER = np.array([np.asarray(ABLATION[lab]["drop"])[E1, OTHER].max() for g in MID for lab in GROUPS[g]])
-EXTREME = min(LOW_LABELS, key=lambda lab: SCORES[lab]["between blocks"]["removal"])
+MEDIAN_ABL_MID = np.array([ablation_median(lab)[OTHER].max() for g in MID for lab in GROUPS[g]])
+
 
 # %%
 
-r"""
+rf"""
 # Weight ablation, and the anchor at the mid-block states
 
 /// tip |
 <!-- lede -->
-Zeroing e₁ in the weights removes `difference` from the anchored model about as well as the edit does, but on most runs it also costs another op. Training with the anti term also acting inside the blocks makes the weight ablation selective. But with that term, some runs end with the model reading the op from off e₁, and on those runs no intervention on e₁ removes it. So the term may trade reliability for selectivity.
+Zeroing e₁ in the weights removes `difference` from the anchored model about as well as the edit does, but on most runs it also costs another op. Training with the anti term also acting inside the blocks makes the weight ablation selective. At the weight of the recipe, though, some runs end with the model reading the op from off e₁, and on those runs no intervention on e₁ removes it. At half that weight the ablation stays selective and {LOW_COUNTS[HALF]} of {len(GROUPS[HALF])} runs are low, too few runs to say whether the lighter term helps.
 ///
 
 The edit of record projects e₁ out of the stream between blocks, at run time. [Gradient routing and SGTM](/docs/m2/d2.3/gr-comparison.md) deliver their models with the concept already removed from the weights, and the relearning round of that comparison starts from zeroed, trainable weights.
@@ -505,11 +509,11 @@ rf"""
 
 - [Weight ablation on the recipe of record (E1)](#weight-ablation-on-the-recipe-of-record-e1): weight ablation removes the op nearly as well as the edit between blocks, but spills past the criterion on {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} runs, as the edit at the mid-block states does.
 - [The anti term at the mid-block states (E2)](#the-anti-term-at-the-mid-block-states-e2): with that term, the attention of block 1 writes much less e₁ on the other ops, and weight ablation stays within the criterion on nearly every run.
-- [Runs where the edit removes less (E3)](#runs-where-the-edit-removes-less-e3): low runs, where every intervention removes less of the op, appeared only with the mid-block terms ({MID_LOWS} of {MID_N} runs, at {LOW_SEED_N} of {MID_SEED_N} seeds, against none of the {len(GROUPS["recipe"])} recipe runs). Their readers lean on evidence off e₁.
+- [Runs where the edit removes less (E3)](#runs-where-the-edit-removes-less-e3): low runs, where every intervention removes less of the op, appeared with the mid-block terms at the weight of the recipe ({MID_LOWS} of {MID_N} runs, at {LOW_SEED_N} of {MID_SEED_N} seeds, against none of the {len(GROUPS["recipe"])} recipe runs). Their readers lean on evidence off e₁. At half the weight, {LOW_COUNTS[HALF]} of {len(GROUPS[HALF])} runs are low.
 
 ## Scope and method
 
-This is an exploratory study, with no preregistration and no gate. It covers twelve runs of the recipe of record (`τ_ℓ fixed`): the eight of [fixed-confirm](/docs/m2/fixed-confirm/report.py) at seeds 712 to 719, and four trained here at seeds 920 to 923 as a control. Beside them are runs with the mid-block terms added, at the same four seeds, plus four more (924 to 927) for `mid-anti-b1`.
+This is an exploratory study, with no preregistration and no gate. It covers twelve runs of the recipe of record (`τ_ℓ fixed`): the eight of [fixed-confirm](/docs/m2/fixed-confirm/report.py) at seeds 712 to 719, and four trained here at seeds 920 to 923 as a control. Beside them are runs with the mid-block terms added, at the same four seeds, plus four more (924 to 927) for `mid-anti-b1` and `mid-anti-half`.
 
 A seed shares its initialization, batches, and labels across conditions. But runs at one seed with slightly different settings soon drift apart (the paired-runs experiment), so we compare conditions as samples rather than as pairs. Four or eight runs per condition can show a pattern that holds on most runs, but cannot pin down a rate.
 
@@ -518,6 +522,7 @@ The conditions add terms at the mid-block state (the stream after the attention 
 - `mid-anti` puts the anti term on the mid-block state of every block. Its weight at each one lies halfway between the weights of the slices on either side, on the depth falloff of the recipe.
 - `mid-both` adds the mid-block states of blocks 2 and 3, which lie between the slices it pools, to the pool of the pull as well.
 - `mid-anti-b1` puts the anti term on the mid-block state of block 1 alone.
+- `mid-anti-half` is `mid-anti` with the weight at each mid-block state halved. At full weight the term adds four sites to the five slices of the anti term, so the total anti pressure rises by about four fifths, and under fixed labels that pressure also pushes e₁ down on the unlabelled `difference` contexts.
 
 Weight ablation zeroes e₁ in the embedding and readout tables, in the input of the attention and MLP of every block, and in their outputs. It then puts each shortened weight vector back on the sphere (rescales it to unit length), as nGPT keeps them. Along any other axis it is the same with that axis in place of e₁.
 
@@ -553,10 +558,6 @@ The baseline is about the same as for the edits: along an axis other than e₁, 
 
 # %%
 
-# REVIEW: narrowed "every intervention removes about as much" on the runs that are not low. The edit at the mid-block
-# states removes 0.22 on mid-anti-b1-s926, which is not a low run, so the mean of that entry is 0.78 against 0.87 to
-# 0.91 for the others. Verify: the mid-block removal per run in SCORES for the runs of ok_runs("mid-anti-b1").
-
 rf"""
 ## The anti term at the mid-block states (E2)
 
@@ -564,25 +565,23 @@ If the spill under weight ablation comes from the e₁ that the attention of blo
 
 {mid_figure()}
 
-The term does both. With the anti term at the mid-block states, the attention of block 1 writes much less e₁ on the other ops, and weight ablation spills past the criterion on {MID_OVER} of the {MID_N} mid-block runs, against {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} on the recipe. The edit at the mid-block states becomes selective too, spilling past the criterion on {sum(over(g, "mid-block") for g in MID)} of the {MID_N} runs, against {over("recipe", "mid-block")} of {len(GROUPS["recipe"])}.
+The term does both. With the anti term at the mid-block states, the attention of block 1 writes much less e₁ on the other ops, and weight ablation spills past the criterion on {MID_OVER} of the {ALL_MID_N} mid-block runs, against {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} on the recipe. The edit at the mid-block states becomes selective too, spilling past the criterion on {sum(over(g, "mid-block") for g in MID)} of the {ALL_MID_N} runs, against {over("recipe", "mid-block")} of {len(GROUPS["recipe"])}. Half the weight (`{HALF}`) is enough for both.
 
 α after the attention of block 1 is what the term asks for, so it shows that the term works, not how much that matters. Spill does not follow α among the runs: the two mid-block runs that spill have the lowest and the highest α of their conditions. And no condition puts the term on blocks 2 to 4 alone, so block 1 is shown to be enough, but not shown to be where it matters.
 
-On the runs that are not low, both weight ablation and the edit between blocks remove about as much as the edit between blocks does on the recipe, and the task scores look the same. The edit at the mid-block states also removes about as much on all but one of those runs: on mid-anti-b1-s926 it removes little, as it does on two recipe runs in E1.
+On the runs that are not low, both weight ablation and the edit between blocks remove about as much as the edit between blocks does on the recipe. The task scores are the same in every condition (second table). The edit at the mid-block states also removes about as much on all but one of those runs: on mid-anti-b1-s926 it removes little, as it does on two recipe runs in E1.
 
-The three conditions look alike here. Pooling the pull over two mid-block states as well (`mid-both`) adds nothing we can see, and the anti term at block 1 alone (`{B1}`) does as well as at every block. That fits, without proving, the account from the mid-block-edit experiment, in which the attention of block 1 is what puts e₁ on every op. On one `{B1}` run the edit between blocks goes just over the criterion (0.021), the only mid-block run where it does.
+The conditions look alike here. Pooling the pull over two mid-block states as well (`mid-both`) adds nothing we can see, and the anti term at block 1 alone (`{B1}`) does as well as at every block. That fits, without proving, the account from the mid-block-edit experiment, in which the attention of block 1 is what puts e₁ on every op. On one `{B1}` run the edit between blocks goes just over the criterion (0.021), the only mid-block run where it does.
 
-With no baseline subtracted, the worst drop on another op under weight ablation averages {num(RAW_MID_OTHER.mean(), ".3f")} on the mid-block runs (against {num(RAW_ABL_OTHER.mean(), ".3f")} on the recipe), and {int((RAW_MID_OTHER > CRITERION).sum())} of {len(RAW_MID_OTHER)} are above {CRITERION}. That is about what weight ablation along any axis costs, which is why the spill above is net of the baseline. But a comparison with methods scored without a baseline would face the raw number.
+Every spill in this report is net of the baseline, so it counts only what zeroing e₁ costs beyond zeroing any other axis. On that measure, which is the one of the D2.2 design, the mid-block term is a clear gain. With no baseline subtracted, the worst drop on another op under weight ablation along e₁ has median {num(np.median(RAW_MID_OTHER), ".3f")} on the mid-block runs, against {num(np.median(RAW_ABL_OTHER), ".3f")} on the recipe. Along a typical other axis, the worst drop has median {num(np.median(MEDIAN_ABL_MID), ".3f")}, so most of the raw drop on the mid-block runs is the price of zeroing any one of the 64 directions. A comparison with methods scored with no baseline should score every method net of the same baseline, or show both.
 
 {mid_table()}
+
+{task_table()}
 """
 
 # %%
 
-# REVIEW: dropped the Fisher figure (5 of 16 against 0 of 12, p ≈ 0.04) and softened "seems to make low runs more
-# likely" to a suggestion — three of the five low runs share seed 922, the low line (0.75) was set after the data,
-# and the only condition with eight distinct seeds has 2 of 8. Lede and discussion hedged to match ("may be").
-# Verify: more seeds of one mid-block condition would settle the rate.
 rf"""
 ## Runs where the edit removes less (E3)
 
@@ -590,29 +589,31 @@ Some mid-block runs stood out in E2: every intervention, the edit between blocks
 
 {routes_table()}
 
-The low runs come from every mid-block condition: {", ".join(f"{LOW_COUNTS[g]} of {len(GROUPS[g])} for `{g}`" for g in MID)}, against {LOW_COUNTS["recipe"]} of {len(GROUPS["recipe"])} for the recipe. That suggests the term makes low runs more likely, but the evidence is thinner than the count looks. One run, {EXTREME}, is the extreme case, with no removal at all.
+The low runs come from every mid-block condition at the weight of the recipe: {", ".join(f"{LOW_COUNTS[g]} of {len(GROUPS[g])} for `{g}`" for g in FULL_MID)}, against {LOW_COUNTS["recipe"]} of {len(GROUPS["recipe"])} for the recipe and {LOW_COUNTS[HALF]} of {len(GROUPS[HALF])} for `{HALF}`. That suggests the term at full weight makes low runs more likely, but the evidence is thinner than the count looks. Two runs at seed 927 are extreme cases, with no removal at all.
 
-Three of the five low runs are seed 922, once in each mid-block condition, while the recipe at 922 is not low. And the one condition with eight distinct seeds, `{B1}`, has {LOW_COUNTS[B1]} of {len(GROUPS[B1])}. Seed 922 is also the one place here where runs that share a seed look alike, though the paired-runs experiment found that they usually drift apart. It could be a seed prone to going low, which the term brings out, or chance; four seeds cannot tell.
+Three of the low runs are seed 922, once in each mid-block condition at full weight, while the recipe and `{HALF}` at 922 are not low. Two more are seed 927, in `{B1}` and `{HALF}`, the two extreme cases; the recipe was not trained at 927. Seeds 922 and 927 are the places here where runs that share a seed look alike, though the paired-runs experiment found that they usually drift apart. Each could be a seed prone to going low, which the term brings out, or chance; a handful of seeds cannot tell.
 
-The writer side of a low run looks like that of the others. α at the example answers is about as high (except on {EXTREME}, where it peaks lower), the share of the evidence along e₁ is about the same, and the non-fitting answers sit as far along the off-axis direction.
+The writer side of a low run looks like that of the others. α at the example answers is about as high (except at seed 927, where it peaks lower), the share of the evidence along e₁ is about the same, and the non-fitting answers sit as far along the off-axis direction.
 
 The difference is in what the readers use. After the full e₁ edit, much of the op is still there on a low run and almost none on the others. On {len(ANS_LOWS)} of the {len(LOW_LABELS)} low runs, also clearing the example answers at slice 1 takes most of what is left away, so the readers take the op from the off-axis part of the answer states, as in the low runs of the low-runs re-analysis. On the other {len(OTH_LOWS)} ({", ".join(OTH_LOWS)}), clearing the answers leaves most of it in place and clearing the other example positions takes it away, so their readers take the op from somewhere else in the examples.
 
-We have no account of why the mid-block anti term makes this more likely. It changes what the attention of block 1 writes, and the readers of the op are attention heads in the later blocks, so the term may change which cue the readers settle on early in training. The low-runs re-analysis found that runs which later differ have already parted by then.
+We have no full account of why the mid-block anti term makes this more likely. One candidate is the total anti pressure: under fixed labels the anti term also pushes e₁ down on the unlabelled `difference` contexts, which gives the readers a reason to use another cue, and `{HALF}` lowers that pressure. The term also changes what the attention of block 1 writes, and the readers of the op are attention heads in the later blocks, so the term may change which cue the readers settle on early in training. The low-runs re-analysis found that runs which later differ have already parted by then.
 """
 
 # %%
 
-r"""
+rf"""
 ## Discussion
 
 On the recipe of record, weight ablation removes the op but is not selective on most runs, since it also clears the e₁ that the attention of block 1 writes on every op, in a state the anchor and anti terms never see. Compared on weight ablation, the recipe of record would look worse than it does under the edit between blocks.
 
-The anti term at the mid-block states fixes the selectivity on these runs, and the term at block 1 alone is enough. The runs where it works remove the op about as well under weight ablation as under the edit. So the anchored model can be delivered with the axis zeroed in the weights, needing no edit at run time.
+The anti term at the mid-block states fixes the selectivity on these runs, at half the weight of the recipe too, and the term at block 1 alone is enough. The runs where it works remove the op about as well under weight ablation as under the edit. So the anchored model can be delivered with the axis zeroed in the weights, needing no edit at run time.
 
-The cost may be reliability. More of the mid-block runs end with readers that take the op from off e₁, and then no intervention on e₁ removes it, whatever form it takes. These low runs look like those of the low-runs re-analysis. The geometric terms shape where the writer puts the op and leave the readers free. So if the low runs are a reader problem, a term that acts on the readers, as the gradient masks of gradient routing do, would address what these terms leave open.
+At full weight the cost may be reliability. More of those mid-block runs end with readers that take the op from off e₁, and then no intervention on e₁ removes it, whatever form it takes. These low runs look like those of the low-runs re-analysis. The geometric terms shape where the writer puts the op and leave the readers free. So if the low runs are a reader problem, a term that acts on the readers, as the gradient masks of gradient routing do, would address what these terms leave open.
 
-These results hold for this four-block model and one schedule. We did not tune the weight of the mid-block term: it follows the depth falloff of the recipe, and a lighter one might keep the selectivity with fewer low runs.
+Half the weight keeps the selectivity, and {LOW_COUNTS[HALF]} of its {len(GROUPS[HALF])} runs are low, against {MID_LOWS} of {MID_N} at full weight and {LOW_COUNTS["recipe"]} of {len(GROUPS["recipe"])} on the recipe. That leans toward the pressure account without settling it. Since it treats every block the same, `{HALF}` is the simplest form to carry forward: `mid-both` and `{B1}` add nothing over it, and we set them aside.
+
+These results hold for this four-block model and one schedule, and we tried two weights for the mid-block term.
 """
 
 # %%
