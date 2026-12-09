@@ -437,7 +437,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. With labels on half of the `difference` contexts, both removed the op completely. SGTM as published kept most of the other ops, but learned the task more slowly than a model trained with no method. Gradient routing on $e_1$ put the op on the axis but did not keep the other ops off it, so its edit removed much of them too, whatever mask we used for the push. With fewer labels the edit removed less of the op: under half at 1 label in 10 and nothing at 1 in 50, in the one routing setup we ran at those rates. The anchor still removes most of it at both.
+We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. With labels on half of the `difference` contexts, both removed the op completely. SGTM as published kept most of the other ops, but learned the task more slowly than a model trained with no method. Gradient routing on $e_1$ put the op on the axis but did not keep the other ops off it, so its edit removed much of them too, whatever mask we used for the push. With fewer labels the edit removed less of the op, down to nothing at 1 label in 50, in the one routing setup we ran at those rates. Stored anchor runs at other seeds still remove most of it there.
 ///
 
 D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first, so that each masking method is set up with some care on our model before the comparison is fixed. This page holds those steps, one per section.
@@ -748,7 +748,7 @@ At 1 in 10 the gap between the trained and edited curves was still widening when
 
 {edit_table(E4, _e4_caption, anchor50=True)}
 
-The other measurements improved as the mask lost its hold. `difference` ended at {_e4_d} and the other ops at {_e4_task}, both inside the ranges of the controls ({_ctl_d} and {_ctl_task}), so the slow learning of E2 and E3 went away. Spill was {_t_spill} at 1 in 10 and {_f_spill} at 1 in 50, and no token embedding came to lie on $e_1$.
+The other measurements improved as the edit removed less. `difference` ended at {_e4_d} and the other ops at {_e4_task}, both inside the ranges of the controls ({_ctl_d} and {_ctl_task}), so the slow learning of E2 and E3 went away. Spill was {_t_spill} at 1 in 10 and {_f_spill} at 1 in 50, and no token embedding came to lie on $e_1$.
 
 One explanation fits all three rates, and these runs don't test it. The mask asks for nothing on $e_1$: it only limits what the labelled contexts can teach. The unlabelled `difference` contexts teach the op with their full gradient, wherever that leads, and what they teach serves the labelled contexts too. The fewer the labelled contexts, the less loss is left on them to send along the axis. That could mean the op is placed more slowly, or that less of it is ever placed; the widening gap at 1 in 10 fits either.
 
@@ -756,7 +756,7 @@ The pull of the anchor works otherwise. It is a cost on the states of the labell
 
 At 1 in 10 the anti term is not separated from the label rate: there is no run with the pull mask alone at that rate. At 1 in 50 the run without it removed as little as the two with it.
 
-What we make of it. On this task the routing mask, set up as in E3, placed the op within 400 epochs only at a high label rate. The anchor places it at both lower rates, though its runs are stored ones at other seeds, and they differ from the hybrid in schedule and focusing as well as in the pull. So on whether the geometric terms add anything to routing, these runs fit the pull being what places the op at the label rates the comparison will use, without isolating it: no run here adds the pull to routing. The open question runs the other way: whether a mask on the labelled contexts adds anything to the full anchor, for example fewer low runs. A run of the anchor with the pull mask added would say.
+What we make of it. On this task the routing mask, set up as in E3, placed the op within 400 epochs only at a high label rate. The anchor places it at both lower rates, though its runs are stored ones at other seeds, and they differ from the hybrid in schedule and focusing as well as in the pull. So these runs fit the pull being what places the op at the label rates the comparison will use, but they don't isolate it, since no run here adds the pull to routing. The open question runs the other way: whether a mask on the labelled contexts adds anything to the full anchor, for example fewer runs that end with little removal. A run of the anchor with the pull mask added would say.
 """
 
 # %%
