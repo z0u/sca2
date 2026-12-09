@@ -94,6 +94,10 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "gr-push1-r2": _GR_SHIELDED | {"push": 1.0},
     "gr-push175-r2": _GR_SHIELDED | {"push": 1.75},
     "gr-hybrid-r2": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0},
+    # Fewer labels: the hybrid at 1 in 10 and 1 in 50, and the pull mask alone (no push) at 1 in 50.
+    "gr-hybrid-r10": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0, "rate": "r10"},
+    "gr-hybrid-r50": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0, "rate": "r50"},
+    "gr-pull-r50": _GR_SHIELDED | {"push": 0.0, "rate": "r50"},
 }  # fmt: skip
 
 STEPS: dict[str, tuple[tuple[str, int], ...]] = {
@@ -105,6 +109,13 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
         ("gr-hybrid-r2", 900),
         ("gr-hybrid-r2", 901),
         ("gr-push175-r2", 900),
+    ),
+    "step4": (
+        ("gr-hybrid-r10", 900),
+        ("gr-hybrid-r10", 901),
+        ("gr-hybrid-r50", 900),
+        ("gr-hybrid-r50", 901),
+        ("gr-pull-r50", 900),
     ),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
@@ -435,7 +446,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step3"
+STAGE = "step4"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
