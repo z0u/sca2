@@ -13,6 +13,8 @@ drew them, at the condition's rate), and swaps the anchor's terms for gradient m
 Each finished run is scored on the held-out set, per op: exact match on the clean pass, with e₁ projected out at
 every slice (the anchor's edit), and with the set-aside parts removed (SGTM's), at four doses, beside the same
 removal of each other head with a group of eight units of its own (the reference removals) and the target null.
+The routed runs also get the axis scoring of the anchored runs (`rb.axes_one`): the e₁ edit at each dose beside
+the same edit along each other axis.
 
 The exploration goes a step at a time (`STEPS`): each step names the runs it adds, and `STAGE` picks how far to go, so
 the runs of earlier steps are memo hits.
@@ -76,10 +78,17 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "sgtm": _SGTM | {"rate": "r50"},
     "sgtm-r2": _SGTM | {"rate": "r2"},
     "sgtm-r1": _SGTM | {"rate": "r1"},
-}
+    # GR on e₁ as the paper ran its stream experiment: the pull mask at full strength from the first step, the same
+    # at every position of a labelled context, and no push.
+    "gr-fixed-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    # GR on e₁ as a twin of the anchor: the pull mask ramps in on the anchor schedule and is focused by the anchor's
+    # pooling temperatures, and the push follows the anti schedule.
+    "gr-sched-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0, "rate": "r2"},
+}  # fmt: skip
 
 STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step1": (("sgtm-r2", 900), ("sgtm-r2", 901), ("sgtm-r1", 900)),
+    "step2": (("gr-fixed-r2", 900), ("gr-fixed-r2", 901), ("gr-sched-r2", 900), ("gr-sched-r2", 901)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -166,9 +175,13 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
     method = method_of(condition)
     if isinstance(method, SetAside):
         extra["eem_per_op_removed"] = []
+    else:
+        extra["eem_per_op_edited"] = []
+    every = tuple(range(config.model.n_layer + 1))
+    full_edit = projection(Subspace.axis(config.model.n_embd), 1.0)
 
-    def eem_of(model) -> list[float]:
-        p = ex2216._color_probs(logits_at(model, sub_ho.tokens, identity, (), eq_role), color_ids)
+    def eem_of(model, op=identity, slices: tuple[int, ...] = ()) -> list[float]:
+        p = ex2216._color_probs(logits_at(model, sub_ho.tokens, op, slices, eq_role), color_ids)
         eem = ex2216._match(table, probe_ctx, p)
         return [round(float(eem[sub_ho.op_ids == o].mean()), 4) for o in range(n_ops)]
 
@@ -179,7 +192,12 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         extra["eem_per_op"].append(eem_of(model))
         if isinstance(method, SetAside):
             extra["eem_per_op_removed"].append(eem_of(remove_set_aside(model, method)))
+        else:
+            extra["eem_per_op_edited"].append(eem_of(model, full_edit, every))
 
+    anchor_kw: dict[str, Any] = dict(anchor)
+    if condition.get("flat"):
+        anchor_kw["shape"] = "flat"  # the pull mask at full strength for the whole run
     _, metrics, traj = train_routed(
         config,
         corpus_dir,
@@ -190,7 +208,7 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         newline_id=tokenizer.stoi["\n"],
         min_line_tokens=ex2221.context_length(K),
         checkpoint_dir=workdir,
-        anchor=AnchorSpec(**anchor),
+        anchor=AnchorSpec(**anchor_kw),
         anti=AntiSpec(**anti),
         push_scale=condition.get("push_scale", 1.0),
         retain=retain,
@@ -280,13 +298,16 @@ def score_one(checkpoint, condition: dict, holdout, label: str) -> dict:
     return out
 
 
-def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: list[dict]) -> dict:
-    """Every run's checkpoint, trajectory and scores, under this experiment's refs."""
+def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: list[dict], axes: list[dict]) -> dict:
+    """Every run's checkpoint, trajectory and scores, under this experiment's refs. *axes* holds the axis scoring of
+    the routed runs (`rb.axes_one`), by label.
+    """
     import json
 
     from mini.store import put, set_ref
 
     runs = {}
+    axes_of = {a["label"]: a for a in axes}
     for r, d, t, s in zip(rows, draws, trained, scored, strict=True):
         set_ref(CHECKPOINT_REF.format(label=r["label"]), t["checkpoint"])
         runs[r["label"]] = {
@@ -300,8 +321,15 @@ def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: li
             "val_loss": t["val_loss"],
             "train_loss": t["train_loss"],
             "score": s,
+            "axes": axes_of.get(r["label"]),
         }
-    body = {"ops": list(OP_NAMES), "anchored_op": ANCHORED_OP, "doses": list(DOSES), "runs": runs}
+    body = {
+        "ops": list(OP_NAMES),
+        "anchored_op": ANCHORED_OP,
+        "doses": list(DOSES),
+        "dose_gammas": list(ex2222.DOSE_GAMMAS),
+        "runs": runs,
+    }
     set_ref(RESULTS_REF, put(json.dumps(body).encode(), name=f"{NAME}-results.json"))
     return {"labels": list(runs)}
 
@@ -360,7 +388,16 @@ def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publi
     )
     if not publishes:
         return {"runs": [{k: s.get(k) for k in ("label", "clean", "null", "edit_e1", "remove")} for s in scored]}
-    return ctx.run(publish, rows, row_draws, done, scored, role="prep")
+    routed = [i for i, r in enumerate(rows) if r["condition"]["method"] == "route"]
+    axes = ctx.map(
+        fc.rb.axes_one,
+        [done[i]["checkpoint"] for i in routed],
+        [resolved["holdout"]] * len(routed),
+        [rows[i]["label"] for i in routed],
+        [None] * len(routed),
+        role="measure",
+    )
+    return ctx.run(publish, rows, row_draws, done, scored, axes, role="prep")
 
 
 def smoke(ctx: Ctx) -> dict:
@@ -374,7 +411,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step1"
+STAGE = "step2"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
