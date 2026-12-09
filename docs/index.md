@@ -786,4 +786,12 @@ D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in e
 
     <!-- mini:figures ./m2/fixed-draw/report.py -->
 
+- [Weight ablation, and the anchor at the mid-block states](./m2/weight-ablation/report.py)
+
+    Zeroing e₁ in the weights, the hook-free form of the edit, removes `difference` from the recipe of record about as well as the edit does, but spills onto another op on most runs, because the attention of block 1 writes e₁ on every op inside the block. Adding the anti term at that mid-block state makes weight ablation selective, but leaves more runs whose readers take the op from off e₁.
+
+    <span class="tags">`exploratory` `in-context` `intervention`</span>
+
+    <!-- mini:figures ./m2/weight-ablation/report.py -->
+
 </details>
