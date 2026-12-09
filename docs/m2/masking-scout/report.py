@@ -153,6 +153,8 @@ SHOWN = {
     "gr-hybrid-r10": "hybrid, 1 in 10",
     "gr-hybrid-r50": "hybrid, 1 in 50",
     "gr-pull-r50": "pull mask alone, 1 in 50",
+    "anchor-r50": "anchor, 1 in 50",
+    "anchor-mask-r50": "anchor with the pull mask, 1 in 50",
 }
 
 
@@ -425,6 +427,9 @@ E4_TENTH = of_condition("gr-hybrid-r10")
 E4_FIFTIETH = of_condition("gr-hybrid-r50")
 E4_PULL = of_condition("gr-pull-r50")
 E4 = E4_TENTH + E4_FIFTIETH + E4_PULL
+E5_ANCHOR = of_condition("anchor-r50")
+E5_MASK = of_condition("anchor-mask-r50")
+E5 = E5_ANCHOR + E5_MASK
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
 # %%
@@ -454,6 +459,7 @@ rf"""
 - [SGTM as published, at 1 in 2 labels (E1)](#sgtm-as-published-at-1-in-2-labels-e1): removing the set-aside parts left almost nothing of `difference` on held-out contexts, from the first epochs to the last, even though the unlabelled half of the `difference` contexts trained every parameter. The cost was in learning: `difference` ended well under the controls on both runs, and on one run the other ops did too. With every `difference` context labelled the model never learned the op. Removal by degrees does not work: a partial removal costs every op.
 - [Gradient routing on $e_1$, at 1 in 2 labels (E2)](#gradient-routing-on-e_1-at-1-in-2-labels-e2): the $e_1$ edit removed `difference` completely in all four runs, from the first epochs on, but it was not selective. With fixed masks it took away more than half of the other ops, though a quarter of the edit already removed the whole op for much less. With our schedules it took everything, most likely because the `=` embedding had moved onto $e_1$, so the edit erased the token. Routing moves the op onto $e_1$, and nothing in it keeps the other ops off the axis.
 - [A push for gradient routing (E3)](#a-push-for-gradient-routing-e3): switching off or reversing the gradient through $e_1$ on the other contexts did not make the edit selective. The hybrid, the pull mask with the anti term of the anchor, was selective through the middle of training and lost it by the end.
+- [The anchor with a pull mask (E5)](#the-anchor-with-a-pull-mask-e5): at 1 label in 50, adding the pull mask to the full anchor did no harm to learning or to selectivity, and both runs with the mask ended with nearly full removal. One of the two runs without it ended lower, as some stored anchor runs do. Two seeds can't say whether the mask is the reason.
 - [Fewer labels (E4)](#fewer-labels-e4): at 1 label in 10 the edit of the hybrid removed under half of `difference`, and at 1 in 50 it removed nothing, with or without the anti term. At 1 in 10 the removal was still growing when training ended. The anchor removes most of the op at both rates, in stored runs at other seeds. These runs learned every op as well as the controls. The edit cost the other ops almost nothing at 1 in 50; at 1 in 10 the spill on one run of two was several times that of the anchor.
 
 ## Scope and method
@@ -757,6 +763,49 @@ The pull of the anchor works otherwise. It is a cost on the states of the labell
 At 1 in 10 the anti term is not separated from the label rate: there is no run with the pull mask alone at that rate. At 1 in 50 the run without it removed as little as the two with it.
 
 What we make of it. On this task the routing mask, set up as in E3, placed the op within 400 epochs only at a high label rate. The anchor places it at both lower rates, though its runs are stored ones at other seeds, and they differ from the hybrid in schedule and focusing as well as in the pull. So these runs fit the pull being what places the op at the label rates the comparison will use, but they don't isolate it, since no run here adds the pull to routing. The open question runs the other way: whether a mask on the labelled contexts adds anything to the full anchor, for example fewer runs that end with little removal. A run of the anchor with the pull mask added would say.
+"""
+
+# %%
+
+if not E5:
+    stop("Results to come.")
+
+_a5, _m5 = [G[lab] for lab in E5_ANCHOR], [G[lab] for lab in E5_MASK]
+_a5_net, _a5_raw = both(g["removal"] for g in _a5), both(g["raw removal"] for g in _a5)
+_m5_net, _m5_raw = both(g["removal"] for g in _m5), both(g["raw removal"] for g in _m5)
+_e5_spill = span(g["spill"] for g in _a5 + _m5)
+_e5_d, _e5_task = span(g["difference"] for g in _a5 + _m5), span(g["task"] for g in _a5 + _m5)
+_a50_sorted = ", ".join(num(v) for v in sorted(a["removal"] for a in ANCHOR50))
+_e5_lead = """
+Four runs at 1 label in 50. In all four the edited curve of `difference` falls well under the trained one while the
+edited curve of the other ops stays on the trained one. In one run without the mask the edited curve of `difference`
+levels off near 0.2; in the other three it reaches near zero.
+"""
+_e5_caption = """
+**Each run at the end of training, beside the stored runs.** As the table of E4. The first two runs are the anchor
+trained by the loop of this page, with no mask; the last two add the fixed pull mask.
+"""
+
+rf"""
+## The anchor with a pull mask (E5)
+
+Does a pull mask add anything to the anchor? E4 asked what the geometric terms add to routing; this step asks the opposite. We trained the full anchor at 1 label in 50, with its pull and anti terms on the schedules of the recipe of record, and added the fixed pull mask of E3 on the labelled contexts, with the embedding table shielded from them. Beside it we trained the same anchor with no mask, in the same training loop, so that the two differ in the mask alone.[^loop]
+
+[^loop]: With no mask the step of this loop gives the same update as the anchored step that trained the stored runs; a test checks that. The loop draws its batches its own way, so a run here does not repeat a stored run.
+
+With the mask, the task can teach the writers of slices 1 to 3 only through $e_1$ on a labelled context, and the pull term reaches them only through $e_1$ too: it can raise that component but can no longer lower the others.
+
+{edit_curves_figure(E5, "e5", _e5_lead)}
+
+The mask did no harm. `difference` ended at {_e5_d} and the other ops at {_e5_task}, inside or just beside the ranges of the controls ({_ctl_d} and {_ctl_task}), and spill was {_e5_spill} in all four runs.
+
+Both runs with the mask ended with nearly full removal: {_m5_net} net ({_m5_raw} raw). The two without it ended at {_a5_net} ({_a5_raw} raw), so one of them, on seed 901, left about a quarter of the op in place.
+
+{edit_table(E5, _e5_caption, anchor50=True)}
+
+That lower run is ordinary for the anchor under a fixed draw. The eight stored anchor runs at this rate ended at {_a50_sorted} net, so about one run in four ends this low or lower. At that rate two runs with no mask would both end high a little more than half the time, so two high runs with the mask are weak evidence.
+
+What we make of it. The mask can be added to the anchor at no visible cost on this task. Whether it makes runs that end with little removal rarer is open: these runs lean that way, and two seeds can't tell it from chance. More seeds of both conditions would settle it, since the question is about how often a run ends low.
 """
 
 # %%
