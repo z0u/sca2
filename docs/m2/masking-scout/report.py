@@ -364,7 +364,7 @@ Every measurement is taken on the 14,000 held-out contexts of ex-2.2.21, which n
 Expected match
 :   How often the model gives the right answer to the query of a context, counting an answer as right when the op of the context could have produced it. It is given per op, or as a mean over ops.
 
-Task
+Task {{.manual}}
 :   Expected match on the clean pass, averaged over the six ops other than `difference`.
 
 Removal
