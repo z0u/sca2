@@ -111,6 +111,7 @@ ABLATION_REF = PREFIX + "/ablation"
 EDITS_REF = PREFIX + "/edits"
 ROUTES_REF = PREFIX + "/routes"
 EVIDENCE_REF = PREFIX + "/evidence"
+GRADED_REF = PREFIX + "/graded"
 
 
 def label_of(condition: str, seed: int, epochs: int = EPOCHS) -> str:
@@ -173,6 +174,67 @@ def ablate_one(checkpoint, holdout, label: str) -> dict:
         "table_e1": (wte[:, 0] / np.linalg.norm(wte, axis=1)).tolist(),
     }
     return {"label": label, "results": put(json.dumps(res).encode(), name=f"{NAME}-ablate-{label}.json")}
+
+
+GRADED_DOSES: tuple[float, ...] = (0.25, 0.5, 0.75)
+"""Partial doses for weight ablation and the edit between blocks, as the masking scout scored SGTM's removal."""
+GRADED_CONDITIONS: tuple[str, ...] = ("recipe", "mid-anti-half")
+"""The new conditions whose runs are graded, beside the stored recipe runs."""
+
+
+def graded_one(checkpoint, holdout, label: str) -> dict:
+    """Weight ablation (`ablate_weights`) and the edit between blocks (the e₁ projection at every slice and position) at
+    each partial dose of `GRADED_DOSES`, along each coordinate axis: the drop per op (`ablation[dose][axis][op]` and
+    `edit[dose][axis][op]`, e₁ first), with the clean and target-null scores, so each dose gets the same median
+    baseline as the full ablation.
+    """
+    import json
+
+    from mini.progress import emit_progress
+    from mini.store import get, put
+    from sca.intervention import Subspace, ablate_weights, logits_at, projection
+
+    workdir = get_data_dir() / NAME / "graded" / label
+    model, _, color_ids, tok2color = ex2216._load_run(checkpoint, workdir)
+    P = ex2216._get_posterior()
+    table = P.build_table(ex2218.table_of(OP_NAMES))
+    ho = ex2216.load_holdout(get(holdout, workdir / "holdout.npz"), K)
+    ctx = ex2216._post_queries(P, ho, K, tok2color)
+    eq_role = ex2216.query_role(K, ex2216.QUERY_EQ)
+    a_id = OP_NAMES.index(ANCHORED_OP)
+    width = model.transformer.wte.shape[1]
+    identity = projection(Subspace.axis(width), 0.0)
+    every = tuple(range(N_LAYER + 1))
+    n_ops = len(OP_NAMES)
+
+    def per_op(v: np.ndarray) -> list[float]:
+        return [float(v[ho.op_ids == o].mean()) for o in range(n_ops)]
+
+    def score(m, op=identity, slices=()) -> np.ndarray:
+        return ex2216._match(table, ctx, ex2216._color_probs(logits_at(m, ho.tokens, op, slices, eq_role), color_ids))
+
+    clean = score(model)
+    null = P.expected_match(table, ctx, ex2216._target_null(P, table, ctx, ho.posterior, a_id))
+    ablation: dict[str, list] = {}
+    edit: dict[str, list] = {}
+    total, k = len(GRADED_DOSES) * width, 0
+    for dose in GRADED_DOSES:
+        ablation[str(dose)], edit[str(dose)] = [], []
+        for i in range(width):
+            emit_progress(k, total, "dose × axis")
+            k += 1
+            axis = Subspace.axis(width, i)
+            ablation[str(dose)].append(per_op(clean - score(ablate_weights(model, axis, dose))))
+            edit[str(dose)].append(per_op(clean - score(model, projection(axis, dose), every)))
+    res = {
+        "label": label,
+        "doses": list(GRADED_DOSES),
+        "clean": per_op(clean),
+        "null": per_op(null),
+        "ablation": ablation,
+        "edit": edit,
+    }
+    return {"label": label, "results": put(json.dumps(res).encode(), name=f"{NAME}-graded-{label}.json")}
 
 
 # =============================================================================================
@@ -370,6 +432,31 @@ def publish(meta: list[dict], trained: list[dict], ablated: list[dict], edits: l
     return {"n_trained": len(trained), "n_ablated": len(ablated), "n_edits": len(edits)}
 
 
+def publish_graded(meta: list[dict], graded: list[dict]) -> dict:
+    """The partial-dose scores of every graded run, by label."""
+    import json
+
+    from mini.store import get, put, set_ref
+
+    workdir = get_data_dir() / NAME / "publish-graded"
+    by_label = {m["label"]: m for m in meta}
+    out = [
+        by_label[r["label"]] | json.loads(get(r["results"], workdir / f"{r['label']}.json").read_text()) for r in graded
+    ]
+    set_ref(GRADED_REF, put(json.dumps({"design": design(), "runs": out}).encode(), name=f"{NAME}-graded.json"))
+    return {"n_graded": len(out)}
+
+
+def launch_graded(ctx: Ctx, resolved: dict, stored_meta: list[dict], stored_ckpts: list, new_meta: list[dict],
+                  rows: list[dict], checkpoints: list) -> tuple[list[dict], list[dict]]:  # fmt: skip
+    """Launch `graded_one` on the stored recipe runs and on the new runs of `GRADED_CONDITIONS`."""
+    picked = [i for i, r in enumerate(rows) if r["kind"] in GRADED_CONDITIONS]
+    meta = stored_meta + [new_meta[i] for i in picked]
+    ckpts = list(stored_ckpts) + [checkpoints[i] for i in picked]
+    labels = [m["label"] for m in meta]
+    return meta, ctx.map(graded_one, ckpts, [resolved["holdout"]] * len(meta), labels, role="measure")
+
+
 def run(ctx: Ctx, conditions: tuple[str, ...] = STAGE_CONDITIONS, seeds: tuple[int, ...] = SEEDS,
         epochs: int = EPOCHS, keep: tuple[int, ...] = KEEP, stored: bool = True, publishes: bool = True) -> dict:  # fmt: skip
     """Score weight ablation on the stored recipe of record, train every condition at every seed, and score the new
@@ -437,12 +524,21 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = STAGE_CONDITIONS, seeds: tuple[i
         except Pending as p:
             waiting.append(p)
     edits = ctx.map(mbe.measure_one, checkpoints, holdout, labels, role="measure")
+    graded_meta: list[dict] = []
+    graded: list[dict] = []
+    try:
+        graded_meta, graded = launch_graded(
+            ctx, resolved, stored_meta, [stored_ckpts[r] for r in stored_refs], new_meta, rows, checkpoints
+        )
+    except Pending as p:
+        waiting.append(p)
     if waiting:
         raise waiting[0]
     ablated = stored_ablated + new_ablated
     meta = stored_meta + new_meta
     if not publishes:
         return {"labels": labels, "n_ablated": len(ablated), "n_edits": len(edits)}
+    ctx.run(publish_graded, graded_meta, graded, role="prep")
     return ctx.run(publish, meta, done, ablated, edits, extra["routes"], extra["evidence"], role="prep")
 
 
