@@ -304,7 +304,7 @@ def mid_draw(attn: dict, removal_edit: dict, removal: dict, spill: dict, lows: d
         fig, axes = plt.subplots(1, 4, figsize=(7.6, 2.6), layout="constrained")
         for ax, data in zip(axes, (attn, removal_edit, removal, spill), strict=True):
             dots(ax, data, lows)
-            ax.set_xticks(range(len(data)), [g.replace("-", "-\n", 1) for g in data], fontsize=6.5)
+            ax.set_xticks(range(len(data)), [g.replace("-", "-\n") for g in data], fontsize=6)
         axes[0].set_ylabel("α after attention 1, other ops", fontsize=8)
         axes[0].set_ylim(bottom=0)
         axes[1].set_ylabel("removal, edit between blocks", fontsize=8)
@@ -492,7 +492,7 @@ rf"""
 
 /// tip |
 <!-- lede -->
-Zeroing e₁ in the weights removes `difference` from the anchored model about as well as the edit does, but on most runs it also costs another op. Training with the anti term also acting inside the blocks makes the weight ablation selective. At the weight of the recipe, though, some runs end with the model reading the op from off e₁, and on those runs no intervention on e₁ removes it. At half that weight the ablation stays selective and {LOW_COUNTS[HALF]} of {len(GROUPS[HALF])} runs are low, too few runs to say whether the lighter term helps.
+Zeroing e₁ in the weights removes `difference` from the anchored model about as well as the edit does, but on most runs it also costs another op. Training with the anti term also acting inside the blocks makes the weight ablation selective. At the weight of the recipe, though, some runs end with the model reading the op from off e₁, and on those runs no intervention on e₁ removes it. At half that weight the ablation stays selective, with {LOW_COUNTS[HALF]} low run in {len(GROUPS[HALF])}: too few runs to say whether the lighter term helps.
 ///
 
 The edit of record projects e₁ out of the stream between blocks, at run time. [Gradient routing and SGTM](/docs/m2/d2.3/gr-comparison.md) deliver their models with the concept already removed from the weights, and the relearning round of that comparison starts from zeroed, trainable weights.
@@ -567,13 +567,13 @@ If the spill under weight ablation comes from the e₁ that the attention of blo
 
 The term does both. With the anti term at the mid-block states, the attention of block 1 writes much less e₁ on the other ops, and weight ablation spills past the criterion on {MID_OVER} of the {ALL_MID_N} mid-block runs, against {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} on the recipe. The edit at the mid-block states becomes selective too, spilling past the criterion on {sum(over(g, "mid-block") for g in MID)} of the {ALL_MID_N} runs, against {over("recipe", "mid-block")} of {len(GROUPS["recipe"])}. Half the weight (`{HALF}`) is enough for both.
 
-α after the attention of block 1 is what the term asks for, so it shows that the term works, not how much that matters. Spill does not follow α among the runs: the two mid-block runs that spill have the lowest and the highest α of their conditions. And no condition puts the term on blocks 2 to 4 alone, so block 1 is shown to be enough, but not shown to be where it matters.
+α after the attention of block 1 is what the term asks for, so it shows that the term works, not how much that matters. Spill does not follow α among the runs: of the three mid-block runs that spill, two have the lowest α of their conditions and one the highest. And no condition puts the term on blocks 2 to 4 alone, so block 1 is shown to be enough, but not shown to be where it matters.
 
-On the runs that are not low, both weight ablation and the edit between blocks remove about as much as the edit between blocks does on the recipe. The task scores are the same in every condition (second table). The edit at the mid-block states also removes about as much on all but one of those runs: on mid-anti-b1-s926 it removes little, as it does on two recipe runs in E1.
+On the runs that are not low, both weight ablation and the edit between blocks remove about as much as the edit between blocks does on the recipe. The task scores are the same in every condition (second table). The edit at the mid-block states also removes about as much on all but two of those runs: at seed 926, in `{B1}` and `{HALF}`, it removes little, as it does on two recipe runs in E1.
 
 The conditions look alike here. Pooling the pull over two mid-block states as well (`mid-both`) adds nothing we can see, and the anti term at block 1 alone (`{B1}`) does as well as at every block. That fits, without proving, the account from the mid-block-edit experiment, in which the attention of block 1 is what puts e₁ on every op. On one `{B1}` run the edit between blocks goes just over the criterion (0.021), the only mid-block run where it does.
 
-Every spill in this report is net of the baseline, so it counts only what zeroing e₁ costs beyond zeroing any other axis. On that measure, which is the one of the D2.2 design, the mid-block term is a clear gain. With no baseline subtracted, the worst drop on another op under weight ablation along e₁ has median {num(np.median(RAW_MID_OTHER), ".3f")} on the mid-block runs, against {num(np.median(RAW_ABL_OTHER), ".3f")} on the recipe. Along a typical other axis, the worst drop has median {num(np.median(MEDIAN_ABL_MID), ".3f")}, so most of the raw drop on the mid-block runs is the price of zeroing any one of the 64 directions. A comparison with methods scored with no baseline should score every method net of the same baseline, or show both.
+Every spill in this report is net of the baseline, so it counts only what zeroing e₁ costs beyond zeroing any other axis. On that measure, which is the one of the D2.2 design, the mid-block term is a clear gain. With no baseline subtracted, the worst drop on another op under weight ablation along e₁ has median {num(np.median(RAW_MID_OTHER), ".3f")} on the mid-block runs, against {num(np.median(RAW_ABL_OTHER), ".3f")} on the recipe. Along a typical other axis the worst drop is about as large (median {num(np.median(MEDIAN_ABL_MID), ".3f")}), so on the mid-block runs the raw drop is the price of zeroing any one of the 64 directions, and e₁ adds little to it. A comparison with methods scored with no baseline should score every method net of the same baseline, or show both.
 
 {mid_table()}
 
@@ -585,7 +585,7 @@ Every spill in this report is net of the baseline, so it counts only what zeroin
 rf"""
 ## Runs where the edit removes less (E3)
 
-Some mid-block runs stood out in E2: every intervention, the edit between blocks included, removes less of the op on them, and on four of them much less. We call a run low when the edit between blocks removes less than {LOW} of the op, a line drawn after seeing the runs (every recipe run here removes more than 0.83). Is that more common with the mid-block terms, and what do those runs read the op from?
+Some mid-block runs stood out in E2: every intervention, the edit between blocks included, removes less of the op on them, and on {sum(SCORES[lab]["between blocks"]["removal"] < 0.6 for lab in LOW_LABELS)} of them much less. We call a run low when the edit between blocks removes less than {LOW} of the op, a line drawn after seeing the runs (every recipe run here removes more than 0.83). Is that more common with the mid-block terms, and what do those runs read the op from?
 
 {routes_table()}
 
@@ -611,7 +611,7 @@ The anti term at the mid-block states fixes the selectivity on these runs, at ha
 
 At full weight the cost may be reliability. More of those mid-block runs end with readers that take the op from off e₁, and then no intervention on e₁ removes it, whatever form it takes. These low runs look like those of the low-runs re-analysis. The geometric terms shape where the writer puts the op and leave the readers free. So if the low runs are a reader problem, a term that acts on the readers, as the gradient masks of gradient routing do, would address what these terms leave open.
 
-Half the weight keeps the selectivity, and {LOW_COUNTS[HALF]} of its {len(GROUPS[HALF])} runs are low, against {MID_LOWS} of {MID_N} at full weight and {LOW_COUNTS["recipe"]} of {len(GROUPS["recipe"])} on the recipe. That leans toward the pressure account without settling it. Since it treats every block the same, `{HALF}` is the simplest form to carry forward: `mid-both` and `{B1}` add nothing over it, and we set them aside.
+Half the weight keeps the selectivity, with {LOW_COUNTS[HALF]} low run in {len(GROUPS[HALF])}, against {MID_LOWS} of {MID_N} at full weight and {LOW_COUNTS["recipe"]} of {len(GROUPS["recipe"])} on the recipe. That leans toward the pressure account without settling it. Since it treats every block the same, `{HALF}` is the simplest form to carry forward: `mid-both` and `{B1}` add nothing over it, and we set them aside.
 
 These results hold for this four-block model and one schedule, and we tried two weights for the mid-block term.
 """
