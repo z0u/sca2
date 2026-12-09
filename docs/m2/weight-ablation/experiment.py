@@ -23,6 +23,8 @@ Conditions (`CONDITIONS`), each the recipe of record with the mid-block terms ad
   it, and the pull's pool over slices 1 to 3 widened to the mid-block states of blocks 2 and 3, which lie between them;
 - `mid-anti`: the anti term at the mid-block states alone, with the pull as it is;
 - `mid-anti-b1`: the anti term at the mid-block state of block 1 alone, where the attention writes e₁ on every op;
+- `mid-anti-half`: `mid-anti` with the mid-block holds halved, since the term at every block raises the total anti
+  pressure by about four fifths, and under fixed labels that pressure also lands on the unlabelled `difference` contexts;
 - `recipe`: neither, so the recipe of record as it stands, trained by the same loop at the same seeds (the step is the
   anchored step value for value, and the batches and labels are the same at a seed), as a control for the seeds.
 
@@ -86,12 +88,14 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "mid-anti": {"mid_anti": True, "mid_pull": ()},
     "recipe": {"mid_anti": False, "mid_pull": ()},
     "mid-anti-b1": {"mid_anti": True, "mid_pull": (), "mid_blocks": (1,)},
+    "mid-anti-half": {"mid_anti": True, "mid_pull": (), "mid_scale": 0.5},
 }
 """Each condition: whether the anti term acts at the mid-block states (holds from `sca.midblock.mid_holds` on the
 recipe's falloff), at which blocks' mid-block states it acts (`mid_blocks`, every block when absent; the others get a
-hold of zero), and which blocks' mid-block states join the pull's pool."""
+hold of zero), a factor on those mid-block holds (`mid_scale`, 1 when absent), and which blocks' mid-block states join
+the pull's pool."""
 
-STAGE_CONDITIONS: tuple[str, ...] = ("mid-both", "mid-anti", "recipe", "mid-anti-b1")
+STAGE_CONDITIONS: tuple[str, ...] = ("mid-both", "mid-anti", "recipe", "mid-anti-b1", "mid-anti-half")
 """The conditions trained so far."""
 
 BUDGET_USD = 2
@@ -250,7 +254,8 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, anchor_slices, 
     holds = tuple(anti["hold"])
     if condition["mid_anti"]:
         blocks = condition.get("mid_blocks", tuple(range(1, N_LAYER + 1)))
-        mid = tuple(h if b in blocks else 0.0 for b, h in enumerate(mid_holds(holds), start=1))
+        scale = condition.get("mid_scale", 1.0)
+        mid = tuple(scale * h if b in blocks else 0.0 for b, h in enumerate(mid_holds(holds), start=1))
         anti = anti | {"hold": holds + mid}
     _, metrics, traj = train_midblock(
         config,
@@ -312,7 +317,12 @@ def design() -> dict[str, Any]:
         "stored_seeds": list(STORED_SEEDS),
         "seeds": list(SEEDS),
         "conditions": {
-            k: {"mid_anti": v["mid_anti"], "mid_pull": list(v["mid_pull"]), "mid_blocks": list(v.get("mid_blocks", ()))}
+            k: {
+                "mid_anti": v["mid_anti"],
+                "mid_pull": list(v["mid_pull"]),
+                "mid_blocks": list(v.get("mid_blocks", ())),
+                "mid_scale": v.get("mid_scale", 1.0),
+            }
             for k, v in CONDITIONS.items()
         },
         "anti_holds": list(sps.FALLOFF_HOLDS),
