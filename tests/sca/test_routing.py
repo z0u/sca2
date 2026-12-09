@@ -291,6 +291,33 @@ def test_a_retain_labelled_batch_leaves_the_set_aside_parameters_alone():
     assert on < 1e-6
 
 
+def test_a_shielded_embedding_table_takes_no_update_from_a_labelled_context():
+    """With an untied readout, as the experiments have: a tied table would still learn through the readout."""
+    m0 = build_model(model_config().model_copy(update={"tie_embeddings": False}), key=jr.key(0))
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    step = make_routed_train_step(opt, RouteSpec(shield_embedding=True), n_lines=1)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    m1, *_ = step(m0, opt.init(params), x, y, jnp.ones(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0), jnp.zeros(4))  # fmt: skip
+    unmoved = m0.normalize_weights().transformer.wte  # the step puts the rows back on the sphere
+    np.testing.assert_allclose(np.asarray(m1.transformer.wte), np.asarray(unmoved), atol=1e-6)
+    assert float(jnp.abs(m1.transformer.readout - m0.normalize_weights().transformer.readout).max()) > 1e-6
+
+
+def test_the_anti_term_moves_the_update_and_leaves_the_task_loss_reported():
+    m0 = model()
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    args = (m0, opt.init(params), x, y, jnp.zeros(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0))
+    plain, _, task0, *_ = make_routed_train_step(opt, RouteSpec(), n_lines=1)(*args, jnp.zeros(4))
+    hybrid, _, task1, *_ = make_routed_train_step(opt, RouteSpec(anti_term=True), n_lines=1)(*args, jnp.full(4, 5.0))
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-6)
+    assert float(jnp.abs(hybrid.transformer.wte - plain.transformer.wte).max()) > 1e-6
+
+
 @pytest.mark.parametrize("tau", [None, 0.1])
 def test_routed_step_compiles_with_line_weights(tau):
     data, ops = corpus()

@@ -27,6 +27,7 @@ from sca.anchoring import (
     LabelSpec,
     _context_mask,
     _line_weights,
+    anti_subspace_term,
     axes_alignment,
 )
 from sca.config import DataConfig, ModelConfig
@@ -81,6 +82,15 @@ class RouteSpec:
     whose state already leans toward e₁ take more of the routed gradient. With *slice_tau* set too, the slices are
     weighted the same way, by the softmin over slices of each slice's pooled `1 − cos`. `None` shares it evenly.
     Focusing reads the stream once more without gradients, so it costs a forward pass.
+
+    *shield_embedding* stops a labelled context from updating the embedding table: its gradient at the embedding
+    slice is scaled by `1 − route`, on every component. Without it the table receives, from a labelled context, only
+    the gradient that came back along the axes, much of it straight down the residual path onto the axis components
+    of the token embeddings.
+
+    *anti_term* makes the push the anchor's own anti-subspace term in the loss (`anti_subspace_term`, weighted per
+    slice by the push vector) in place of a mask on the gradient through the axes: the hybrid of the pull mask with
+    the anchor's geometric push.
     """
 
     slices: tuple[int, ...] = (1, 2, 3)
@@ -88,6 +98,8 @@ class RouteSpec:
     axes: tuple[int, ...] = ANCHOR_AXES
     tau: float | None = None
     slice_tau: float | None = None
+    shield_embedding: bool = False
+    anti_term: bool = False
 
 
 def _focus_weights(
@@ -152,7 +164,10 @@ def routing_masks(
     keep = 1.0 - push[:, None, None]  # (L1, 1, 1)
     axis_w = (1.0 - r) * keep + r * focus
     off_w = 1.0 - r
-    return off_w[..., None] * (1.0 - on_axes) + axis_w[..., None] * on_axes
+    masks = off_w[..., None] * (1.0 - on_axes) + axis_w[..., None] * on_axes
+    if spec.shield_embedding:
+        masks = masks.at[0].multiply((1.0 - route * labelled)[..., None])
+    return masks
 
 
 def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int):
@@ -191,13 +206,17 @@ def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteS
         else:
             states0 = jnp.zeros((L1, *x.shape, model.transformer.wte.shape[1]))
 
-        masks = routing_masks(states0, labelled, line_id, n_lines, route, push_v, spec)
+        mask_push = jnp.zeros_like(push_v) if spec.anti_term else push_v
+        masks = routing_masks(states0, labelled, line_id, n_lines, route, mask_push, spec)
 
         def loss_fn(m):
             states, logits = stream_and_logits_routed(m, x, masks)
-            return cross_entropy(logits, y), states
+            task = cross_entropy(logits, y)
+            if spec.anti_term:
+                return task + anti_subspace_term(states, live, spec.axes, slice_w=push_v), (task, states)
+            return task, (task, states)
 
-        (task, states), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(model)
+        (_, (task, states)), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(model)
         updates, opt_state = optimizer.update(grads, opt_state, eqx.filter(model, eqx.is_inexact_array))
         model = eqx.apply_updates(model, updates)
         model = model.normalize_weights()

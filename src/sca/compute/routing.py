@@ -72,6 +72,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     anchor: AnchorSpec | None = None,
     anti: AntiSpec | None = None,
     push_scale: float = 1.0,
+    push_const: float | None = None,
     retain: np.ndarray | None = None,
     crop: Crop | None = None,
     checkpoint_every: int | None = None,
@@ -89,6 +90,9 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     temperatures feed the trajectory's softmin profile as in the anchored loop), and *anti* times *push_scale*
     schedules the push (`push_vector`) on `method.push_slices`. For SGTM both are ignored; *retain* is the fixed
     draw of retain labels, one boolean per context (`sca.routing.retain_draw`), or `None` for none.
+
+    *push_const* holds the push at one value on every push slice for the whole run, in place of the anti schedule (a
+    fixed mask, as the gradient routing paper used).
 
     The rest is `train_anchored`'s: see its arguments. The trajectory's `weight` is the pull mask strength, its
     `anti_weight` the push vector, and its `anchor` and `anti` the two readings the masking steps return (for SGTM,
@@ -119,6 +123,14 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
         anchor = anti = None
         push_slices = None
         axes = (0,)
+
+    def push_at(epoch: float) -> np.ndarray:
+        if push_const is None or not isinstance(method, RouteSpec):
+            return push_vector(anti, epoch, push_scale, push_slices, n_slices)
+        out = np.zeros(n_slices, np.float32)
+        out[list(range(n_slices)) if push_slices is None else sorted(set(push_slices))] = push_const
+        return out
+
     train_steps = _scanned(lambda *a, **kw: (*inner(*a, **kw), 0.0, 0.0, 0.0), SCAN_STEPS)
 
     val_rng = np.random.default_rng(config.seed + 10_000)
@@ -197,7 +209,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
             stacked = drawn.get()
             ats = [epoch + (len(train_losses) + i) / epoch_length for i in range(n)]
             routes = [route_strength(anchor, at) for at in ats]
-            pushes = [push_vector(anti, at, push_scale, push_slices, n_slices) for at in ats]
+            pushes = [push_at(at) for at in ats]
             pad = SCAN_STEPS - n
             model, opt_state, outs = train_steps(
                 model,
@@ -257,7 +269,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     record(
         step,
         route_strength(anchor, end),
-        push_vector(anti, end, push_scale, push_slices, n_slices),
+        push_at(end),
         float(np.mean(pull_views)),
         float(np.mean(anti_views)),
     )

@@ -73,6 +73,10 @@ SEEDS: tuple[int, ...] = (900, 901)
 _SGTM: dict[str, Any] = {"method": "set-aside", "heads": (0,), "units": tuple(range(8)), "retain_rate": RETAIN_RATE}
 """SGTM as published, scaled to this model: one head and eight MLP units (3%) set aside in every block."""
 
+_GR_SHIELDED: dict[str, Any] = {
+    "method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "flat": True, "shield": True, "rate": "r2",
+}  # fmt: skip
+
 CONDITIONS: dict[str, dict[str, Any]] = {
     "gr-e1": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0, "rate": "r50"},
     "sgtm": _SGTM | {"rate": "r50"},
@@ -84,11 +88,24 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # GR on e₁ as a twin of the anchor: the pull mask ramps in on the anchor schedule and is focused by the anchor's
     # pooling temperatures, and the push follows the anti schedule.
     "gr-sched-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0, "rate": "r2"},
+    # The push, three ways, on fixed masks with the embedding table shielded from the labelled contexts: the gradient
+    # through e₁ switched off on every other context (a mask weight of 0), reversed (a weight of −0.75, as in the
+    # paper's Expand-Route-Ablate runs), and left alone with the anchor's anti term in the loss instead (the hybrid).
+    "gr-push1-r2": _GR_SHIELDED | {"push": 1.0},
+    "gr-push175-r2": _GR_SHIELDED | {"push": 1.75},
+    "gr-hybrid-r2": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0},
 }  # fmt: skip
 
 STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step1": (("sgtm-r2", 900), ("sgtm-r2", 901), ("sgtm-r1", 900)),
     "step2": (("gr-fixed-r2", 900), ("gr-fixed-r2", 901), ("gr-sched-r2", 900), ("gr-sched-r2", 901)),
+    "step3": (
+        ("gr-push1-r2", 900),
+        ("gr-push1-r2", 901),
+        ("gr-hybrid-r2", 900),
+        ("gr-hybrid-r2", 901),
+        ("gr-push175-r2", 900),
+    ),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -112,7 +129,13 @@ def method_of(c: dict[str, Any]):
     from sca.routing import RouteSpec, SetAside
 
     if c["method"] == "route":
-        return RouteSpec(slices=tuple(c["slices"]), tau=c["tau"], slice_tau=c["slice_tau"])
+        return RouteSpec(
+            slices=tuple(c["slices"]),
+            tau=c["tau"],
+            slice_tau=c["slice_tau"],
+            shield_embedding=c.get("shield", False),
+            anti_term=c.get("anti_term", False),
+        )
     return SetAside(heads=tuple(c["heads"]), units=tuple(c["units"]))
 
 
@@ -211,6 +234,7 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         anchor=AnchorSpec(**anchor_kw),
         anti=AntiSpec(**anti),
         push_scale=condition.get("push_scale", 1.0),
+        push_const=condition.get("push"),
         retain=retain,
         crop=ex2221.CROP_POLICY,
         traj_stride=traj_stride,
@@ -411,7 +435,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step2"
+STAGE = "step3"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
