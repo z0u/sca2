@@ -120,9 +120,14 @@ Fewer labels
 Who the mask acts on
 :   The stream mask limits the writers only: a block that reads the routed slices keeps its full gradient. Pressure on the readers would need a change to the forward pass, as SGTM makes when it zeroes the set-aside parts on retain-labelled contexts.
 
+The anchor with a mask added, at 1 label in 50
+:   Adding the pull term of the anchor to the hybrid took removal from nothing to most of the op, so the pull is what places the op at this rate. Adding the pull mask to the full anchor did no visible harm. So did a mask on the readers: on a labelled context, the task loss updates the input weights of the blocks that read slices 1 to 3 only in the column that reads e₁. All six masked runs ended with most of the op removed, and one of the two runs of the anchor alone ended lower (0.67 net). That leans toward the masks and is within chance at two seeds. One run with the reader mask spilled a little (0.04).
+
+A note on names. Gradient routing and SGTM are one family: both mask gradients to decide where a concept is learned. From here on we call the family gradient routing, and tell its members apart by where the mask sits: stream routing masks the gradient through the states (the stream form of gradient routing), and parameter routing masks the gradients of the parameters (SGTM, onto a set-aside part of the model; the reader mask, onto the weights that read e₁).
+
 What this changes in the plan:
 
-- At 1 in 50, the rate of the final comparison, GR on e₁ as first proposed removes nothing. The row needs a form that places the op at that rate before the comparison is worth running. The candidate is the full anchor with the pull mask added, which also answers whether a mask adds anything to the anchor (fewer runs that end with little removal, for one).
+- At 1 in 50, the rate of the final comparison, GR on e₁ as first proposed removes nothing, so that row would be a known null. The forms that work at that rate are the anchor with a mask added (on the writers, the readers, or both). Whether a mask makes runs that end with little removal rarer needs more seeds than the exploratory steps use; it is the next question, and it may reshape the rows of the comparison.
 - Focusing and our schedules are untested at the lower rates. At 1 in 2 they came with a latch, and three things changed at once, so they should be tried one at a time.
 - SGTM has not been run below 1 in 2. Its retain labels stay at 1 in 10.
 - The e₁ edit is scored net of a baseline (the median over the other 63 axes) and at a quarter of the edit as well as in full, because routed runs can be fragile to an edit along any axis.
