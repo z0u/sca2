@@ -1,6 +1,6 @@
 # Comparing the anchor with gradient routing and SGTM: what a fair test needs
 
-This page is a plan for discussion. It asks what a comparison between Sparse Concept Anchoring and the two gradient-masking methods, gradient routing (Cloud et al. 2024) and SGTM (Shilov, Cloud et al. 2025), would need for its result to mean something, and proposes a shape for that comparison.
+This page is a living plan: the exploratory steps update it as they learn more, until the comparison itself is preregistered. It asks what a comparison between Sparse Concept Anchoring and the two gradient-masking methods, gradient routing (Cloud et al. 2024) and SGTM (Shilov, Cloud et al. 2025), would need for its result to mean something, and proposes a shape for that comparison.
 
 All three methods take the same kind of input: a label on a few training contexts saying "this one is about the concept", and a way to remove the concept after training. They differ in what they localize (a direction in the stream, or a set of parameters), how (a regularizer, or a mask on the backward pass), and what removal means (an edit to the states, or deleting weights). Most of what follows is about keeping those differences in the comparison and everything else out of it.
 
