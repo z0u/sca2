@@ -77,7 +77,8 @@ STORED_SEEDS: tuple[int, ...] = mbe.SEEDS
 """`τ_ℓ fixed` at 712 to 719, fixed-confirm's confirmation runs, which mid-block-edit scored."""
 SEEDS: tuple[int, ...] = (920, 921, 922, 923)
 B1_SEEDS: tuple[int, ...] = (924, 925, 926, 927)
-"""More seeds for `mid-anti-b1` alone, to count its low runs."""
+"""More seeds for `mid-anti-b1` and `mid-anti-half` alone, to count their low runs."""
+MORE_SEEDS: tuple[str, ...] = ("mid-anti-b1", "mid-anti-half")
 """Apart from the seeds of D2.2 (704 to 743), the final comparison (744 on), and the fixed-draw and masking runs (900
 and 901)."""
 KEEP: tuple[int, ...] = (16, 32, 64, 128, 256)
@@ -396,8 +397,8 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = STAGE_CONDITIONS, seeds: tuple[i
         except Pending as p:
             waiting.append(p)
     rows = rows_of(resolved["meta"], conditions, seeds, epochs)
-    if stored and "mid-anti-b1" in conditions:
-        rows += rows_of(resolved["meta"], ("mid-anti-b1",), B1_SEEDS, epochs)
+    if stored and (more := tuple(c for c in MORE_SEEDS if c in conditions)):
+        rows += rows_of(resolved["meta"], more, B1_SEEDS, epochs)
     n = len(rows)
     stride = [
         max(1, round(sps.TRAJ_STRIDE_EPOCHS * ex2222.ex2217.epoch_length_of(resolved["meta"].total_tokens, r["config"])))

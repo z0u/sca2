@@ -51,6 +51,7 @@ GROUPS: dict[str, list[str]] = {
     "mid-anti": [f"mid-anti-s{s}" for s in NEW_SEEDS],
     "mid-both": [f"mid-both-s{s}" for s in NEW_SEEDS],
     "mid-anti-b1": [f"mid-anti-b1-s{s}" for s in NEW_SEEDS + list(ex.B1_SEEDS)],
+    "mid-anti-half": [f"mid-anti-half-s{s}" for s in NEW_SEEDS + list(ex.B1_SEEDS)],
 }
 GROUPS = {g: [lab for lab in labels if lab in ABLATION] for g, labels in GROUPS.items()}
 GROUPS = {g: labels for g, labels in GROUPS.items() if labels}
@@ -161,6 +162,7 @@ def ink(group: str) -> str:
         "mid-anti": light_dark("#1f6fb4", "#7ab8f0"),
         "mid-both": light_dark("#6c3483", "#c39bd3"),
         "mid-anti-b1": light_dark("#1e8449", "#7dcea0"),
+        "mid-anti-half": light_dark("#b9770e", "#f5b041"),
     }[group]
 
 
@@ -172,12 +174,12 @@ def shade() -> str:
     return light_dark("#00000010", "#ffffff14")
 
 
-MARKER = {"recipe": "o", "mid-anti": "^", "mid-both": "D", "mid-anti-b1": "v"}
+MARKER = {"recipe": "o", "mid-anti": "^", "mid-both": "D", "mid-anti-b1": "v", "mid-anti-half": "s"}
 
 
 def dots(ax, data: dict[str, list[float]], lows: dict[str, list[bool]]) -> None:
     """One column per condition: the seed range as a thin bar, each run as a faded point (hollow for a low run), and
-    the mean over the runs that are not low as the condition marker.
+    the median over every run as the condition marker.
     """
     for i, (g, v) in enumerate(data.items()):
         v = np.asarray(v)
@@ -186,8 +188,7 @@ def dots(ax, data: dict[str, list[float]], lows: dict[str, list[bool]]) -> None:
         ax.plot([i, i], [v.min(), v.max()], color=ink(g), lw=3, alpha=0.18, solid_capstyle="butt")
         ax.scatter(i + jitter[~low], v[~low], s=10, color=ink(g), alpha=0.55, lw=0, marker=MARKER[g])
         ax.scatter(i + jitter[low], v[low], s=12, facecolor="none", edgecolor=ink(g), lw=0.7, marker=MARKER[g])
-        if (~low).any():
-            ax.plot([i], [v[~low].mean()], marker=MARKER[g], color=ink(g), ms=6, mec=light_dark("white", "black"))
+        ax.plot([i], [np.median(v)], marker=MARKER[g], color=ink(g), ms=6, mec=light_dark("white", "black"))
     ax.set_xticks(range(len(data)), list(data), fontsize=7)
     ax.set_xlim(-0.5, len(data) - 0.5)
     ax.tick_params(labelsize=7)
@@ -204,7 +205,7 @@ def recipe_draw(removal: dict, spill: dict, alt_text: str) -> str:
         alt_text=alt_text,
         caption="""
             **Removal and spill on the recipe of record under three interventions on e₁**, one point per run
-            (twelve runs), with the seed range as a bar and the seed mean as the large marker. Both are net of the
+            (twelve runs), with the seed range as a bar and the median as the large marker. Both are net of the
             median over the other 63 axes of the run. **Left:** removal, as a share of the way to the target null.
             **Right:** the largest spill on another op; the dashed line is the selectivity criterion.
         """,
@@ -217,7 +218,7 @@ def recipe_draw(removal: dict, spill: dict, alt_text: str) -> str:
                 jitter = np.linspace(-0.14, 0.14, len(v))
                 ax.plot([i, i], [v.min(), v.max()], color=ink("recipe"), lw=3, alpha=0.18, solid_capstyle="butt")
                 ax.scatter(i + jitter, v, s=10, color=ink("recipe"), alpha=0.55, lw=0)
-                ax.plot([i], [v.mean()], "o", color=ink("recipe"), ms=6, mec=light_dark("white", "black"))
+                ax.plot([i], [np.median(v)], "o", color=ink("recipe"), ms=6, mec=light_dark("white", "black"))
             ax.set_xticks(range(len(data)), [h.replace(" ", "\n", 1) for h in data], fontsize=7)
             ax.set_xlim(-0.5, len(data) - 0.5)
             ax.tick_params(labelsize=7)
@@ -234,8 +235,8 @@ def recipe_draw(removal: dict, spill: dict, alt_text: str) -> str:
 def recipe_figure() -> str:
     alt = (
         "Two dot plots over three interventions on the recipe of record: the edit between blocks, the edit at the "
-        "mid-block states, and weight ablation. Removal has seed means "
-        f"{', '.join(num(removal('recipe', h).mean()) for h in INTERVENTIONS)}; spill passes the criterion on "
+        "mid-block states, and weight ablation. Removal has medians "
+        f"{', '.join(num(np.median(removal('recipe', h))) for h in INTERVENTIONS)}; spill passes the criterion on "
         f"{', '.join(f'{over("recipe", h)} of {len(GROUPS["recipe"])}' for h in INTERVENTIONS)} runs."
     )
     return recipe_draw(
@@ -286,29 +287,33 @@ def attn1_diff(label: str) -> float:
 
 
 @memo
-def mid_draw(attn: dict, removal: dict, spill: dict, lows: dict, alt_text: str) -> str:
+def mid_draw(attn: dict, removal_edit: dict, removal: dict, spill: dict, lows: dict, alt_text: str) -> str:
     @themed(
         name="weight-ablation-mid",
         alt_text=alt_text,
         caption="""
             **What the mid-block terms change**, one column per condition and one point per run (hollow: a low run,
-            E3), with the seed range as a bar and the mean over the runs that are not low as the large marker.
-            **Left:** α after the attention of block 1, at the example answers of the other ops. **Middle:** removal
-            under weight ablation. **Right:** the largest spill on another op under weight ablation; the dashed line
+            E3), with the seed range as a bar and the median over every run as the large marker. **First:** α
+            after the attention of block 1, at the example answers of the other ops. **Second:** removal under the
+            edit between blocks; the dashed line is the low line of E3. **Third:** removal under weight ablation.
+            **Fourth:** the largest spill on another op under weight ablation, net of the baseline; the dashed line
             is the selectivity criterion.
         """,
     )
     def _plot() -> plt.Figure:
-        fig, axes = plt.subplots(1, 3, figsize=(6.4, 2.5), layout="constrained")
-        for ax, data in zip(axes, (attn, removal, spill), strict=True):
+        fig, axes = plt.subplots(1, 4, figsize=(7.6, 2.6), layout="constrained")
+        for ax, data in zip(axes, (attn, removal_edit, removal, spill), strict=True):
             dots(ax, data, lows)
             ax.set_xticks(range(len(data)), [g.replace("-", "-\n", 1) for g in data], fontsize=6.5)
         axes[0].set_ylabel("α after attention 1, other ops", fontsize=8)
         axes[0].set_ylim(bottom=0)
-        axes[1].set_ylabel("removal, weight ablation", fontsize=8)
-        axes[1].set_ylim(-0.1, 1)
-        axes[2].set_ylabel("worst spill, weight ablation", fontsize=8)
-        axes[2].axhline(CRITERION, color=ghost(), lw=0.8, ls="--")
+        axes[1].set_ylabel("removal, edit between blocks", fontsize=8)
+        axes[1].axhline(LOW, color=ghost(), lw=0.8, ls="--")
+        axes[2].set_ylabel("removal, weight ablation", fontsize=8)
+        for ax in axes[1:3]:
+            ax.set_ylim(-0.1, 1)
+        axes[3].set_ylabel("worst spill, weight ablation", fontsize=8)
+        axes[3].axhline(CRITERION, color=ghost(), lw=0.8, ls="--")
         return fig
 
     return _plot()
@@ -320,16 +325,19 @@ def is_low(label: str) -> bool:
 
 def mid_figure() -> str:
     alt = (
-        "Three dot plots over four conditions: the recipe and the three mid-block conditions. After the attention of "
-        f"block 1, α on the other ops averages {num(np.mean([attn1_other(lab) for lab in GROUPS['recipe']]))} on the "
-        "recipe and "
-        + ", ".join(f"{num(np.mean([attn1_other(lab) for lab in GROUPS[g]]))} on {g}" for g in MID)
+        f"Four dot plots over {len(GROUPS)} conditions: the recipe and the mid-block conditions. After the attention "
+        f"of block 1, α on the other ops has median {num(np.median([attn1_other(lab) for lab in GROUPS['recipe']]))} "
+        "on the recipe and "
+        + ", ".join(f"{num(np.median([attn1_other(lab) for lab in GROUPS[g]]))} on {g}" for g in MID)
+        + ". Removal under the edit between blocks falls below the low line on "
+        + ", ".join(f"{len(low_runs(g))} of {len(GROUPS[g])} runs of {g}" for g in GROUPS)
         + ". Weight ablation spills past the criterion on "
         + ", ".join(f"{over(g, 'weight ablation')} of {len(GROUPS[g])} runs of {g}" for g in GROUPS)
         + "."
     )
     return mid_draw(
         {g: [attn1_other(lab) for lab in GROUPS[g]] for g in GROUPS},
+        {g: removal(g, "between blocks").tolist() for g in GROUPS},
         {g: removal(g, "weight ablation").tolist() for g in GROUPS},
         {g: spill(g, "weight ablation").tolist() for g in GROUPS},
         {g: [is_low(lab) for lab in GROUPS[g]] for g in GROUPS},
@@ -341,13 +349,12 @@ def mid_table() -> str:
     shown = ["between blocks", "weight ablation"]
     rows = []
     for g in GROUPS:
-        ok = ok_runs(g)
         rows.append(
             [
                 f"`{g}`",
                 str(len(GROUPS[g])),
-                num(np.mean([attn1_other(lab) for lab in GROUPS[g]])),
-                *(num(np.mean([SCORES[lab][h]["removal"] for lab in ok])) if ok else "–" for h in shown),
+                num(np.median([attn1_other(lab) for lab in GROUPS[g]])),
+                *(num(np.median(removal(g, h))) for h in shown),
                 *(f"{over(g, h)}" for h in shown),
                 f"{len(low_runs(g))}",
             ]
@@ -364,10 +371,37 @@ def mid_table() -> str:
             "low ↓",
         ],  # fmt: skip
         rows,
-        """**Each condition.** α after the attention of block 1 at the example answers of the other ops (mean over
-        runs); removal under the edit between blocks and under weight ablation, as the mean over the runs that are
-        not low; how many runs spill past the criterion under each; and how many runs are low (E3). The recipe has
-        twelve runs, eight of them from fixed-confirm.""",
+        """**Each condition.** Medians over every run of α after the attention of block 1 at the example answers of
+        the other ops, and of removal under the edit between blocks and under weight ablation; then counts of runs:
+        how many spill past the criterion under each (spill net of the baseline), and how many are low (E3). The
+        recipe has twelve runs, eight of them from fixed-confirm.""",
+    )
+
+
+def clean_of(label: str) -> np.ndarray:
+    """The clean score per op on the held-out contexts, before any intervention."""
+    return np.asarray(ABLATION[label]["clean"])
+
+
+def task_table() -> str:
+    rows = []
+    for g in GROUPS:
+        c = np.array([clean_of(lab) for lab in GROUPS[g]])
+        rows.append(
+            [
+                f"`{g}`",
+                str(len(GROUPS[g])),
+                num(np.median(c[:, D])),
+                rng(c[:, D]),
+                num(np.median(c[:, OTHER].mean(1))),
+                rng(c[:, OTHER].mean(1)),
+            ]
+        )
+    return table_html(
+        ["condition", "runs", "`difference`", "range", "other ops", "range"],
+        rows,
+        """**Task scores of each condition**, on the held-out contexts with no intervention: the score on
+        `difference` and the mean score over the other six ops, as the median over every run and the range.""",
     )
 
 
@@ -384,9 +418,11 @@ LOW_LABELS = [lab for lab in NEW_LABELS if is_low(lab)]
 NORMAL_LABELS = [lab for lab in NEW_LABELS if not is_low(lab)]
 
 
-def left(label: str, edit: str) -> float:
-    """The share of the way to the target null that is left on `difference` under a route edit (`routes_one`)."""
-    return 1.0 - float(ROUTES[label]["edits"][edit][D])
+def raw(label: str, edit: str) -> float:
+    """Raw removal: the share of the way to the target null that a route edit (`routes_one`) takes `difference`, with
+    no baseline subtracted.
+    """
+    return float(ROUTES[label]["edits"][edit][D])
 
 
 FULL = "full"
@@ -408,9 +444,9 @@ def routes_table() -> str:
         return [
             name,
             num(np.mean([SCORES[lab]["between blocks"]["removal"] for lab in labels])),
-            num(np.mean([left(lab, FULL) for lab in labels])),
-            num(np.mean([left(lab, ANS1) for lab in labels])),
-            num(np.mean([left(lab, OTH1) for lab in labels])),
+            num(np.mean([raw(lab, FULL) for lab in labels])),
+            num(np.mean([raw(lab, ANS1) for lab in labels])),
+            num(np.mean([raw(lab, OTH1) for lab in labels])),
             num(np.mean([e1_share(lab) for lab in labels])),
             num(np.mean([ren(lab, "not") for lab in labels])),
         ]
@@ -421,16 +457,16 @@ def routes_table() -> str:
         [
             "run",
             "removal ↑",
-            "left ↓",
-            "left, answers cleared",
-            "left, others cleared",
+            "raw ↑",
+            "raw, answers cleared",
+            "raw, others cleared",
             "e₁ share",
             "non-fitting, off-axis",
         ],  # fmt: skip
         rows,
-        """**The low runs beside the rest.** Removal under the edit between blocks; the share of the way to the target
-        null left on `difference` under the full e₁ edit with no baseline ("left"), alone and with the whole state also
-        cleared at slice 1 at the example answers or at the other example positions (the route edits of the low-runs re-analysis); at slice 3, the share
+        """**The low runs beside the rest.** Removal under the edit between blocks; raw removal (the same with no
+        baseline subtracted) under the full e₁ edit, alone and with the whole state also cleared at slice 1 at the
+        example answers or at the other example positions (the route edits of the low-runs re-analysis); at slice 3, the share
         of the difference between the mean states of fitting and non-fitting example answers that lies along e₁; and
         the mean coordinate of the non-fitting answers along the off-axis direction that separates the two (after
         taking out e₁ and renormalizing).""",
@@ -438,7 +474,7 @@ def routes_table() -> str:
 
 
 LOW_COUNTS = {g: len(low_runs(g)) for g in GROUPS}
-ANS_LOWS = [lab for lab in LOW_LABELS if left(lab, ANS1) < 0.5 * left(lab, FULL)]
+ANS_LOWS = [lab for lab in LOW_LABELS if 1 - raw(lab, ANS1) < 0.5 * (1 - raw(lab, FULL))]
 OTH_LOWS = [lab for lab in LOW_LABELS if lab not in ANS_LOWS]
 LOW_SEED_N = len({lab.rsplit("-s", 1)[1] for lab in LOW_LABELS})
 MID_SEED_N = len({lab.rsplit("-s", 1)[1] for g in MID for lab in GROUPS[g]})
@@ -457,7 +493,7 @@ Zeroing e₁ in the weights removes `difference` from the anchored model about a
 
 The edit of record projects e₁ out of the stream between blocks, at run time. [Gradient routing and SGTM](/docs/m2/d2.3/gr-comparison.md) deliver their models with the concept already removed from the weights, and the relearning round of that comparison starts from zeroed, trainable weights.
 
-The anchored model has a weight form of the edit too: weight ablation zeroes e₁ in every matrix that reads from or writes to the stream. It was tried on *red* in D2.1 but never on the recipe of record.
+The anchored model has a weight form of the edit too: weight ablation zeroes e₁ in every matrix that reads from or writes to the stream. It was tried on *red* in D2.1, but never on `difference` with the recipe of record.
 
 Weight ablation also reaches the mid-block state: each block writes to the stream twice, with its attention and then its MLP, and that state sits between the two. The [mid-block-edit](/docs/m2/mid-block-edit/report.py) experiment found that the attention of block 1 puts e₁ on every op there, and that an edit at the mid-block states spills. Nothing in training keeps that state clear, since the anchor and anti terms act only between blocks.
 """
@@ -532,7 +568,7 @@ The term does both. With the anti term at the mid-block states, the attention of
 
 α after the attention of block 1 is what the term asks for, so it shows that the term works, not how much that matters. Spill does not follow α among the runs: the two mid-block runs that spill have the lowest and the highest α of their conditions. And no condition puts the term on blocks 2 to 4 alone, so block 1 is shown to be enough, but not shown to be where it matters.
 
-On the runs that are not low (E3), both weight ablation and the edit between blocks remove about as much as the edit between blocks does on the recipe, and the task scores look the same. The edit at the mid-block states also removes about as much on all but one of those runs: on mid-anti-b1-s926 it removes little, as it does on two recipe runs in E1.
+On the runs that are not low, both weight ablation and the edit between blocks remove about as much as the edit between blocks does on the recipe, and the task scores look the same. The edit at the mid-block states also removes about as much on all but one of those runs: on mid-anti-b1-s926 it removes little, as it does on two recipe runs in E1.
 
 The three conditions look alike here. Pooling the pull over two mid-block states as well (`mid-both`) adds nothing we can see, and the anti term at block 1 alone (`{B1}`) does as well as at every block. That fits, without proving, the account from the mid-block-edit experiment, in which the attention of block 1 is what puts e₁ on every op. On one `{B1}` run the edit between blocks goes just over the criterion (0.021), the only mid-block run where it does.
 
