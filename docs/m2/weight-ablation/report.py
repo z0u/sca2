@@ -1,0 +1,569 @@
+# ruff: noqa: B018
+# title: Weight ablation, and the anchor at the mid-block states
+
+# An exploratory study. `experiment.py` beside this script scores weight ablation of e₁ along every coordinate axis on
+# the stored recipe of record (fixed-confirm, seeds 712 to 719) and on new runs at seeds 920 to 923: the recipe again,
+# as a control, and the recipe with the anchor and anti terms acting at the mid-block states too.
+
+import json
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+import experiment as ex
+from mini.lit import memo
+from mini.store import project_store
+from mini.vis import figure_html, light_dark, themed
+
+# --- The stored results ---------------------------------------------------------------------------------------
+
+
+def fetch_json(ref: str) -> Any:
+    store = project_store()
+    art = store.get_refs([ref]).get(ref)
+    assert art is not None, f"not published: {ref}"
+    with tempfile.TemporaryDirectory() as tmp:
+        return json.loads(Path(store.get(art, Path(tmp) / "results.json")).read_text())
+
+
+ABLATION = {r["label"]: r for r in fetch_json(ex.ABLATION_REF)["runs"]}
+EDITS = {r["label"]: r for r in fetch_json(ex.EDITS_REF)["runs"]}
+TRAJ: dict[str, dict] = fetch_json(ex.TRAJ_REF)
+ROUTES = {r["label"]: r for r in fetch_json(ex.ROUTES_REF)["runs"]}
+EVIDENCE = {r["label"]: r for r in fetch_json(ex.EVIDENCE_REF)["runs"]}
+STORED_EDITS = {f"fixed-s{r['model_seed']}": r for r in fetch_json(ex.mbe.RESULTS_REF)["runs"]}
+OPS: tuple[str, ...] = tuple(ex.OP_NAMES)
+D = OPS.index(ex.ANCHORED_OP)
+OTHER = [o for o in range(len(OPS)) if o != D]
+CRITERION = 0.02  # the selectivity criterion of the D2.2 design
+E1 = 0  # the anchored axis, in code
+SUBSTEPS: list[str] = ex.mbe.SUBSTEPS
+SUBSTEP_TICK = ["emb", *(f"{p} {i}" for i in range(1, ex.N_LAYER + 1) for p in ("attn", "mlp"))]
+A1 = SUBSTEPS.index("attn1")
+NEW_SEEDS = list(ex.SEEDS)
+
+GROUPS: dict[str, list[str]] = {
+    "recipe": [f"fixed-s{s}" for s in ex.STORED_SEEDS] + [f"recipe-s{s}" for s in NEW_SEEDS],
+    "mid-anti": [f"mid-anti-s{s}" for s in NEW_SEEDS],
+    "mid-both": [f"mid-both-s{s}" for s in NEW_SEEDS],
+    "mid-anti-b1": [f"mid-anti-b1-s{s}" for s in NEW_SEEDS + list(ex.B1_SEEDS)],
+}
+GROUPS = {g: [lab for lab in labels if lab in ABLATION] for g, labels in GROUPS.items()}
+GROUPS = {g: labels for g, labels in GROUPS.items() if labels}
+MID = [g for g in GROUPS if g != "recipe"]
+
+
+def net_of(drop) -> np.ndarray:
+    """The drop under the e₁ intervention less the median drop along the other axes: *drop* is (axes, ops), e₁ first."""
+    drop = np.asarray(drop)
+    return drop[E1] - np.median(drop[1:], axis=0)
+
+
+def scores(drop, clean, null) -> dict[str, Any]:
+    net = net_of(drop)
+    worst = OTHER[int(net[OTHER].argmax())]
+    return {"removal": float(net[D] / (clean[D] - null[D])), "spill": float(net[worst]), "op": OPS[worst]}
+
+
+def edit_record(label: str) -> dict:
+    return STORED_EDITS[label] if label.startswith("fixed-") else EDITS[label]
+
+
+INTERVENTIONS = ["between blocks", "mid-block", "weight ablation"]
+
+
+def score_of(label: str, how: str) -> dict[str, Any]:
+    if how == "weight ablation":
+        r = ABLATION[label]
+        return scores(r["drop"], r["clean"], r["null"])
+    r = edit_record(label)
+    return scores(r["drop"][how], r["clean"], r["null"])
+
+
+SCORES = {lab: {h: score_of(lab, h) for h in INTERVENTIONS} for g in GROUPS.values() for lab in g}
+
+
+def removal(group: str, how: str) -> np.ndarray:
+    return np.array([SCORES[lab][how]["removal"] for lab in GROUPS[group]])
+
+
+def spill(group: str, how: str) -> np.ndarray:
+    return np.array([SCORES[lab][how]["spill"] for lab in GROUPS[group]])
+
+
+def over(group: str, how: str) -> int:
+    return int((spill(group, how) > CRITERION).sum())
+
+
+LOW = 0.75  # removal under the edit between blocks below which a run counts as low; the recipe runs all sit above 0.83
+
+
+def low_runs(group: str) -> list[str]:
+    return [lab for lab in GROUPS[group] if SCORES[lab]["between blocks"]["removal"] < LOW]
+
+
+def ok_runs(group: str) -> list[str]:
+    return [lab for lab in GROUPS[group] if SCORES[lab]["between blocks"]["removal"] >= LOW]
+
+
+def ablation_median(label: str) -> np.ndarray:
+    """The median drop per op under weight ablation along the axes other than e₁."""
+    return np.median(np.asarray(ABLATION[label]["drop"])[1:], axis=0)
+
+
+def alignment(label: str, site: str, ops: str) -> np.ndarray:
+    return np.asarray(edit_record(label)["alignment"]["clean"][site][ops])
+
+
+def eem_end(label: str) -> np.ndarray:
+    return np.asarray(TRAJ[label]["traj"]["eem_per_op"][-1])
+
+
+def num(v: float, spec: str = ".2f") -> str:
+    """A number with a typographic minus, and no sign on one that prints as zero."""
+    half = 0.5 * 10 ** -int(spec[-2])
+    return f"{0.0 if abs(v) < half else v:{spec}}".replace("-", "−")
+
+
+def rng(values, spec: str = ".2f") -> str:
+    v = np.asarray(list(values), float)
+    return f"{num(v.min(), spec)} to {num(v.max(), spec)}"
+
+
+def fmt(values, spec: str = ".2f") -> str:
+    v = np.asarray(list(values), float)
+    return f"{num(float(v.mean()), spec)} ({rng(v, spec)})"
+
+
+def table_html(head: list[str], rows: list[list[str]], caption: str) -> str:
+    def code(c: str) -> str:
+        return re.sub(r"`([^`]+)`", r"<code>\1</code>", c)
+
+    head, rows = [code(h) for h in head], [[code(c) for c in r] for r in rows]
+    ths = "".join(f"<th{' class=num' if i else ''}>{h}</th>" for i, h in enumerate(head))
+    body = "".join(
+        "<tr>" + "".join(f"<td{' class=num' if i else ''}>{c}</td>" for i, c in enumerate(r)) + "</tr>" for r in rows
+    )
+    table = f'<table class="report-table dense"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    return figure_html(table, caption=caption, class_="report-figure")
+
+
+# Theme inks are functions: `light_dark` picks by the theme active when it is called.
+
+
+def ink(group: str) -> str:
+    return {
+        "recipe": light_dark("#555", "#bbb"),
+        "mid-anti": light_dark("#1f6fb4", "#7ab8f0"),
+        "mid-both": light_dark("#6c3483", "#c39bd3"),
+        "mid-anti-b1": light_dark("#1e8449", "#7dcea0"),
+    }[group]
+
+
+def ghost() -> str:
+    return light_dark("#00000030", "#ffffff30")
+
+
+def shade() -> str:
+    return light_dark("#00000010", "#ffffff14")
+
+
+MARKER = {"recipe": "o", "mid-anti": "^", "mid-both": "D", "mid-anti-b1": "v"}
+
+
+def dots(ax, data: dict[str, list[float]], lows: dict[str, list[bool]]) -> None:
+    """One column per condition: the seed range as a thin bar, each run as a faded point (hollow for a low run), and
+    the mean over the runs that are not low as the condition marker.
+    """
+    for i, (g, v) in enumerate(data.items()):
+        v = np.asarray(v)
+        low = np.asarray(lows[g], bool)
+        jitter = np.linspace(-0.14, 0.14, len(v)) if len(v) > 1 else np.zeros(1)
+        ax.plot([i, i], [v.min(), v.max()], color=ink(g), lw=3, alpha=0.18, solid_capstyle="butt")
+        ax.scatter(i + jitter[~low], v[~low], s=10, color=ink(g), alpha=0.55, lw=0, marker=MARKER[g])
+        ax.scatter(i + jitter[low], v[low], s=12, facecolor="none", edgecolor=ink(g), lw=0.7, marker=MARKER[g])
+        if (~low).any():
+            ax.plot([i], [v[~low].mean()], marker=MARKER[g], color=ink(g), ms=6, mec=light_dark("white", "black"))
+    ax.set_xticks(range(len(data)), list(data), fontsize=7)
+    ax.set_xlim(-0.5, len(data) - 0.5)
+    ax.tick_params(labelsize=7)
+    ax.spines[["top", "right"]].set_visible(False)
+
+
+# --- E1: weight ablation on the recipe of record --------------------------------------------------------------
+
+
+@memo
+def recipe_draw(removal: dict, spill: dict, alt_text: str) -> str:
+    @themed(
+        name="weight-ablation-recipe",
+        alt_text=alt_text,
+        caption="""
+            **Removal and spill on the recipe of record under three interventions on e₁**, one point per run
+            (twelve runs), with the seed range as a bar and the seed mean as the large marker. Both are net of the
+            median over the other 63 axes of the run. **Left:** removal, as a share of the way to the target null.
+            **Right:** the largest spill on another op; the dashed line is the selectivity criterion.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        fig, axes = plt.subplots(1, 2, figsize=(5.6, 2.4), layout="constrained")
+        for ax, data in zip(axes, (removal, spill), strict=True):
+            for i, (_how, v) in enumerate(data.items()):
+                v = np.asarray(v)
+                jitter = np.linspace(-0.14, 0.14, len(v))
+                ax.plot([i, i], [v.min(), v.max()], color=ink("recipe"), lw=3, alpha=0.18, solid_capstyle="butt")
+                ax.scatter(i + jitter, v, s=10, color=ink("recipe"), alpha=0.55, lw=0)
+                ax.plot([i], [v.mean()], "o", color=ink("recipe"), ms=6, mec=light_dark("white", "black"))
+            ax.set_xticks(range(len(data)), [h.replace(" ", "\n", 1) for h in data], fontsize=7)
+            ax.set_xlim(-0.5, len(data) - 0.5)
+            ax.tick_params(labelsize=7)
+            ax.spines[["top", "right"]].set_visible(False)
+        axes[0].set_ylabel("removal", fontsize=8)
+        axes[0].set_ylim(0, 1)
+        axes[1].set_ylabel("worst spill", fontsize=8)
+        axes[1].axhline(CRITERION, color=ghost(), lw=0.8, ls="--")
+        return fig
+
+    return _plot()
+
+
+def recipe_figure() -> str:
+    alt = (
+        "Two dot plots over three interventions on the recipe of record: the edit between blocks, the edit at the "
+        "mid-block states, and weight ablation. Removal has seed means "
+        f"{', '.join(num(removal('recipe', h).mean()) for h in INTERVENTIONS)}; spill passes the criterion on "
+        f"{', '.join(f'{over("recipe", h)} of {len(GROUPS["recipe"])}' for h in INTERVENTIONS)} runs."
+    )
+    return recipe_draw(
+        {h: removal("recipe", h).tolist() for h in INTERVENTIONS},
+        {h: spill("recipe", h).tolist() for h in INTERVENTIONS},
+        alt,
+    )
+
+
+def recipe_table() -> str:
+    rows = []
+    for lab in GROUPS["recipe"]:
+        s = SCORES[lab]
+        rows.append(
+            [
+                lab.replace("fixed-s", "").replace("recipe-s", ""),
+                *(num(s[h]["removal"]) for h in INTERVENTIONS),
+                *(num(s[h]["spill"], ".3f") for h in INTERVENTIONS),
+                f"`{s['weight ablation']['op']}`",
+            ]
+        )
+    return table_html(
+        ["seed", *(f"removal, {h} ↑" for h in INTERVENTIONS), *(f"spill, {h} ↓" for h in INTERVENTIONS), "worst op"],
+        rows,
+        """**Each recipe run.** Removal and the largest spill on another op under each intervention, net of the
+        median over the other 63 axes of the run, and the op that weight ablation spills on most. Seeds 712 to 719
+        are fixed-confirm's runs; 920 to 923 are the control trained here.""",
+    )
+
+
+MEDIAN_ABL = np.array([ablation_median(lab) for lab in GROUPS["recipe"]])  # (runs, ops)
+LD = [OPS.index("lighten"), OPS.index("darken")]
+STORED_MEDIAN_EDIT = np.array(
+    [np.median(np.asarray(edit_record(lab)["drop"]["between blocks"])[1:], axis=0) for lab in GROUPS["recipe"]]
+)
+RAW_ABL_OTHER = np.array([np.asarray(ABLATION[lab]["drop"])[E1, OTHER].max() for lab in GROUPS["recipe"]])
+
+# --- E2: the anti term at the mid-block states ----------------------------------------------------------------------
+
+
+def attn1_other(label: str) -> float:
+    """α after the attention of block 1, at the example answers of the contexts of the other ops."""
+    return float(alignment(label, "example answers", "other")[A1])
+
+
+def attn1_diff(label: str) -> float:
+    return float(alignment(label, "example answers", "difference")[A1])
+
+
+@memo
+def mid_draw(attn: dict, removal: dict, spill: dict, lows: dict, alt_text: str) -> str:
+    @themed(
+        name="weight-ablation-mid",
+        alt_text=alt_text,
+        caption="""
+            **What the mid-block terms change**, one column per condition and one point per run (hollow: a low run,
+            E3), with the seed range as a bar and the mean over the runs that are not low as the large marker.
+            **Left:** α after the attention of block 1, at the example answers of the other ops. **Middle:** removal
+            under weight ablation. **Right:** the largest spill on another op under weight ablation; the dashed line
+            is the selectivity criterion.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        fig, axes = plt.subplots(1, 3, figsize=(6.4, 2.5), layout="constrained")
+        for ax, data in zip(axes, (attn, removal, spill), strict=True):
+            dots(ax, data, lows)
+            ax.set_xticks(range(len(data)), [g.replace("-", "-\n", 1) for g in data], fontsize=6.5)
+        axes[0].set_ylabel("α after attention 1, other ops", fontsize=8)
+        axes[0].set_ylim(bottom=0)
+        axes[1].set_ylabel("removal, weight ablation", fontsize=8)
+        axes[1].set_ylim(-0.1, 1)
+        axes[2].set_ylabel("worst spill, weight ablation", fontsize=8)
+        axes[2].axhline(CRITERION, color=ghost(), lw=0.8, ls="--")
+        return fig
+
+    return _plot()
+
+
+def is_low(label: str) -> bool:
+    return SCORES[label]["between blocks"]["removal"] < LOW
+
+
+def mid_figure() -> str:
+    alt = (
+        "Three dot plots over four conditions: the recipe and the three mid-block conditions. After the attention of "
+        f"block 1, α on the other ops averages {num(np.mean([attn1_other(lab) for lab in GROUPS['recipe']]))} on the "
+        "recipe and "
+        + ", ".join(f"{num(np.mean([attn1_other(lab) for lab in GROUPS[g]]))} on {g}" for g in MID)
+        + ". Weight ablation spills past the criterion on "
+        + ", ".join(f"{over(g, 'weight ablation')} of {len(GROUPS[g])} runs of {g}" for g in GROUPS)
+        + "."
+    )
+    return mid_draw(
+        {g: [attn1_other(lab) for lab in GROUPS[g]] for g in GROUPS},
+        {g: removal(g, "weight ablation").tolist() for g in GROUPS},
+        {g: spill(g, "weight ablation").tolist() for g in GROUPS},
+        {g: [is_low(lab) for lab in GROUPS[g]] for g in GROUPS},
+        alt,
+    )
+
+
+def mid_table() -> str:
+    rows = []
+    for g in GROUPS:
+        ok = ok_runs(g)
+        rows.append(
+            [
+                f"`{g}`",
+                str(len(GROUPS[g])),
+                num(np.mean([attn1_other(lab) for lab in GROUPS[g]])),
+                *(num(np.mean([SCORES[lab][h]["removal"] for lab in ok])) if ok else "–" for h in INTERVENTIONS),
+                *(f"{over(g, h)}" for h in INTERVENTIONS),
+                f"{len(low_runs(g))}",
+            ]
+        )
+    return table_html(
+        [
+            "condition",
+            "runs",
+            "α after attention 1, other ops",
+            *(f"removal, {h} ↑" for h in INTERVENTIONS),
+            *(f"runs over the spill criterion, {h} ↓" for h in INTERVENTIONS),
+            "low runs ↓",
+        ],
+        rows,
+        """**Each condition.** α after the attention of block 1 at the example answers of the other ops (mean over
+        runs); removal under each intervention, as the mean over the runs that are not low; how many runs spill past
+        the criterion under each; and how many runs are low (E3). The recipe has twelve runs, eight of them
+        fixed-confirm's.""",
+    )
+
+
+B1 = "mid-anti-b1"
+MID_LOWS = sum(len(low_runs(g)) for g in MID)
+MID_N = sum(len(GROUPS[g]) for g in MID)
+MID_OVER = sum(over(g, "weight ablation") for g in MID)
+
+
+# --- E3: runs where the edit removes less ---------------------------------------------------------------------------
+
+NEW_LABELS = [lab for g in GROUPS.values() for lab in g if lab in ROUTES]
+LOW_LABELS = [lab for lab in NEW_LABELS if is_low(lab)]
+NORMAL_LABELS = [lab for lab in NEW_LABELS if not is_low(lab)]
+
+
+def left(label: str, edit: str) -> float:
+    """The share of the way to the target null that is left on `difference` under a route edit (`routes_one`)."""
+    return 1.0 - float(ROUTES[label]["edits"][edit][D])
+
+
+FULL = "full"
+ANS1 = "full and answers cleared, slice 1"
+OTH1 = "full and other example positions cleared, slice 1"
+
+
+def e1_share(label: str, s: str = "3") -> float:
+    return float(EVIDENCE[label]["slices"][s]["e1_share_of_mean_difference"])
+
+
+def ren(label: str, cls: str) -> float:
+    return float(EVIDENCE[label]["slices"]["3"]["renormalized_coordinate"][cls])
+
+
+def routes_table() -> str:
+    def row(name: str, labels: list[str]) -> list[str]:
+        return [
+            name,
+            num(np.mean([SCORES[lab]["between blocks"]["removal"] for lab in labels])),
+            num(np.mean([left(lab, FULL) for lab in labels])),
+            num(np.mean([left(lab, ANS1) for lab in labels])),
+            num(np.mean([left(lab, OTH1) for lab in labels])),
+            num(np.mean([e1_share(lab) for lab in labels])),
+            num(np.mean([ren(lab, "not") for lab in labels])),
+        ]
+
+    rows = [row(f"{lab}", [lab]) for lab in LOW_LABELS]
+    rows.append(row(f"the other {len(NORMAL_LABELS)} new runs (mean)", NORMAL_LABELS))
+    return table_html(
+        [
+            "run",
+            "removal, between blocks ↑",
+            "left after the full edit ↓",
+            "left, answers also cleared at slice 1",
+            "left, other example positions also cleared at slice 1",
+            "e₁ share of the evidence, slice 3",
+            "non-fitting answers along the off-axis direction, slice 3",
+        ],
+        rows,
+        """**The low runs beside the rest.** Removal under the edit between blocks; the share of the way to the target
+        null left on `difference` under the full e₁ edit with no baseline, alone and with the whole state also
+        cleared at the example answers or at the other example positions at slice 1 (low-runs' route edits); the share
+        of the difference between the mean states of fitting and non-fitting example answers that lies along e₁; and
+        the mean coordinate of the non-fitting answers along the off-axis direction that separates the two (after
+        taking out e₁ and renormalizing).""",
+    )
+
+
+LOW_COUNTS = {g: len(low_runs(g)) for g in GROUPS}
+ANS_LOWS = [lab for lab in LOW_LABELS if left(lab, ANS1) < 0.5 * left(lab, FULL)]
+OTH_LOWS = [lab for lab in LOW_LABELS if lab not in ANS_LOWS]
+EXTREME = min(LOW_LABELS, key=lambda lab: SCORES[lab]["between blocks"]["removal"])
+
+# %%
+
+r"""
+# Weight ablation, and the anchor at the mid-block states
+
+/// tip |
+<!-- lede -->
+Zeroing e₁ in the weights removes `difference` from the anchored model about as well as the edit does, but on most runs it also costs another op. Training with the anchor and anti terms at the states inside each block as well makes the weight ablation selective. That version of the recipe, though, leaves the op off e₁ on some runs, so the trade is reliability for selectivity.
+///
+
+The edit of record projects e₁ out of the stream between blocks, at run time. [Gradient routing and SGTM](/docs/m2/d2.3/gr-comparison.md) deliver their models with the concept already removed from the weights, and the relearning round of that comparison starts from zeroed, trainable weights. The anchored model has a weight form of the edit too: weight ablation zeroes e₁ in every matrix that reads from or writes to the stream. It was tried on *red* in D2.1 but never on the recipe of record.
+
+There was a reason to expect trouble. Each block writes to the stream twice, first with its attention and then with its MLP, and weight ablation reaches the state between the two (the mid-block state) as well as the slices between blocks. The [mid-block-edit](/docs/m2/mid-block-edit/report.py) experiment found that the attention of block 1 puts e₁ on every op there, and that an edit at the mid-block states spills. Nothing in training keeps that state clear, since the anchor and anti terms act only between blocks.
+
+This report scores weight ablation on the recipe of record, then trains the recipe with the terms acting at the mid-block states too, at four seeds per condition, and scores the same interventions on those runs.
+"""
+
+# %%
+
+rf"""
+## Observations
+
+- [Weight ablation on the recipe of record (E1)](#weight-ablation-on-the-recipe-of-record-e1): weight ablation removes the op nearly as well as the edit between blocks, but spills past the criterion on {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} runs, as the edit at the mid-block states does.
+- [The anti term at the mid-block states (E2)](#the-anti-term-at-the-mid-block-states-e2): with the anti term at the mid-block states, the attention of block 1 writes much less e₁ on the other ops, and weight ablation stays within the criterion on nearly every run.
+- [Runs where the edit removes less (E3)](#runs-where-the-edit-removes-less-e3): the mid-block conditions leave {MID_LOWS} of {MID_N} runs where every intervention removes much less of the op, against none of the recipe runs. In those runs the readers lean on evidence off e₁.
+
+## Scope and method
+
+This is an exploratory study, with no preregistration and no gate. It covers twelve runs of the recipe of record (`τ_ℓ fixed`): the eight of [fixed-confirm](/docs/m2/fixed-confirm/report.py) at seeds 712 to 719, and four trained here at seeds 920 to 923 as a control. Beside them are runs of the recipe with the mid-block terms added, at the same four seeds, and four more (924 to 927) for `mid-anti-b1`. A seed shares its initialization, batches, and labels across conditions, but runs at one seed with slightly different settings soon drift apart (the paired-runs experiment), so conditions are compared as samples. Four or eight runs per condition can show a pattern that holds on most runs, and cannot pin down a rate.
+
+The mid-block state of a block is the stream after its attention step and before its MLP step. The conditions add terms there:
+
+- `mid-anti` puts the anti term on the mid-block state of every block. Its weight at each one lies halfway between the weights of the slices on either side, on the depth falloff of the recipe.
+- `mid-both` adds the mid-block states of blocks 2 and 3, which lie between the slices it pools, to the pool of the pull as well.
+- `mid-anti-b1` puts the anti term on the mid-block state of block 1 alone.
+
+Weight ablation zeroes e₁ in the embedding and readout tables, in the input of the attention and MLP of every block, and in their outputs, then puts each shortened weight vector back on the sphere, as nGPT keeps them. Along any other axis it is the same with that axis in place of e₁. The edits are mid-block-edit's: the full e₁ projection at every position, between blocks or at the mid-block states. Every score uses the 14,000 held-out contexts of ex-2.2.21, 2,000 per op.
+
+## The measurements
+
+Removal
+:   The drop in the score on `difference` under an intervention along e₁, less the median drop under the same intervention along each of the other 63 axes of the run, as a share of the way from the clean score to the target null. Higher means more of the op removed.
+
+Spill
+:   The largest drop on another op under the intervention, net of the same median baseline. The selectivity criterion of the D2.2 design is {CRITERION}.
+
+α
+:   Alignment with e₁: the e₁ component of the unit-norm state, averaged over the three example answers of a context, on the clean pass.
+"""
+
+# %%
+
+rf"""
+## Weight ablation on the recipe of record (E1)
+
+Does weight ablation remove `difference` from the recipe of record, and what does it cost the other ops? The main measure is spill, with removal beside it; both are compared with the two edits on the same runs.
+
+{recipe_figure()}
+
+It removes the op nearly as well as the edit between blocks, but spill passes the criterion on {over("recipe", "weight ablation")} of the {len(GROUPS["recipe"])} runs, against {over("recipe", "between blocks")} for the edit between blocks. The op it costs most varies from run to run. Weight ablation looks like the edit at the mid-block states, which spills on {over("recipe", "mid-block")} runs, and that fits how it works: it clears e₁ at every point along the stream, inside the blocks included.
+
+The baseline is about the same as for the edits: weight ablation along an axis other than e₁ costs `lighten` and `darken` about {num(MEDIAN_ABL[:, LD].mean())}, as the edit between blocks along another axis does ({num(STORED_MEDIAN_EDIT[:, LD].mean())}). With no baseline, the worst drop on another op under weight ablation along e₁ is {fmt(RAW_ABL_OTHER, ".3f")}.
+
+{recipe_table()}
+"""
+
+# %%
+
+rf"""
+## The anti term at the mid-block states (E2)
+
+If the spill under weight ablation comes from the e₁ that the attention of block 1 writes on every op, then keeping that state clear in training should make the ablation selective. The main measure is again spill under weight ablation, with α after the attention of block 1 beside it to show whether the term did its job.
+
+{mid_figure()}
+
+It does both. With the anti term at the mid-block states, the attention of block 1 writes much less e₁ on the other ops, and weight ablation spills past the criterion on {MID_OVER} of the {MID_N} mid-block runs, against {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} on the recipe. The edit at the mid-block states becomes selective too. On the runs that are not low (E3), every intervention removes about as much as the edit between blocks does on the recipe, and the task scores look the same as on the recipe.
+
+The three conditions look alike here. Pooling the pull over two mid-block states as well (`mid-both`) adds nothing we can see, and the anti term at block 1 alone (`{B1}`) does as well as at every block. That fits the account from the mid-block-edit experiment, in which the state after the attention of block 1 is where e₁ sits on every op.
+
+{mid_table()}
+"""
+
+# %%
+
+rf"""
+## Runs where the edit removes less (E3)
+
+Some mid-block runs stood out in E2: every intervention, the edit between blocks included, removes much less of the op on them. We call a run low when the edit between blocks removes less than {LOW} of the op (every recipe run here removes more than 0.83). Is that more common with the mid-block terms, and what do those runs read the op from?
+
+{routes_table()}
+
+The low runs come from every mid-block condition: {", ".join(f"{LOW_COUNTS[g]} of {len(GROUPS[g])} for `{g}`" for g in MID)}, against {LOW_COUNTS["recipe"]} of {len(GROUPS["recipe"])} for the recipe. Taken as samples, {MID_LOWS} of {MID_N} against none of {len(GROUPS["recipe"])} is unlikely by chance (a one-sided Fisher exact test gives about 0.04), and the direction is the same in all three conditions, so the mid-block anti term seems to make low runs more likely. The rate itself is not pinned down: sixteen runs say only that it is well above what the recipe showed here. One run, {EXTREME}, is the extreme case, with no removal at all.
+
+The writer side of a low run looks like that of the others. α at the example answers is about as high, the share of the evidence along e₁ is about the same, and the non-fitting answers sit as far along the off-axis direction. The difference is in what the readers use. After the full e₁ edit, much of the op is still there on a low run and almost none on the others. On {len(ANS_LOWS)} of the {len(LOW_LABELS)} low runs, also clearing the example answers at slice 1 takes most of what is left away, so the readers take the op from the off-axis part of the answer states, as in the low runs of the low-runs re-analysis. On the other {len(OTH_LOWS)} ({", ".join(OTH_LOWS)}), clearing the answers leaves most of it in place and clearing the other example positions takes it away, so their readers take the op from somewhere else in the examples.
+
+We have no account of why the mid-block anti term makes this more likely. It changes what the attention of block 1 writes, and the readers of the op are attention heads in the later blocks, so the term may change which cue the readers settle on early in training, when the low-runs re-analysis found that runs which later differ have already parted.
+"""
+
+# %%
+
+r"""
+## Discussion
+
+On the recipe of record, weight ablation removes the op, but it is not selective on most runs. That fits what weight ablation reaches. It clears e₁ everywhere along the stream, and the attention of block 1 writes e₁ on every op in a state the anchor and anti terms never see. Compared on weight ablation, the recipe of record would look worse than it does under the edit between blocks.
+
+Keeping that state clear in training fixes the selectivity. The anti term at the mid-block state of block 1 is enough, and the runs where it works remove the op about as well under weight ablation as under the edit. So the anchored model can have a hook-free form, with the axis zeroed in the weights.
+
+The cost is reliability. More of the mid-block runs end with readers that take the op from off e₁, and then no intervention on e₁ removes it, whatever form it takes. These low runs look like those of the low-runs re-analysis, whose readers settle on an off-axis cue that nothing in training sees. The geometric terms shape where the writer puts the op and leave the readers free. If that holds, a term that acts on the readers, such as the gradient masks of gradient routing, would be the natural complement, and the mid-block anti term might then come at no cost.
+
+These results hold for this four-block model and one schedule. We did not tune the weight of the mid-block term: it follows the depth falloff of the recipe, and a lighter one might keep the selectivity with fewer low runs.
+"""
+
+# %%
+
+r"""
+## References
+
+[mid-block-edit](/docs/m2/mid-block-edit/report.py)
+:   Adding mid-block sites to the e₁ edit gains no removal and spills on half the runs of the recipe of record, since the attention of block 1 writes e₁ on every op there.
+
+[fixed-confirm](/docs/m2/fixed-confirm/report.py)
+:   The pool over slices 1 to 3 with $\tau_\ell$ fixed keeps the anchor on all eight runs at seeds 712 to 719 and was adopted as the recipe of record.
+
+[paired-runs](/docs/m2/paired-runs/report.py)
+:   Pairing runs by seed helps little unless they branch from a shared stored state, since runs that share a seed but differ slightly in their settings soon drift apart.
+
+[low-runs](/docs/m2/low-runs/report.py)
+:   The evidence that an example fits `difference` has a part along e₁ and a part along one off-axis direction, and the runs where the edit removes less are the ones whose readers lean on the off-axis part.
+"""

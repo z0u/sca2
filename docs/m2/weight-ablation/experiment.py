@@ -22,6 +22,7 @@ Conditions (`CONDITIONS`), each the recipe of record with the mid-block terms ad
 - `mid-both`: the anti term at every mid-block state, its hold on the depth falloff halfway between the slices around
   it, and the pull's pool over slices 1 to 3 widened to the mid-block states of blocks 2 and 3, which lie between them;
 - `mid-anti`: the anti term at the mid-block states alone, with the pull as it is;
+- `mid-anti-b1`: the anti term at the mid-block state of block 1 alone, where the attention writes e₁ on every op;
 - `recipe`: neither, so the recipe of record as it stands, trained by the same loop at the same seeds (the step is the
   anchored step value for value, and the batches and labels are the same at a seed), as a control for the seeds.
 
@@ -73,6 +74,8 @@ EPOCHS = fc.EPOCHS
 STORED_SEEDS: tuple[int, ...] = mbe.SEEDS
 """`τ_ℓ fixed` at 712 to 719, fixed-confirm's confirmation runs, which mid-block-edit scored."""
 SEEDS: tuple[int, ...] = (920, 921, 922, 923)
+B1_SEEDS: tuple[int, ...] = (924, 925, 926, 927)
+"""More seeds for `mid-anti-b1` alone, to count its low runs."""
 """Apart from the seeds of D2.2 (704 to 743), the final comparison (744 on), and the fixed-draw and masking runs (900
 and 901)."""
 KEEP: tuple[int, ...] = (16, 32, 64, 128, 256)
@@ -82,11 +85,13 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "mid-both": {"mid_anti": True, "mid_pull": (2, 3)},
     "mid-anti": {"mid_anti": True, "mid_pull": ()},
     "recipe": {"mid_anti": False, "mid_pull": ()},
+    "mid-anti-b1": {"mid_anti": True, "mid_pull": (), "mid_blocks": (1,)},
 }
 """Each condition: whether the anti term acts at the mid-block states (holds from `sca.midblock.mid_holds` on the
-recipe's falloff), and which blocks' mid-block states join the pull's pool."""
+recipe's falloff), at which blocks' mid-block states it acts (`mid_blocks`, every block when absent; the others get a
+hold of zero), and which blocks' mid-block states join the pull's pool."""
 
-STAGE_CONDITIONS: tuple[str, ...] = ("mid-both", "mid-anti", "recipe")
+STAGE_CONDITIONS: tuple[str, ...] = ("mid-both", "mid-anti", "recipe", "mid-anti-b1")
 """The conditions trained so far."""
 
 BUDGET_USD = 2
@@ -99,6 +104,8 @@ KEPT_REF = PREFIX + "/kept/{label}"
 TRAJ_REF = PREFIX + "/trajectories"
 ABLATION_REF = PREFIX + "/ablation"
 EDITS_REF = PREFIX + "/edits"
+ROUTES_REF = PREFIX + "/routes"
+EVIDENCE_REF = PREFIX + "/evidence"
 
 
 def label_of(condition: str, seed: int, epochs: int = EPOCHS) -> str:
@@ -242,7 +249,9 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, anchor_slices, 
 
     holds = tuple(anti["hold"])
     if condition["mid_anti"]:
-        anti = anti | {"hold": holds + mid_holds(holds)}
+        blocks = condition.get("mid_blocks", tuple(range(1, N_LAYER + 1)))
+        mid = tuple(h if b in blocks else 0.0 for b, h in enumerate(mid_holds(holds), start=1))
+        anti = anti | {"hold": holds + mid}
     _, metrics, traj = train_midblock(
         config,
         corpus_dir,
@@ -302,15 +311,21 @@ def design() -> dict[str, Any]:
         "epochs": EPOCHS,
         "stored_seeds": list(STORED_SEEDS),
         "seeds": list(SEEDS),
-        "conditions": {k: {"mid_anti": v["mid_anti"], "mid_pull": list(v["mid_pull"])} for k, v in CONDITIONS.items()},
+        "conditions": {
+            k: {"mid_anti": v["mid_anti"], "mid_pull": list(v["mid_pull"]), "mid_blocks": list(v.get("mid_blocks", ()))}
+            for k, v in CONDITIONS.items()
+        },
         "anti_holds": list(sps.FALLOFF_HOLDS),
         "keep": list(KEEP),
         "mid_block_edits": {k: {"slices": list(sl), "mid": list(mid)} for k, (sl, mid) in mbe.EDITS.items()},
     }
 
 
-def publish(meta: list[dict], trained: list[dict], ablated: list[dict], edits: list[dict]) -> dict:
-    """Every new run's checkpoints and trajectory, and the weight ablation and edit scores of every run, by label."""
+def publish(meta: list[dict], trained: list[dict], ablated: list[dict], edits: list[dict], routes: list[dict],
+            evidence: list[dict]) -> dict:  # fmt: skip
+    """Every new run's checkpoints and trajectory, the weight ablation and edit scores of every run, and the low-runs
+    route and evidence measurements of every new run, by label.
+    """
     import json
 
     from mini.store import get, put, set_ref
@@ -335,6 +350,12 @@ def publish(meta: list[dict], trained: list[dict], ablated: list[dict], edits: l
 
     set_ref(ABLATION_REF, put(rows(ablated, "ablation"), name=f"{NAME}-ablation.json"))
     set_ref(EDITS_REF, put(rows(edits, "edits"), name=f"{NAME}-edits.json"))
+
+    def inline(results: list[dict]) -> bytes:
+        return json.dumps({"design": design(), "runs": [by_label[r["label"]] | r for r in results]}).encode()
+
+    set_ref(ROUTES_REF, put(inline(routes), name=f"{NAME}-routes.json"))
+    set_ref(EVIDENCE_REF, put(inline(evidence), name=f"{NAME}-evidence.json"))
     return {"n_trained": len(trained), "n_ablated": len(ablated), "n_edits": len(edits)}
 
 
@@ -365,6 +386,8 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = STAGE_CONDITIONS, seeds: tuple[i
         except Pending as p:
             waiting.append(p)
     rows = rows_of(resolved["meta"], conditions, seeds, epochs)
+    if stored and "mid-anti-b1" in conditions:
+        rows += rows_of(resolved["meta"], ("mid-anti-b1",), B1_SEEDS, epochs)
     n = len(rows)
     stride = [
         max(1, round(sps.TRAJ_STRIDE_EPOCHS * ex2222.ex2217.epoch_length_of(resolved["meta"].total_tokens, r["config"])))
@@ -390,10 +413,18 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = STAGE_CONDITIONS, seeds: tuple[i
     checkpoints = [t["checkpoint"] for t in done]
     labels = [m["label"] for m in new_meta]
     holdout = [resolved["holdout"]] * n
+    extra: dict[str, list[dict]] = {}
     try:
         new_ablated = ctx.map(ablate_one, checkpoints, holdout, labels, role="measure")
     except Pending as p:
         waiting.append(p)
+    for fn, sink in ((fd.lo.routes_one, "routes"), (fd.lo.evidence_one, "evidence")):
+        # The low-runs measurements: where what the full edit leaves behind reaches the reader, and the off-axis
+        # direction that separates fitting from non-fitting examples.
+        try:
+            extra[sink] = ctx.map(fn, checkpoints, holdout, labels, role="measure")
+        except Pending as p:
+            waiting.append(p)
     edits = ctx.map(mbe.measure_one, checkpoints, holdout, labels, role="measure")
     if waiting:
         raise waiting[0]
@@ -401,7 +432,7 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = STAGE_CONDITIONS, seeds: tuple[i
     meta = stored_meta + new_meta
     if not publishes:
         return {"labels": labels, "n_ablated": len(ablated), "n_edits": len(edits)}
-    return ctx.run(publish, meta, done, ablated, edits, role="prep")
+    return ctx.run(publish, meta, done, ablated, edits, extra["routes"], extra["evidence"], role="prep")
 
 
 def smoke(ctx: Ctx) -> dict:
