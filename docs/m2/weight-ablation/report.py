@@ -262,7 +262,7 @@ def recipe_table() -> str:
         rows,
         """**Each recipe run.** Removal and the largest spill on another op under each intervention, net of the
         median over the other 63 axes of the run, and the op that weight ablation spills on most. Seeds 712 to 719
-        are fixed-confirm's runs; 920 to 923 are the control trained here.""",
+        are the runs of fixed-confirm; 920 to 923 are the control trained here.""",
     )
 
 
@@ -364,7 +364,7 @@ def mid_table() -> str:
         """**Each condition.** α after the attention of block 1 at the example answers of the other ops (mean over
         runs); removal under each intervention, as the mean over the runs that are not low; how many runs spill past
         the criterion under each; and how many runs are low (E3). The recipe has twelve runs, eight of them
-        fixed-confirm's.""",
+        from fixed-confirm.""",
     )
 
 
@@ -399,6 +399,7 @@ def ren(label: str, cls: str) -> float:
     return float(EVIDENCE[label]["slices"]["3"]["renormalized_coordinate"][cls])
 
 
+# No figure beside this table: five low runs against one mean row, with columns on different scales, read best as numbers.
 def routes_table() -> str:
     def row(name: str, labels: list[str]) -> list[str]:
         return [
@@ -426,7 +427,7 @@ def routes_table() -> str:
         rows,
         """**The low runs beside the rest.** Removal under the edit between blocks; the share of the way to the target
         null left on `difference` under the full e₁ edit with no baseline, alone and with the whole state also
-        cleared at the example answers or at the other example positions at slice 1 (low-runs' route edits); the share
+        cleared at the example answers or at the other example positions at slice 1 (the route edits of the low-runs re-analysis); the share
         of the difference between the mean states of fitting and non-fitting example answers that lies along e₁; and
         the mean coordinate of the non-fitting answers along the off-axis direction that separates the two (after
         taking out e₁ and renormalizing).""",
@@ -448,7 +449,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-Zeroing e₁ in the weights removes `difference` from the anchored model about as well as the edit does, but on most runs it also costs another op. Training with the anti term also acting inside the blocks makes the weight ablation selective. But with that term, some runs end with the model reading the op from off e₁, and there no intervention on e₁ removes it. So the term may trade reliability for selectivity.
+Zeroing e₁ in the weights removes `difference` from the anchored model about as well as the edit does, but on most runs it also costs another op. Training with the anti term also acting inside the blocks makes the weight ablation selective. But with that term, some runs end with the model reading the op from off e₁, and on those runs no intervention on e₁ removes it. So the term may trade reliability for selectivity.
 ///
 
 The edit of record projects e₁ out of the stream between blocks, at run time. [Gradient routing and SGTM](/docs/m2/d2.3/gr-comparison.md) deliver their models with the concept already removed from the weights, and the relearning round of that comparison starts from zeroed, trainable weights.
@@ -528,7 +529,7 @@ It does both. With the anti term at the mid-block states, the attention of block
 
 α after the attention of block 1 is what the term asks for, so it shows that the term works, not how much that matters. Among the runs, α does not sort spill: the two mid-block runs that spill have the lowest and the highest α of their conditions. And no condition puts the term on blocks 2 to 4 alone, so block 1 is shown to be enough, but not shown to be where it matters.
 
-On the runs that are not low (E3), weight ablation and the edit between blocks remove about as much as the edit between blocks does on the recipe, and the task scores look the same. The edit at the mid-block states also removes about as much on all but one of those runs: on mid-anti-b1-s926 it removes little, as it does on two recipe runs in E1.
+On the runs that are not low (E3), both weight ablation and the edit between blocks remove about as much as the edit between blocks does on the recipe, and the task scores look the same. The edit at the mid-block states also removes about as much on all but one of those runs: on mid-anti-b1-s926 it removes little, as it does on two recipe runs in E1.
 
 The three conditions look alike here. Pooling the pull over two mid-block states as well (`mid-both`) adds nothing we can see, and the anti term at block 1 alone (`{B1}`) does as well as at every block. That fits, without proving, the account from the mid-block-edit experiment, in which the state after the attention of block 1 is where e₁ sits on every op. On one `{B1}` run the edit between blocks goes just over the criterion (0.021), the only mid-block run where it does.
 
@@ -570,7 +571,7 @@ On the recipe of record, weight ablation removes the op but is not selective on 
 
 The anti term at the mid-block states fixes the selectivity on these runs, and the term at block 1 alone is enough. The runs where it works remove the op about as well under weight ablation as under the edit. So the anchored model can have a hook-free form, with the axis zeroed in the weights.
 
-The cost may be reliability. More of the mid-block runs end with readers that take the op from off e₁, and then no intervention on e₁ removes it, whatever form it takes. These low runs look like those of the low-runs re-analysis, whose readers settle on an off-axis cue that nothing in training sees. The geometric terms shape where the writer puts the op and leave the readers free. So if the low runs are a reader problem, a term that acts on the readers, as the gradient masks of gradient routing do, would address what these terms leave open.
+The cost may be reliability. More of the mid-block runs end with readers that take the op from off e₁, and then no intervention on e₁ removes it, whatever form it takes. These low runs look like those of the low-runs re-analysis. The geometric terms shape where the writer puts the op and leave the readers free. So if the low runs are a reader problem, a term that acts on the readers, as the gradient masks of gradient routing do, would address what these terms leave open.
 
 These results hold for this four-block model and one schedule. We did not tune the weight of the mid-block term: it follows the depth falloff of the recipe, and a lighter one might keep the selectivity with fewer low runs.
 """
