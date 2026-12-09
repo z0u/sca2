@@ -1,8 +1,8 @@
 """Masking scout: GR on e₁ and SGTM in the anchor's setting, a few runs at a time.
 
 The harness for the exploratory steps of the GR comparison (`docs/m2/d2.3/gr-comparison.md`). Each condition trains
-the recipe of record's config, batches and schedules with one fixed draw of labels at 1/50 (as the fixed labels
-experiment drew them), and swaps the anchor's terms for gradient masks:
+the recipe of record's config, batches and schedules with one fixed draw of labels (as the fixed labels experiment
+drew them, at the condition's rate), and swaps the anchor's terms for gradient masks:
 
 - `gr-e1`: GR on e₁ (`sca.routing.RouteSpec`). A labelled context's gradient reaches the residual stream at slices 1
   to 3 only along e₁, shared over its positions and slices by the anchor's pooling temperatures; on every other
@@ -11,9 +11,14 @@ experiment drew them), and swaps the anchor's terms for gradient masks:
   a retain-labelled context (1 in 10 of the other ops' contexts) runs with them off.
 
 Each finished run is scored on the held-out set, per op: exact match on the clean pass, with e₁ projected out at
-every slice (the anchor's edit), and with the set-aside parts removed (SGTM's).
+every slice (the anchor's edit), and with the set-aside parts removed (SGTM's), at four doses, beside the same
+removal of each other head with a group of eight units of its own (the reference removals) and the target null.
+
+The exploration goes a step at a time (`STEPS`): each step names the runs it adds, and `STAGE` picks how far to go, so
+the runs of earlier steps are memo hits.
 
     MINI_PROFILE=dev bin/mini run docs/m2/masking-scout/experiment.py --app modal   # STAGE = "smoke"
+    bin/mini run docs/m2/masking-scout/experiment.py --app modal --budget 2h        # STAGE = "step1", ...
     bin/mini status masking-scout
 """
 
@@ -54,8 +59,8 @@ OP_NAMES = fl.OP_NAMES
 ANCHORED_OP = fl.ANCHORED_OP
 K = fl.K
 EPOCHS = fl.EPOCHS
-RATE = fl.DEFAULT_RATE
-"""The fixed draw at 1/50, as the fixed labels experiment's main runs."""
+RATES: dict[str, float] = fl.RATES | {"r2": 0.5, "r1": 1.0}
+"""The fixed draw's rates by tag: the fixed labels experiment's (1/50, 1/25, 1/10), 1 in 2, and every context."""
 RETAIN_RATE = 0.1
 """SGTM's retain labels: one in ten of the other ops' contexts, drawn once per run."""
 RETAIN_SALT = 51
@@ -63,12 +68,31 @@ RETAIN_SALT = 51
 SEEDS: tuple[int, ...] = (900, 901)
 """Apart from the seeds of D2.2 (704 to 743) and of the final comparison (744 on)."""
 
+_SGTM: dict[str, Any] = {"method": "set-aside", "heads": (0,), "units": tuple(range(8)), "retain_rate": RETAIN_RATE}
+"""SGTM as published, scaled to this model: one head and eight MLP units (3%) set aside in every block."""
+
 CONDITIONS: dict[str, dict[str, Any]] = {
-    "gr-e1": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0},
-    "sgtm": {"method": "set-aside", "heads": (0,), "units": tuple(range(8)), "retain_rate": RETAIN_RATE},
+    "gr-e1": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0, "rate": "r50"},
+    "sgtm": _SGTM | {"rate": "r50"},
+    "sgtm-r2": _SGTM | {"rate": "r2"},
+    "sgtm-r1": _SGTM | {"rate": "r1"},
 }
 
+STEPS: dict[str, tuple[tuple[str, int], ...]] = {
+    "step1": (("sgtm-r2", 900), ("sgtm-r2", 901), ("sgtm-r1", 900)),
+}
+"""The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
+
+DOSES = (0.25, 0.5, 0.75, 1.0)
+"""The doses of SGTM's removal that are scored; spill is the largest drop on another op at any of them."""
+UNITS_PER_HEAD = 8
+
 BUDGET_USD = 2
+"""Per step."""
+
+PREFIX = "reports/m2/masking-scout"
+CHECKPOINT_REF = PREFIX + "/checkpoints/{label}"
+RESULTS_REF = PREFIX + "/results"
 
 
 def label_of(condition: str, seed: int, epochs: int = EPOCHS) -> str:
@@ -94,7 +118,7 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
     from sca.data.named_colors import WordTokenizer
     from sca.data.ops import PALETTE
     from sca.intervention import Subspace, logits_at, projection
-    from sca.routing import retain_draw
+    from sca.routing import SetAside, remove_set_aside, retain_draw
     from mini.store import get, put
 
     workdir = get_data_dir() / "runs" / label
@@ -139,19 +163,27 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
     identity = projection(Subspace.axis(config.model.n_embd), 0.0)
     eq_role = ex2216.query_role(K, ex2216.QUERY_EQ)
     extra: dict[str, list] = {"alpha_anchored": [], "alpha_other": [], "eem_per_op": []}
+    method = method_of(condition)
+    if isinstance(method, SetAside):
+        extra["eem_per_op_removed"] = []
+
+    def eem_of(model) -> list[float]:
+        p = ex2216._color_probs(logits_at(model, sub_ho.tokens, identity, (), eq_role), color_ids)
+        eem = ex2216._match(table, probe_ctx, p)
+        return [round(float(eem[sub_ho.op_ids == o].mean()), 4) for o in range(n_ops)]
 
     def on_record(_index: int, model) -> None:
         cos = alignment(model, probe_tokens)  # (L1, N, T)
         extra["alpha_anchored"].append(np.round(cos[:, weights > 0].mean(1), 4).tolist())
         extra["alpha_other"].append(np.round(cos[:, weights == 0].mean(1), 4).tolist())
-        p = ex2216._color_probs(logits_at(model, sub_ho.tokens, identity, (), eq_role), color_ids)
-        eem = ex2216._match(table, probe_ctx, p)
-        extra["eem_per_op"].append([round(float(eem[sub_ho.op_ids == o].mean()), 4) for o in range(n_ops)])
+        extra["eem_per_op"].append(eem_of(model))
+        if isinstance(method, SetAside):
+            extra["eem_per_op_removed"].append(eem_of(remove_set_aside(model, method)))
 
     _, metrics, traj = train_routed(
         config,
         corpus_dir,
-        method=method_of(condition),
+        method=method,
         label_p=spec,
         probe_tokens=probe_tokens,
         probe_weights=weights,
@@ -177,8 +209,10 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
 
 
 def score_one(checkpoint, condition: dict, holdout, label: str) -> dict:
-    """Expected exact match per op on the whole held-out set: clean (`clean`), with e₁ projected out at every slice and
-    position (`edit_e1`), and with the set-aside parts removed (`remove`, SGTM only).
+    """Expected exact match per op on the whole held-out set: clean (`clean`), at the target null for the anchored op
+    (`null`), and with e₁ projected out at every slice and position (`edit_e1`). For SGTM also with the set-aside
+    parts removed at each of `DOSES` (`remove`, doses by ops), and with each other head and a group of eight units of
+    its own removed in full (`reference`, heads by ops): what removing that much of the model costs wherever it is.
     """
     from sca.compute.model import load_checkpoint
     from sca.data.named_colors import WordTokenizer
@@ -206,42 +240,97 @@ def score_one(checkpoint, condition: dict, holdout, label: str) -> dict:
     identity = projection(Subspace.axis(width), 0.0)
     edit = projection(Subspace.axis(width), 1.0)
 
-    def per_op(m, op, slices) -> list[float]:
-        p = ex2216._color_probs(logits_at(m, ho.tokens, op, slices, eq_role), color_ids)
-        x = ex2216._match(table, ctx, p)
+    def by_op(x: np.ndarray) -> list[float]:
         return [round(float(x[ho.op_ids == o].mean()), 5) for o in range(len(OP_NAMES))]
 
-    out = {
+    def per_op(m, op, slices) -> list[float]:
+        p = ex2216._color_probs(logits_at(m, ho.tokens, op, slices, eq_role), color_ids)
+        return by_op(ex2216._match(table, ctx, p))
+
+    null_post = ex2216._target_null(P, table, ctx, ho.posterior, OP_NAMES.index(ANCHORED_OP))
+    out: dict[str, Any] = {
         "label": label,
         "ops": list(OP_NAMES),
         "clean": per_op(model, identity, ()),
+        "null": by_op(np.asarray(P.expected_match(table, ctx, null_post))),
         "edit_e1": per_op(model, edit, every),
     }
     method = method_of(condition)
     if isinstance(method, SetAside):
-        out["remove"] = per_op(remove_set_aside(model, method), identity, ())
+        out["doses"] = list(DOSES)
+        out["remove"] = [per_op(remove_set_aside(model, method, d), identity, ()) for d in DOSES]
+        n_head = model.transformer.blocks[0].attn.n_head
+        others = [h for h in range(n_head) if h not in method.heads]
+        out["reference_heads"] = others
+        out["reference"] = [
+            per_op(
+                remove_set_aside(
+                    model,
+                    SetAside(
+                        heads=(h,),
+                        units=tuple(range(UNITS_PER_HEAD * h, UNITS_PER_HEAD * (h + 1))),
+                        blocks=method.blocks,
+                    ),
+                ),
+                identity,
+                (),
+            )
+            for h in others
+        ]
     return out
 
 
-def rows_of(meta, conditions: tuple[str, ...], seeds: tuple[int, ...], epochs: int) -> list[dict]:
-    """One row per (condition, seed): the fixed labels experiment's row at the seed (config, schedules), with the
-    condition's masks in place of the terms.
+def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: list[dict]) -> dict:
+    """Every run's checkpoint, trajectory and scores, under this experiment's refs."""
+    import json
+
+    from mini.store import put, set_ref
+
+    runs = {}
+    for r, d, t, s in zip(rows, draws, trained, scored, strict=True):
+        set_ref(CHECKPOINT_REF.format(label=r["label"]), t["checkpoint"])
+        runs[r["label"]] = {
+            "kind": r["kind"],
+            "condition": r["condition"],
+            "model_seed": r["model_seed"],
+            "n_labelled": d["n_labelled"],
+            "n_anchored": d["n_anchored"],
+            "n_retain": t["n_retain"],
+            "traj": t["traj"],
+            "val_loss": t["val_loss"],
+            "train_loss": t["train_loss"],
+            "score": s,
+        }
+    body = {"ops": list(OP_NAMES), "anchored_op": ANCHORED_OP, "doses": list(DOSES), "runs": runs}
+    set_ref(RESULTS_REF, put(json.dumps(body).encode(), name=f"{NAME}-results.json"))
+    return {"labels": list(runs)}
+
+
+def rows_of(meta, runs: tuple[tuple[str, int], ...], epochs: int) -> list[dict]:
+    """One row per (condition, seed) in *runs*: the fixed labels experiment's row at the seed (config, schedules),
+    with the condition's masks in place of the terms.
     """
-    base = {r["model_seed"]: r for r in fl.rows_of(meta, [(RATE, s) for s in seeds], None, epochs)}
-    return [
-        base[s] | {"kind": c, "condition": CONDITIONS[c], "label": label_of(c, s, epochs)}
-        for c in conditions
-        for s in seeds
-    ]
+    seeds = sorted({s for _, s in runs})
+    base = {r["model_seed"]: r for r in fl.rows_of(meta, [(fl.DEFAULT_RATE, s) for s in seeds], None, epochs)}
+    return [base[s] | {"kind": c, "condition": CONDITIONS[c], "label": label_of(c, s, epochs)} for c, s in runs]
 
 
-def run(ctx: Ctx, conditions: tuple[str, ...] = tuple(CONDITIONS), seeds: tuple[int, ...] = SEEDS[:1],
-        epochs: int = EPOCHS) -> dict:  # fmt: skip
+def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publishes: bool = True) -> dict:
+    """Draw each run's labels at its rate, train it to *epochs*, score it, and publish every run so far."""
     resolved = ctx.run(ex2222.resolve_reused, [], role="prep")
-    draws = ctx.map(fl.draw_labels, [resolved["labels"]] * len(seeds), list(seeds), [fl.RATES[RATE]] * len(seeds), role="prep")  # fmt: skip
-    by_seed = dict(zip(seeds, draws, strict=True))
-    rows = rows_of(resolved["meta"], conditions, seeds, epochs)
+    rows = rows_of(resolved["meta"], runs, epochs)
     n = len(rows)
+    draw_keys = sorted({(r["model_seed"], r["condition"]["rate"]) for r in rows})
+    draws = ctx.map(
+        fl.draw_labels,
+        [resolved["labels"]] * len(draw_keys),
+        [s for s, _ in draw_keys],
+        [RATES[t] for _, t in draw_keys],
+        ["" if t == fl.DEFAULT_RATE else f"-{t}" for _, t in draw_keys],
+        role="prep",
+    )
+    by_key = dict(zip(draw_keys, draws, strict=True))
+    row_draws = [by_key[r["model_seed"], r["condition"]["rate"]] for r in rows]
     stride = [
         max(1, round(fc.sps.TRAJ_STRIDE_EPOCHS * ex2222.ex2217.epoch_length_of(resolved["meta"].total_tokens, r["config"])))
         for r in rows
@@ -253,7 +342,7 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = tuple(CONDITIONS), seeds: tuple[
         [r["anchor"] for r in rows],
         [r["anti"] for r in rows],
         [resolved["corpus"]] * n,
-        [by_seed[r["model_seed"]]["labels"] for r in rows],
+        [d["labels"] for d in row_draws],
         [resolved["probes"]] * n,
         [resolved["holdout"]] * n,
         stride,
@@ -269,20 +358,28 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = tuple(CONDITIONS), seeds: tuple[
         [r["label"] for r in rows],
         role="measure",
     )
-    return {"runs": [{"label": s["label"], "clean": s["clean"], "edit_e1": s["edit_e1"], "remove": s.get("remove")} for s in scored]}  # fmt: skip
+    if not publishes:
+        return {"runs": [{k: s.get(k) for k in ("label", "clean", "null", "edit_e1", "remove")} for s in scored]}
+    return ctx.run(publish, rows, row_draws, done, scored, role="prep")
 
 
 def smoke(ctx: Ctx) -> dict:
-    """Both conditions at one seed for eight epochs, scored."""
-    return run(ctx, epochs=8)
+    """Both methods at one seed for eight epochs, scored but not published."""
+    return run(ctx, (("gr-e1", SEEDS[0]), ("sgtm-r2", SEEDS[0])), epochs=8, publishes=False)
 
 
-STAGE = "smoke"
-"""Which entry `main` runs."""
+def upto(step: str) -> tuple[tuple[str, int], ...]:
+    """The runs of *step* and of every step before it."""
+    names = list(STEPS)
+    return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
+
+
+STAGE = "step1"
+"""Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
 def main(ctx: Ctx) -> dict:
-    return {"smoke": smoke, "run": run}[STAGE](ctx)
+    return smoke(ctx) if STAGE == "smoke" else run(ctx, upto(STAGE))
 
 
 COMPUTE = fl.COMPUTE
