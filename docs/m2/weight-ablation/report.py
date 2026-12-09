@@ -338,6 +338,7 @@ def mid_figure() -> str:
 
 
 def mid_table() -> str:
+    shown = ["between blocks", "weight ablation"]
     rows = []
     for g in GROUPS:
         ok = ok_runs(g)
@@ -346,8 +347,8 @@ def mid_table() -> str:
                 f"`{g}`",
                 str(len(GROUPS[g])),
                 num(np.mean([attn1_other(lab) for lab in GROUPS[g]])),
-                *(num(np.mean([SCORES[lab][h]["removal"] for lab in ok])) if ok else "–" for h in INTERVENTIONS),
-                *(f"{over(g, h)}" for h in INTERVENTIONS),
+                *(num(np.mean([SCORES[lab][h]["removal"] for lab in ok])) if ok else "–" for h in shown),
+                *(f"{over(g, h)}" for h in shown),
                 f"{len(low_runs(g))}",
             ]
         )
@@ -355,16 +356,18 @@ def mid_table() -> str:
         [
             "condition",
             "runs",
-            "α after attention 1, other ops",
-            *(f"removal, {h} ↑" for h in INTERVENTIONS),
-            *(f"runs over the spill criterion, {h} ↓" for h in INTERVENTIONS),
-            "low runs ↓",
-        ],
+            "α, attn 1",
+            "removal, edit ↑",
+            "removal, ablation ↑",
+            "spill, edit ↓",
+            "spill, ablation ↓",
+            "low ↓",
+        ],  # fmt: skip
         rows,
         """**Each condition.** α after the attention of block 1 at the example answers of the other ops (mean over
-        runs); removal under each intervention, as the mean over the runs that are not low; how many runs spill past
-        the criterion under each; and how many runs are low (E3). The recipe has twelve runs, eight of them
-        from fixed-confirm.""",
+        runs); removal under the edit between blocks and under weight ablation, as the mean over the runs that are
+        not low; how many runs spill past the criterion under each; and how many runs are low (E3). The recipe has
+        twelve runs, eight of them from fixed-confirm.""",
     )
 
 
@@ -412,22 +415,22 @@ def routes_table() -> str:
             num(np.mean([ren(lab, "not") for lab in labels])),
         ]
 
-    rows = [row(f"{lab}", [lab]) for lab in LOW_LABELS]
-    rows.append(row(f"the other {len(NORMAL_LABELS)} new runs (mean)", NORMAL_LABELS))
+    rows = [row(f"`{lab}`", [lab]) for lab in LOW_LABELS]
+    rows.append(row(f"other {len(NORMAL_LABELS)} (mean)", NORMAL_LABELS))
     return table_html(
         [
             "run",
-            "removal, between blocks ↑",
-            "left after the full edit ↓",
-            "left, answers also cleared at slice 1",
-            "left, other example positions also cleared at slice 1",
-            "e₁ share of the evidence, slice 3",
-            "non-fitting answers along the off-axis direction, slice 3",
-        ],
+            "removal ↑",
+            "left ↓",
+            "left, answers cleared",
+            "left, others cleared",
+            "e₁ share",
+            "non-fitting, off-axis",
+        ],  # fmt: skip
         rows,
         """**The low runs beside the rest.** Removal under the edit between blocks; the share of the way to the target
-        null left on `difference` under the full e₁ edit with no baseline, alone and with the whole state also
-        cleared at the example answers or at the other example positions at slice 1 (the route edits of the low-runs re-analysis); the share
+        null left on `difference` under the full e₁ edit with no baseline ("left"), alone and with the whole state also
+        cleared at slice 1 at the example answers or at the other example positions (the route edits of the low-runs re-analysis); at slice 3, the share
         of the difference between the mean states of fitting and non-fitting example answers that lies along e₁; and
         the mean coordinate of the non-fitting answers along the off-axis direction that separates the two (after
         taking out e₁ and renormalizing).""",
@@ -525,7 +528,7 @@ If the spill under weight ablation comes from the e₁ that the attention of blo
 
 {mid_figure()}
 
-The term does both. With the anti term at the mid-block states, the attention of block 1 writes much less e₁ on the other ops, and weight ablation spills past the criterion on {MID_OVER} of the {MID_N} mid-block runs, against {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} on the recipe. The edit at the mid-block states becomes selective too.
+The term does both. With the anti term at the mid-block states, the attention of block 1 writes much less e₁ on the other ops, and weight ablation spills past the criterion on {MID_OVER} of the {MID_N} mid-block runs, against {over("recipe", "weight ablation")} of {len(GROUPS["recipe"])} on the recipe. The edit at the mid-block states becomes selective too, spilling past the criterion on {sum(over(g, "mid-block") for g in MID)} of the {MID_N} runs, against {over("recipe", "mid-block")} of {len(GROUPS["recipe"])}.
 
 α after the attention of block 1 is what the term asks for, so it shows that the term works, not how much that matters. Spill does not follow α among the runs: the two mid-block runs that spill have the lowest and the highest α of their conditions. And no condition puts the term on blocks 2 to 4 alone, so block 1 is shown to be enough, but not shown to be where it matters.
 
