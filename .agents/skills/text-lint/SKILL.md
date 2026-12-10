@@ -25,10 +25,18 @@ is a feature, not a confound
 is a feature
 </corrected-example>
 
+Cleft sentences ("X is what Y", "What Y is X") split one clause into two to stress X. Say it in one clause:
+
 <anti-example>
 What transfers from M1 is the shape of the schedule.
 </anti-example><corrected-example>
 The shape of the schedule transfers from M1.
+</corrected-example>
+
+<anti-example>
+The term is what places the op at this rate.
+</anti-example><corrected-example>
+The term places the op at this rate.
 </corrected-example>
 
 <anti-example>

@@ -29,6 +29,7 @@ Anti-patterns:
 - Set-piece lead-ins that announce a hedge or a question ("We hold this loosely:", "One question stays open:"); give the reason, or ask the question
 - Digits where a word gives the size ("added little"), and more than one kind of number in a paragraph
 - A trailing clause that restates what the sentence already said
+- Cleft sentences ("The term is what places the op", "What transfers is the shape"); say "The term places the op"
 
 ## Pacing and structure
 
