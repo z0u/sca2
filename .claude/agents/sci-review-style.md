@@ -30,7 +30,7 @@ Hold one question: **can a fresh reader follow it?** Assume the numbers and clai
     - Every figure has alt text that does more than restate the caption.
     - The prose refers to each figure and table and says what to look at.
 
-4. **Check the reading order.** A reader arriving cold meets the question, and what they need to parse a result, before the results. The lede says which way it came out, and hasn't grown into a second conclusion; the discussion hasn't grown into a second results section. Headings name what their sections now contain. Nothing is said in two sections; where something is, say what in the structure makes it repeat, since the structure is what the lead can change.
+4. **Check the reading order.** A reader arriving cold meets the question, and what they need to parse a result, before the results. The lede says which way it came out, and hasn't grown into a second conclusion; the discussion hasn't grown into a second results section. Headings name what their sections now contain. Nothing is said in two sections; where something is, say what in the structure makes it repeat, since the lead can change the structure.
 
 5. **Retell it.** Once your edits are done, explain the report back in plain words, as you would to a colleague: what was found, what each number means, and what we make of it. Where your explanation and the index under the lede or the discussion differ, the report probably needs to say something more plainly. Point to the sentence.
 

@@ -7,7 +7,7 @@ argument-hint: <document> [section] [line range]
 
 We're doing science, so we need rigor, but we also need to move fast: a little imprecision is an acceptable price for speed.
 
-This is the quick, inline pass: run it as you write, or when asked to lint a document, with whatever context you already have. In a report's style review it runs after the `prose-simplifier` and `report-restructure` agents (see the `sci-review-style` agent), and the `report-restructure` agent spec carries the rules this lint borrows from.
+This is the quick, inline pass: run it as you write, or when asked to lint a document, with whatever context you already have. In a report's style review it runs after the `prose-simplifier` and `report-restructure` agents (see the `sci-review-style` agent), and the `report-restructure` agent spec has the rules this lint borrows from.
 
 By default, our docs and reports contain a lot of text that could be described as "fluff". Examples below, with bad text between `anti-example` tags, and better text (if any) between `corrected-example` tags. Rule of thumb: just say it straight.
 
@@ -63,7 +63,7 @@ This is navel-gazing, and can be cut without replacement:
 - We ask two questions:
 </anti-example list>
 
-These are verbal/writing tics. Some are bombastic can just be removed; others need replacement:
+These are verbal/writing tics. Some are bombastic and can be removed; others need replacement:
 
 <anti-example list>
 - hedge

@@ -46,9 +46,9 @@ Lab notes, written up: a findings log for someone who knows the apparatus.
 
 ## What to cut
 
-- A framing, motivation, caveat or result the document states elsewhere. Say it once, where it first carries weight.
+- A framing, motivation, caveat or result the document states elsewhere. Say it once, where it first matters.
 - Sentences that narrate what the text is about to do. "We ask two questions:", "That distribution feeds a new measurement", "Capacity is worth a sentence". Start on the content.
-- A threshold or value re-quoted in prose when the adjacent table or figure already carries it.
+- A threshold or value re-quoted in prose when the adjacent table or figure already shows it.
 - Re-hedging in a later paragraph something already hedged where it was measured.
 - Words that add emphasis rather than information: "exact", "directly", "genuine", "crucial", "Furthermore", "In conclusion".
 - Contrastive tails that restate a claim as its negation: "is a feature, not a confound" → "is a feature"; "either track, not both" → "either track".
