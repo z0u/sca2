@@ -47,14 +47,18 @@ def spread(
         return "–"
     lo, med, hi = float(v.min()), float(np.median(v)), float(v.max())
 
-    def cell(x: float) -> str:
+    def cell(x: float, hang: bool = True) -> str:
         text = number(x, spec)
+        if hang:  # the stylesheet hangs a bound's minus into the gap before it
+            text = text.replace("−", '<span class="minus">−</span>')
         return f"<strong>{text}</strong>" if strong is not None and strong(x) else text
 
     if v.size == 1:
-        return f'<span class="spread">{cell(med)}<span class="spread-bounds" aria-hidden="true"></span></span>'
+        return (
+            f'<span class="spread">{cell(med, hang=False)}<span class="spread-bounds" aria-hidden="true"></span></span>'
+        )
     title = html.escape(f"median {number(med, spec)}, min {number(lo, spec)}, max {number(hi, spec)}, over {v.size}")
-    return f'<span class="spread" title="{title}">{cell(med)}{_bounds(cell(hi), cell(lo))}</span>'
+    return f'<span class="spread" title="{title}">{cell(med, hang=False)}{_bounds(cell(hi), cell(lo))}</span>'
 
 
 def spread_key(over: str = "runs", lead: str = "Each value is") -> str:

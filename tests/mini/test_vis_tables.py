@@ -16,7 +16,7 @@ def test_spread_is_the_median_with_max_over_min():
 def test_spread_bolds_the_numbers_past_a_threshold():
     html = spread([-0.01, 0.0, 0.03], strong=lambda v: v > 0.02)
     assert "<sup><strong>0.03</strong></sup>" in html
-    assert "<sub>−0.01</sub>" in html
+    assert '<sub><span class="minus">−</span>0.01</sub>' in html
     assert html.count("<strong>") == 1
 
 
