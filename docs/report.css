@@ -152,6 +152,32 @@ main.lit :is(h2, h3) > mark.verdict {
   opacity: 0.6;
   font-size: 0.85em;
 }
+/* A value over runs, `mini.vis.spread`: the median, then the max stacked over the min,
+ * small. The bounds box has a floor on its width, and a single run gets an empty one, so
+ * values line up down a right-aligned column. Two lines at 0.7em fit in one line of
+ * text, so a row of spreads is no taller than a row of plain numbers. */
+.spread {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.spread-bounds {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  min-width: 3em;
+  margin-left: 0.15em;
+  font-size: 0.7em;
+  line-height: 1;
+  text-align: left;
+}
+.spread-key .spread-bounds {
+  min-width: 0;
+}
+.spread-bounds :is(sup, sub) {
+  vertical-align: baseline;
+  font-size: inherit;
+  line-height: inherit;
+}
 .report-table tr.ref :is(th, td) {
   opacity: 0.65;
 }
