@@ -930,3 +930,12 @@ class TestSharedGlossary:
         md.write_text("---\nshared-glossary: no\n---\n" + self.BODY)
         with pytest.raises(ValueError, match="use on or off"):
             render(md, out_dir=project / "out")
+
+
+def test_an_arrow_holds_to_the_word_before_it():
+    from mini.lit.page import render_fragment
+
+    out = render_fragment('| removal ↑ |\n|--|\n| 1 |\n\n<span title="a ↑">b</span>\n\n```\nx ↑\n```')
+    assert 'removal\u00a0<span class="dir">↑</span>' in out
+    assert 'title="a ↑"' in out
+    assert "x ↑" in out

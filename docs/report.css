@@ -152,6 +152,49 @@ main.lit :is(h2, h3) > mark.verdict {
   opacity: 0.6;
   font-size: 0.85em;
 }
+/* A value over runs, `mini.vis.spread`: the median, then the max stacked over the min,
+ * small and faded so the eye lands on the median. The bounds box has a floor on its
+ * width, and a single run gets an empty one, so values line up down a right-aligned
+ * column. A bound's minus sign hangs into the gap before it, so its digits line up
+ * with those of a positive bound. Two lines at 0.65em fit in one line of text, so a
+ * row of spreads is no taller than a row of plain numbers. */
+.spread {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.spread-bounds {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  position: relative;
+  top: -0.2em; /* `middle` sits the pair a little below the centre of the digits */
+  min-width: 3em;
+  margin-left: 0.4em;
+  font-size: 0.65em;
+  line-height: 1;
+  text-align: left;
+  opacity: 0.75;
+}
+.spread-key .spread-bounds {
+  min-width: 0;
+  margin-left: 0.15em;
+}
+.spread-bounds :is(sup, sub) {
+  vertical-align: baseline;
+  font-size: inherit;
+  line-height: inherit;
+}
+.spread-bounds .minus {
+  display: inline-block;
+  width: 0;
+  direction: rtl;
+}
+/* A direction arrow (`mini.lit` wraps each ↑ and ↓ in `.dir`) ends a right-aligned
+ * header with its stem, not its side bearing, on the column edge. */
+.report-table th .dir,
+main.lit table th .dir {
+  margin-right: -0.45ex;
+}
 .report-table tr.ref :is(th, td) {
   opacity: 0.65;
 }

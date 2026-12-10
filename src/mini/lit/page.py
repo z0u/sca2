@@ -159,7 +159,21 @@ def to_html(text: str, *, notes: bool = True, glossary: dict[str, Term] | None =
     With *notes*, footnotes are also placed beside the text that cites them, and the first use per section of each term in the document's own glossary or the shared *glossary* carries its definition (:mod:`mini.lit.notes`).
     """
     md = _converter(NotesExtension(glossary) if notes else None)
-    return _show_marks(expand_toc(md.convert(_hide_marks(text)), md.toc_tokens))  # ty: ignore[unresolved-attribute]
+    return hold_arrows(_show_marks(expand_toc(md.convert(_hide_marks(text)), md.toc_tokens)))  # ty: ignore[unresolved-attribute]
+
+
+_PRE = re.compile(r"(<pre\b.*?</pre>)", re.S)
+_ARROW = re.compile(r"(?:(?<=[^\s>]) )?([↑↓])(?![^<]*>)")
+
+
+def hold_arrows(html: str) -> str:
+    """Join each ↑ or ↓ to the word before it with a no-break space, so a column header such as "removal ↑" never wraps with the arrow alone on its last line, and wrap the arrow in a ``dir`` span for the stylesheet. Code blocks and attribute values are left as they are."""
+
+    def hold(m: re.Match[str]) -> str:
+        return ("\u00a0" if m[0][0] == " " else "") + f'<span class="dir">{m[1]}</span>'
+
+    parts = _PRE.split(html)
+    return "".join(p if i % 2 else _ARROW.sub(hold, p) for i, p in enumerate(parts))
 
 
 def render_fragment(text: str) -> str:

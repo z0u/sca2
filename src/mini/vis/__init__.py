@@ -10,6 +10,7 @@ from .plt import (
     smooth_step_marks,
     use_style,
 )
+from .tables import number, spread, spread_key
 from .theme import light_dark, use_theme
 
 __all__ = [
@@ -20,11 +21,14 @@ __all__ = [
     "svg_figure",
     "light_dark",
     "mix",
+    "number",
     "page_color",
     "smooth_step",
     "smooth_step_area",
     "smooth_step_band",
     "smooth_step_marks",
+    "spread",
+    "spread_key",
     "themed",
     "use_style",
     "use_theme",
