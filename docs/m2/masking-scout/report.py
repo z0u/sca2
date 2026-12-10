@@ -17,7 +17,7 @@ import numpy as np
 import experiment as ex
 from mini.lit import memo, stop
 from mini.store import project_store
-from mini.vis import figure_html, light_dark, themed
+from mini.vis import figure_html, light_dark, spread, spread_key, themed
 
 # --- The stored results ---------------------------------------------------------------------------------------
 
@@ -51,6 +51,9 @@ CONTROL_CLEAN = np.array([r["clean"] for r in CONTROL])  # (runs, ops), whole he
 CONTROL_TRAJ = {
     lab: r["traj"] for lab, r in fetch_json(ac.FINISHED_TRAJ_REF).items() if lab.startswith("control")
 }  # along training, on the held-out sample
+ANCHORED_TRAJ = {
+    lab: r["traj"] for lab, r in fetch_json(ac.FINISHED_TRAJ_REF).items() if lab.startswith("anneal")
+}  # the anchored runs of the same experiment (labels redrawn at every visit), for a reference curve
 SANS_CLEAN = np.array([r["clean"]["eem"] for r in fetch_json(sans.DOSE_REF)["runs"]])
 
 RESULTS = fetch_optional(ex.RESULTS_REF)
@@ -180,16 +183,27 @@ def ink_other() -> str:
 
 
 def curves_data(labels: list[str], removed: str = "eem_per_op_removed") -> dict:
-    """Expected match along training, on `difference` and averaged over the other ops: each run clean and with the
-    concept removed (the trajectory series *removed*), and the range over the controls.
+    """Expected match along training, on `difference` and averaged over the other ops, grouped by condition: each run
+    clean and with the concept removed (the trajectory series *removed*), with its mask strength and push along
+    training; beside them the range over the controls, the mean over the anchored runs of the anneal-confirm
+    experiment, and the range of the sans-diff runs at the end of training.
     """
 
     def pair(e) -> dict:
         e = np.asarray(e)
         return {"difference": e[:, D].tolist(), "other": e[:, OTHER].mean(axis=1).tolist()}
 
+    def strip(lab: str) -> dict:
+        t = RUNS[lab]["traj"]
+        if RUNS[lab]["kind"].startswith("sgtm"):  # the masks of SGTM are fixed for the whole run
+            return {"mask": [1.0] * len(t["epoch"]), "push_hi": None, "push_lo": None}
+        push = np.asarray(t["anti_weight"])
+        return {"mask": t["weight"], "push_hi": push.max(axis=1).tolist(), "push_lo": push.min(axis=1).tolist()}
+
     control = [pair(t["eem_per_op"]) for t in CONTROL_TRAJ.values()]
+    anchored = [pair(t["eem_per_op"]) for t in ANCHORED_TRAJ.values()]
     epochs = next(iter(CONTROL_TRAJ.values()))["epoch"]
+    kinds = list(dict.fromkeys(RUNS[lab]["kind"] for lab in labels))
     return {
         "control": {
             "epoch": epochs,
@@ -198,55 +212,95 @@ def curves_data(labels: list[str], removed: str = "eem_per_op_removed") -> dict:
                 for k in ("difference", "other")
             },
         },
-        "runs": [
+        "anchored": {
+            "epoch": next(iter(ANCHORED_TRAJ.values()))["epoch"],
+            **{k: np.mean([a[k] for a in anchored], axis=0).tolist() for k in ("difference", "other")},
+        },
+        "sans": {
+            "difference": [float(SANS_CLEAN[:, D].min()), float(SANS_CLEAN[:, D].max())],
+            "other": [float(SANS_CLEAN[:, OTHER].mean(axis=1).min()), float(SANS_CLEAN[:, OTHER].mean(axis=1).max())],
+        },
+        "conditions": [
             {
-                "name": run_name(lab),
-                "epoch": RUNS[lab]["traj"]["epoch"],
-                "clean": pair(RUNS[lab]["traj"]["eem_per_op"]),
-                "removed": pair(RUNS[lab]["traj"][removed]),
+                "name": SHOWN[kind],
+                "runs": [
+                    {
+                        "seed": RUNS[lab]["model_seed"],
+                        "epoch": RUNS[lab]["traj"]["epoch"],
+                        "clean": pair(RUNS[lab]["traj"]["eem_per_op"]),
+                        "removed": pair(RUNS[lab]["traj"][removed]),
+                        "strip": strip(lab),
+                    }
+                    for lab in labels
+                    if RUNS[lab]["kind"] == kind
+                ],
             }
-            for lab in labels
+            for kind in kinds
         ],
     }  # fmt: skip
 
 
 CURVES_CAPTION = """
-    **What each run can do along training, with and without {what}.** One column per run. Top row: expected match on
-    `difference`; bottom row: the mean over the other six ops. Solid lines with circles are the model as trained, and
-    dashed lines with crosses the same model with {how}. The grey band is the range over the eight controls, which
-    train with no method. The curves are measured on 200 held-out contexts per op, so they end a little away from the
-    whole-set scores in the table.
+    **What each condition can do along training, with and without {what}.** One column per condition, with its runs
+    drawn together; the mark at the end of a line tells the seeds apart (a circle for 900, a square for 901). Top
+    row: expected match on `difference`. Middle row: the mean over the other six ops. The grey band is the range
+    over the eight controls, which train with no anchor and no mask. The dotted line is the mean over eight stored
+    runs of the anchor, with labels redrawn at every visit. The bar at the right edge is the range of the sans-diff
+    runs at the end of training. Bottom row: the schedules, namely the strength of the mask and, where there is a
+    push, its weight at the embedding and at the last slice. The curves are measured on 200 held-out contexts per
+    op, so they end a little away from the whole-set scores in the table.
 """
+SEED_MARKS = {900: "o", 901: "s"}
 
 
 @memo
 def curves_draw(data: dict, name: str, alt_text: str, what: str, how: str) -> str:
     @themed(name=f"masking-scout-{name}-curves", alt_text=alt_text, caption=CURVES_CAPTION.format(what=what, how=how))
     def _plot() -> plt.Figure:
-        runs = data["runs"]
+        conditions = data["conditions"]
         fig, axes = plt.subplots(
-            2, len(runs), figsize=(2.3 * len(runs), 3.6), layout="constrained", sharex=True, sharey=True, squeeze=False
-        )
-        c = data["control"]
-        for j, run in enumerate(runs):
+            3, len(conditions), figsize=(max(2.5 * len(conditions), 5.0), 4.6), layout="constrained", sharex=True,
+            sharey="row", squeeze=False, height_ratios=(3, 3, 1.1),
+        )  # fmt: skip
+        c, a, sans = data["control"], data["anchored"], data["sans"]
+        neutral = light_dark("#666", "#aaa")
+        for j, condition in enumerate(conditions):
             for i, (key, ink) in enumerate((("difference", ink_diff()), ("other", ink_other()))):
                 ax = axes[i, j]
                 ax.fill_between(c["epoch"], c[key]["lo"], c[key]["hi"], color=ghost(), alpha=0.5, lw=0, zorder=1)
-                ax.plot(run["epoch"], run["clean"][key], "-o", ms=2.2, lw=1.0, color=ink, zorder=3, label="as trained")
-                ax.plot(
-                    run["epoch"], run["removed"][key], "--x", ms=2.6, lw=0.9, color=ink, alpha=0.85, zorder=2,
-                    label=how,
-                )  # fmt: skip
+                ax.plot(a["epoch"], a[key], ":", lw=0.8, color=neutral, zorder=2, label="anchor, mean")
+                ax.plot([408, 408], sans[key], "-", lw=2.2, color=neutral, zorder=2, clip_on=False, label="sans-diff")
+                for run in condition["runs"]:
+                    mark = SEED_MARKS.get(run["seed"], "o")
+                    for series, style, label in (("clean", "-", "as trained"), ("removed", "--", how)):
+                        y = run[series][key]
+                        ax.plot(run["epoch"], y, style, lw=1.0, color=ink, zorder=3, label=label)
+                        ax.plot(run["epoch"][-1], y[-1], mark, ms=3.2, color=ink, zorder=4, clip_on=False)
                 ax.tick_params(labelsize=6)
                 if i == 0:
-                    ax.set_title(run["name"], fontsize=7)
-                if i == 1:
-                    ax.set_xlabel("epoch", fontsize=7)
+                    ax.set_title(condition["name"], fontsize=7)
                 if j == 0:
                     ax.set_ylabel("difference" if key == "difference" else "other ops, mean", fontsize=7)
+            ax = axes[2, j]
+            for run in condition["runs"][:1]:
+                strip = run["strip"]
+                ax.plot(run["epoch"], strip["mask"], "-", lw=1.0, color=neutral, label="mask strength")
+                if strip["push_hi"] is not None and max(strip["push_hi"]) > 0:
+                    ax.plot(run["epoch"], strip["push_hi"], "--", lw=0.9, color=neutral, label="push, embedding")
+                    ax.plot(run["epoch"], strip["push_lo"], ":", lw=0.9, color=neutral, label="push, last slice")
+            ax.set_ylim(-0.08, 1.08)
+            ax.set_yticks([0, 1])
+            ax.tick_params(labelsize=6)
+            ax.set_xlabel("epoch", fontsize=7)
+            if j == 0:
+                ax.set_ylabel("schedules", fontsize=7)
         axes[0, 0].set_ylim(0, 0.8)
-        handles, labels = axes[0, 0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="outside upper center", ncols=2, frameon=False, fontsize=7)
+        axes[1, 0].set_ylim(0, 0.8)
+        seen: dict[str, object] = {}
+        for ax in (axes[0, 0], *axes[2]):
+            for handle, label in zip(*ax.get_legend_handles_labels(), strict=True):
+                seen.setdefault(label, handle)
+        fig.legend(seen.values(), seen.keys(), loc="outside upper center", ncols=4, frameon=False, fontsize=7)
         return fig
 
     return _plot()
@@ -258,7 +312,7 @@ def curves_figure(labels: list[str], name: str) -> str:
     alt = """
         With the set-aside parts removed, expected match on difference stays near zero for the whole of every run,
         while the other ops follow the trained model a little way below it. A grid of line charts over 400 epochs,
-        one column per run; the end values are in the table that follows.
+        one column per condition with its seeds drawn together; the end values are in the table that follows.
     """
     return curves_draw(data, name, alt, what, how)
 
@@ -273,7 +327,7 @@ def edit_curves_figure(labels: list[str], name: str, lead: str = EDIT_CURVES_LEA
     data = curves_data(labels, "eem_per_op_edited")
     alt = f"""
         {lead.strip()} A grid
-        of line charts over 400 epochs, one column per run; the end values are in the table that follows.
+        of line charts over 400 epochs, one column per condition with its seeds drawn together; the end values are in the table that follows.
     """
     return curves_draw(data, name, alt, "the $e_1$ edit", "e₁ removed at every slice")
 
@@ -293,9 +347,9 @@ def dose_draw(data: dict, name: str, alt_text: str) -> str:
         name=f"masking-scout-{name}-dose",
         alt_text=alt_text,
         caption="""
-            **Removing the set-aside parts by degrees.** Expected match at the end of training against how far the
-            output of the set-aside parts is turned down, from not at all (0) to switched off (1). Circles are
-            `difference`; squares are the mean over the other six ops.
+            **Removing the set-aside parts by degrees.** Expected match at the end of training against the dose of
+            the removal: how far the output of the set-aside parts is turned down, from not at all (0) to switched
+            off (1).
         """,
     )
     def _plot() -> plt.Figure:
@@ -305,7 +359,7 @@ def dose_draw(data: dict, name: str, alt_text: str) -> str:
             ax.plot(data["doses"], run["difference"], "-o", ms=3, lw=1.0, color=ink_diff(), label="difference")
             ax.plot(data["doses"], run["other"], "-s", ms=3, lw=1.0, color=ink_other(), label="other ops, mean")
             ax.set_title(run["name"], fontsize=7)
-            ax.set_xlabel("turned down by", fontsize=7)
+            ax.set_xlabel("dose", fontsize=7)
             ax.set_xticks(data["doses"])
             ax.tick_params(labelsize=6)
             ax.set_ylim(0, 0.8)
@@ -335,29 +389,29 @@ def dose_figure(labels: list[str], name: str) -> str:
 def end_table(labels: list[str], caption: str) -> str:
     head = [
         "run",
-        "`difference`",
-        "`difference`, removed ↓",
-        "removal ↑",
+        "`diff`",
+        "`diff`, edited ↓",
+        "raw removal ↑",
         "task",
-        "task, removed",
+        "task, edited",
         "spill ↓",
     ]
     rows = [
         [
             f"control ({len(CONTROL_CLEAN)} runs)",
-            span(CONTROL_CLEAN[:, D]),
+            spread(CONTROL_CLEAN[:, D]),
             "",
             "",
-            span(CONTROL_CLEAN[:, OTHER].mean(axis=1)),
+            spread(CONTROL_CLEAN[:, OTHER].mean(axis=1)),
             "",
             "",
         ],
         [
             f"sans-diff ({len(SANS_CLEAN)} runs)",
-            span(SANS_CLEAN[:, D]),
+            spread(SANS_CLEAN[:, D]),
             "",
             "",
-            span(SANS_CLEAN[:, OTHER].mean(axis=1)),
+            spread(SANS_CLEAN[:, OTHER].mean(axis=1)),
             "",
             "",
         ],
@@ -367,12 +421,12 @@ def end_table(labels: list[str], caption: str) -> str:
         rows.append(
             [
                 run_name(lab),
-                num(m["difference"]),
-                num(m["difference, removed"]),
-                num(m["removal"]) if m["difference"] > 0.1 else "",
-                num(m["task"]),
-                num(m["task, removed"]),
-                num(m["spill"]),
+                spread(m["difference"]),
+                spread(m["difference, removed"]),
+                spread(m["removal"]) if m["difference"] > 0.1 else "",
+                spread(m["task"]),
+                spread(m["task, removed"]),
+                spread(m["spill"]),
             ]
         )
     return table_html(head, rows, caption)
@@ -380,18 +434,18 @@ def end_table(labels: list[str], caption: str) -> str:
 
 def edit_table(labels: list[str], caption: str, anchor50: bool = False) -> str:
     head = [
-        "run", "`difference`", "raw removal ↑", "removal ↑", "task", "task, edited", "spill ↓",
+        "run", "`diff`", "raw removal ↑", "removal ↑", "task", "task, edited", "spill ↓",
         "removal, quarter edit ↑", "spill, quarter edit ↓", "α at emb",
     ]  # fmt: skip
     keys = ("difference", "raw removal", "removal", "task", "task, edited", "spill", "removal, quarter", "spill, quarter")  # fmt: skip
     rows = [
-        [f"control ({len(CONTROL_CLEAN)} runs)", span(CONTROL_CLEAN[:, D]), "", "", span(CONTROL_CLEAN[:, OTHER].mean(axis=1)), "", "", "", "", ""],
-        [f"anchor, 1 in 10 ({len(ANCHOR)} runs)", *(span(a[k] for a in ANCHOR) for k in keys), ""],
+        [f"control ({len(CONTROL_CLEAN)} runs)", spread(CONTROL_CLEAN[:, D]), "", "", spread(CONTROL_CLEAN[:, OTHER].mean(axis=1)), "", "", "", "", ""],
+        [f"anchor, 1 in 10 ({len(ANCHOR)} runs)", *(spread(a[k] for a in ANCHOR) for k in keys), ""],
     ]  # fmt: skip
     if anchor50:
-        rows.append([f"anchor, 1 in 50 ({len(ANCHOR50)} runs)", *(span(a[k] for a in ANCHOR50) for k in keys), ""])
+        rows.append([f"anchor, 1 in 50 ({len(ANCHOR50)} runs)", *(spread(a[k] for a in ANCHOR50) for k in keys), ""])
     for lab in labels:
-        rows.append([f"{run_name(lab)}", *(num(G[lab][k]) for k in keys), num(emb_alpha(lab))])
+        rows.append([f"{run_name(lab)}", *(spread(G[lab][k]) for k in keys), num(emb_alpha(lab))])
     return table_html(head, rows, caption)
 
 
@@ -432,10 +486,10 @@ r"""
 
 /// tip |
 <!-- lede -->
-We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. With labels on half of the `difference` contexts both removed the op completely, each at a cost: SGTM learned the task slowly, and gradient routing on $e_1$ took much of the other ops along. At 1 label in 50 the routing mask alone placed none of the op, and the pull of the anchor was what placed it. Masks added to the full anchor, on the writers or on the readers, did no visible harm; whether they make its lower runs rarer is still open.
+We are getting to know two methods that localize a concept by masking gradients, on the task where the anchor was developed. With labels on half of the `difference` contexts both removed the op completely, each at a cost: SGTM learned the task slowly, and under gradient routing on $e_1$ the edit that removed the op also removed more than half of the other ops. At 1 label in 50 the edit removed nothing when the routing mask was used alone, and most of the op once the pull term of the anchor was added. Masks added to the full anchor, on the writers or on the readers, did no visible harm; whether they make its lower runs rarer is still open.
 ///
 
-D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first, so that each masking method is set up with some care on our model before the comparison is fixed. This page holds those steps, one per section.
+D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first, so that each masking method is set up with some care on our model before the comparison is fixed. This report holds those steps, one per section.
 """
 
 # %%
@@ -449,18 +503,31 @@ D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [
 rf"""
 ## Observations
 
+| Section | Masks | Anchor terms | Labels |
+| --- | --- | --- | --- |
+| E1 | SGTM: an update mask onto set-aside parts | none | 1 in 2, and every context |
+| E2 | GR on $e_1$: a backprop mask for the pull, and in one condition for the push | none | 1 in 2 |
+| E3 | GR on $e_1$: a backprop mask for the pull; the push as a mask, or as the anti term | anti term, in the hybrid | 1 in 2 |
+| E4 | GR on $e_1$: a backprop mask for the pull | anti term, in the hybrid | 1 in 10, 1 in 50 |
+| E5 | none, or a backprop mask for the pull | pull and anti terms | 1 in 50 |
+| E6 | an update mask on the readers, alone or with the backprop mask for the pull | pull and anti terms | 1 in 50 |
+
+/// caption
+**What each section uses.** The two kinds of mask are defined in Scope and method.
+///
+
 - [SGTM as published, at 1 in 2 labels (E1)](#sgtm-as-published-at-1-in-2-labels-e1): removing the set-aside parts left almost nothing of `difference` on held-out contexts, from the first epochs to the last, even though the unlabelled half of the `difference` contexts trained every parameter. The cost was in learning: `difference` ended well under the controls on both runs, and on one run the other ops did too. With every `difference` context labelled the model never learned the op. Removal by degrees does not work: a partial removal costs every op.
-- [Gradient routing on $e_1$, at 1 in 2 labels (E2)](#gradient-routing-on-e_1-at-1-in-2-labels-e2): the $e_1$ edit removed `difference` completely in all four runs, from the first epochs on, but it was not selective. With fixed masks it took away more than half of the other ops, though a quarter of the edit already removed the whole op for much less. With our schedules it took everything, most likely because the `=` embedding had moved onto $e_1$, so the edit erased the token. Routing moves the op onto $e_1$, and nothing in it keeps the other ops off the axis.
+- [Gradient routing on $e_1$, at 1 in 2 labels (E2)](#gradient-routing-on-e_1-at-1-in-2-labels-e2): the $e_1$ edit removed `difference` completely in all four runs, from the first epochs on, but it was not selective. With fixed masks it took away more than half of the other ops, though a quarter of the edit already removed the whole op for much less. With our schedules it took everything, most likely because the `=` embedding had moved onto $e_1$, so the edit erased the token. Routing moves the op onto $e_1$, and nothing in it keeps the other ops off the axis. The routed runs were also fragile to an edit along any axis: a typical other axis removed a fifth to a quarter of `difference`, against a tenth in anchored runs.
 - [A push for gradient routing (E3)](#a-push-for-gradient-routing-e3): switching off or reversing the gradient through $e_1$ on the other contexts did not make the edit selective. The hybrid, the pull mask with the anti term of the anchor, was selective through the middle of training and lost it by the end.
 - [Fewer labels (E4)](#fewer-labels-e4): at 1 label in 10 the edit of the hybrid removed under half of `difference`, and at 1 in 50 it removed nothing, with or without the anti term. At 1 in 10 the removal was still growing when training ended. The anchor removes most of the op at both rates, in stored runs at other seeds. These runs learned every op as well as the controls. The edit cost the other ops almost nothing at 1 in 50; at 1 in 10 the spill on one run of two was several times that of the anchor.
 - [The anchor with a pull mask (E5)](#the-anchor-with-a-pull-mask-e5): two comparisons at 1 label in 50. First, the hybrid of E4 with the pull term of the anchor added: removal went from nothing to nearly all of the op on both seeds, so at this rate the pull is what places the op. Second, the full anchor with and without the pull mask: the mask did no visible harm to learning or to selectivity, and both runs with it reached full removal sooner. One of the two runs without it ended lower, as some stored anchor runs do, and two seeds can't say whether the mask is the reason.
-- [A mask on the readers (E6)](#a-mask-on-the-readers-e6): a mask on parameter gradients can reach the readers where the stream mask cannot. With it, the task loss on a labelled context updates the input weights of the blocks that read the pulled slices only where they read $e_1$. Added to the anchor at 1 label in 50, alone or with the pull mask, it did no visible harm to learning, and all four runs ended with most of the op removed. One run with the reader mask alone spilled 0.04 onto `lighten`, more than any stored anchor run at this rate. Of the eight runs of the anchor at these seeds, the six with a mask of either kind ended at 0.85 or more and one of the two without ended at 0.67. That leans toward the masks, and at two seeds it is still within chance.
+- [A mask on the readers (E6)](#a-mask-on-the-readers-e6): an update mask can reach the readers where a backprop mask cannot. With it, the task loss on a labelled context updates the input weights of the blocks that read the pulled slices only where they read $e_1$. Added to the anchor at 1 label in 50, alone or with the pull mask, it did no visible harm to learning, and all four runs ended with most of the op removed. One run with the reader mask alone spilled 0.04 onto `lighten`, more than any stored run of the anchor at this rate (the fixed-labels experiment, on the recipe of record). Of the eight runs of the anchor at these seeds, the six with a mask of either kind ended at 0.85 or more and one of the two without ended at 0.67. That leans toward the masks, and at two seeds it is still within chance.
 
 ## Scope and method
 
 This is an exploratory study, with no preregistration and no gate. Every run uses the model, corpus, batches and learning-rate schedule of the recipe of record, for 400 epochs, with the anchor terms left out and a masking method in their place; E5 and E6 keep the anchor terms and add a mask. Labels are one fixed draw per run, held for the whole run, at the rate each section names. The seeds are {ex.SEEDS[0]} and {ex.SEEDS[1]}, apart from those of D2.2 and of the comparison D2.3 will run.
 
-With one or two runs per condition, a difference means something only when it is large against the range of two sets of stored runs. The controls are the {len(CONTROL_CLEAN)} runs of the anneal-confirm experiment that train with no method. The sans-diff runs are the {len(SANS_CLEAN)} runs of the filtered-corpus experiment that train with no loss on `difference` contexts: the model a perfect filter would give, and the target for any removal.
+With one or two runs per condition, a difference means something only when it is large against the range of two sets of stored runs. The controls are the {len(CONTROL_CLEAN)} runs of the anneal-confirm experiment that train with no anchor and no mask. The sans-diff runs are the {len(SANS_CLEAN)} runs of the filtered-corpus experiment that train with no loss on `difference` contexts: the model a perfect filter would give, and the target for any removal.
 
 SGTM
 :   Selective gradient masking (Shilov, Cloud et al. 2025). A few parts of the model are set aside for the concept: here one attention head of eight and 8 of the 256 MLP units, in every block. A context labelled `difference` updates only those parts. A context labelled "not `difference`" (one in ten of the other contexts) runs with those parts switched off, so the rest of the model learns to work without them. Every other context trains as usual. Removal switches the set-aside parts off for good.
@@ -468,25 +535,39 @@ SGTM
 GR on $e_1$
 :   Gradient routing (Cloud et al. 2024) set up as a twin of the anchor. On a context labelled `difference`, the gradient that flows back through the residual stream at slices 1 to 3 keeps only its component along $e_1$, the first axis of the stream. So whatever that context teaches the earlier blocks and the embedding table to write, they write onto $e_1$. The forward pass is unchanged. Removal is the edit of the anchor: take the $e_1$ component off every state at every slice.
 
-Both methods are gradient routing in the broad sense: a mask on gradients decides where a concept is learned. Where the two kinds need telling apart we name them by where the mask sits. Stream routing masks the gradient that flows through the states, as GR on $e_1$ does. Parameter routing masks the gradients of the parameters, as SGTM does.
+Both methods are gradient routing in the broad sense: a mask on gradients decides where a concept is learned. Neither paper names the two kinds of mask apart, so we name them by what they limit.
+
+Backprop mask
+:   A mask on the gradient as it flows back through a state. It limits what everything upstream of that state can learn from the context. GR on $e_1$ uses one, at slices 1 to 3.
+
+Update mask
+:   A mask on the gradient of a parameter, applied just before the update. It limits that parameter alone, and nothing upstream of it. SGTM uses one, on every parameter outside the set-aside parts.
+
+Labels are given as rates: 1 in 2 means half of the `difference` contexts are labelled. The papers test high rates for the most part. SGTM labels 60% or more of its forget data. The unlearning runs of the GR paper sweep the share of forget stories that are labelled, and its one test of very sparse labels is in reinforcement learning, with oversight on 1% to 10% of episodes. The anchor was developed at 1 in 50.
 
 ## The measurements
 
 Every measurement is taken on the 14,000 held-out contexts of ex-2.2.21, which no run trains on, so none of them has a label.
 
 Expected match
-:   How often the model gives the right answer to the query of a context, counting an answer as right when the op of the context could have produced it. It is given per op, or as a mean over ops.
+:   Also expected exact match, or EEM, in earlier reports. How often the model gives the right answer to the query of a context, counting an answer as right when the op of the context could have produced it. It is given per op, or as a mean over ops.
 
 Task {{.manual}}
 :   Expected match on the clean pass, averaged over the six ops other than `difference`.
 
+Raw removal
+:   The drop on `difference` when the method removes the concept, as a share of the way from the clean score to the target null (the score of a model that knows every op but `difference`). Higher is better, and 1 is the whole way.
+
 Removal
-:   The drop on `difference` when the method removes the concept, as a share of the way from the clean score to the target null (the score of a model that knows every op but `difference`). Higher is better, and 1 is the whole way. No baseline is taken off, since SGTM has no counterpart of the other 63 axes.
+:   Raw removal net of a baseline, as in D2.2: for the $e_1$ edit, the baseline is the median drop under the same edit along each of the other 63 axes.
 
 Spill
-:   The largest drop on any other op under the full removal. Lower is better; the D2.2 criterion for the anchor was 0.02, net of a baseline that is missing here.
+:   The largest drop on any other op, over four doses of the edit, net of the same baseline. Lower is better; the D2.2 criterion for the anchor was 0.02.
 
-For the $e_1$ edit (E2), removal and spill are measured as in D2.2: net of the median drop under the same edit along each of the other 63 axes, with spill taken over four doses of the edit. Raw removal is the same share with no baseline taken off.
+Dose
+:   How much of a removal is applied, from none (0) to all of it (1): the share of the $e_1$ component taken off, or how far the output of the set-aside parts is turned down.
+
+SGTM is scored with raw removal and raw spill (E1). Its nearest baseline would be the drop from removing another head with eight units of its own, but that removal takes half or more of every op away, so netting against it would say little.
 """
 
 # %%
@@ -507,24 +588,25 @@ _spill = span(M[lab]["spill"] for lab in E1).replace(" to ", " and ")
 _short = span(SANS_CLEAN[:, OTHER].mean() - M[lab]["task, removed"] for lab in E1)
 _partial = num(max(M[lab]["spill, partial"] for lab in E1))
 _ref_left = span(v for lab in E1_HALF for v in reference_left(lab))
-_table_caption = """
-**Each run at the end of training, beside the stored runs.** Expected match on the held-out contexts. "Removed" is the
-model with the set-aside parts switched off. Task is the mean over the six other ops. The stored runs are given as a
-range over seeds.
+_table_caption = f"""
+**Each run at the end of training, beside the stored runs.** Expected match on the held-out contexts. "Edited" is the
+model with the set-aside parts switched off. Task is the mean over the six other ops. {spread_key("seeds", "A stored row gives")}
 """
 
 rf"""
 ## SGTM as published, at 1 in 2 labels (E1)
 
+*Uses: SGTM (an update mask onto set-aside parts). No anchor terms. Labels at 1 in 2, and on every context.*
+
 Does SGTM, set up as its paper describes and scaled to our model, localize `difference` here? We started generous, with a label on one `difference` context in two (about {_n_lab:,} of {N_DIFF:,}), which is near the edge of the range the paper tested. One more run labelled every `difference` context, to show what the method does when no label is missing.
 
 {curves_figure(E1, "e1")}
 
-Removal worked throughout training. With the set-aside parts removed, the two runs at 1 in 2 scored {_half_removed} on `difference` at the end, where sans-diff runs score {_sans_d}. The dashed line in the top row never leaves the floor, so the rest of the model at no point learned to compute `difference` on its own.
+Removal worked throughout training. With the set-aside parts removed, the two runs at 1 in 2 scored {_half_removed} on `difference` at the end, where sans-diff runs score {_sans_d}. The dashed line in the top row never leaves the floor, so at no point could the rest of the model produce `difference` on its own. Expected match is a strict measure: this shows the rest cannot give the answers, which is less than showing it holds nothing about the op.
 
 The paper calls this absorption: the unlabelled half of the `difference` contexts updated every parameter, and what they taught still came to depend on the set-aside parts. (Depending on them is not quite the same as living in them; see the end of this section.)
 
-The cost was in how fast the model learned. The controls reach about 0.5 on `difference` within about 60 epochs; the SGTM runs climbed slowly for the whole run and ended at {_half_d}, against {_ctl_d} for the controls.
+The cost was in how fast the model learned. The controls reach about 0.5 on `difference` within about 60 epochs; the SGTM runs climbed slowly for the whole run and ended at {_half_d}, against {_ctl_d} for the controls. The curves look as if they would level off below the controls, though the decaying learning rate makes that hard to judge.
 
 The other ops ended inside the control range on seed {_seeds[0]}, later than all but the slowest control, and far under it on seed {_seeds[1]}, where the three HSV ops had not yet been learned by epoch 400. Controls learn in steps too, but none of the eight is that late.
 
@@ -582,32 +664,34 @@ _emb_sched = both(emb_alpha(lab) for lab in E2_SCHED)
 _anchor_raw, _anchor_net = span(a["raw removal"] for a in ANCHOR), span(a["removal"] for a in ANCHOR)
 _anchor_base = span(a["baseline"] for a in ANCHOR)
 _margin = num(max(RUNS[lab]["traj"]["m_span"][-1] for lab in E2), ".3f")
-_edit_caption = """
+_edit_caption = f"""
 **Each run at the end of training, beside the stored runs.** Expected match on the held-out contexts, and the $e_1$
 edit scored as in D2.2. Task is the mean over the six other ops, as trained and under the full edit. The quarter edit
 takes a quarter of the $e_1$ component off. "α at emb" is the largest mean alignment with $e_1$ at any position of
-the embedding slice. The stored runs are given as a range over seeds; the anchor runs are those of the fixed-labels
-experiment at 1 label in 10.
+the embedding slice. The anchor runs are those of the fixed-labels experiment at 1 label in 10.
+{spread_key("seeds", "A stored row gives")}
 """
 
 rf"""
 ## Gradient routing on $e_1$, at 1 in 2 labels (E2)
 
-Does routing the gradient of the labelled contexts onto $e_1$ put `difference` there, so that the edit of the anchor removes it? We ran GR on $e_1$ two ways, at the same label rate and seeds as E1.
+*Uses: GR on $e_1$ (a backprop mask). No anchor terms. Labels at 1 in 2.*
 
-With fixed masks, we followed the stream experiment of the paper: routing runs at full strength from the first step, the same at every position of a labelled context, and nothing is done to the other contexts.
+Does routing the gradient of the labelled contexts through $e_1$ put `difference` there, so that the edit of the anchor removes it? We ran GR on $e_1$ two ways, at the same label rate and seeds as E1.
 
-With our schedules, a twin of the anchor, three things change. Routing ramps in over 40 epochs and eases off over the last 40. Each labelled context shares its routed gradient out toward the positions that already lean to $e_1$ (focusing). And on every context, the gradient through $e_1$ is turned down a little, by the weight of the anti term.[^push]
+With fixed masks, we followed the stream experiment of the GR paper: routing runs at full strength from the first step, and nothing is done to the other contexts. One thing differs. The paper masks only at the positions that predict its target token; our labels cover a whole context, so the mask is the same at every position of a labelled context.
 
-[^push]: Push schedule: 0.25 at first; by epoch 360 it has eased to 0.2 at the embedding and 0.03 at the last slice.
+With our schedules, a twin of the anchor, three things change. Routing ramps in to full strength over 40 epochs and eases off over the last 40. Each labelled context focuses its routed gradient on the positions and slices whose states already lean toward $e_1$, with the softmin weights of the pool of the anchor, at fixed temperatures of 0.1. And on every other context, the gradient through $e_1$ is turned down by the weight of the anti term, which, like that term, makes it more costly for the model to use $e_1$.[^push]
+
+[^push]: Push schedule: 0.25 at first; by epoch 360 it has eased to 0.2 at the embedding and 0.03 at the last slice. A push of 0.25 leaves 75% of the gradient through $e_1$; a labelled context at full routing keeps all of it. These weights were tuned for a term in the loss, so their timing may carry over to a mask but their size has no reason to. E3 tries a push at full size.
 
 {edit_curves_figure(E2, "e2")}
 
-The full edit removed `difference` completely, in all four runs and from early on. Raw removal was {_raw}: the edited model scores what a model that never learned the op would. It removed a great deal else too: with fixed masks the other ops fell from {_fixed_task} to {_fixed_edited}, and with our schedules to zero ({_sched_edited}).
+The full edit removed `difference` completely, in all four runs and from early on. Raw removal was {_raw}: the edited model scores what a model that never learned the op would. But it removed a great deal else too: with fixed masks the other ops fell from {_fixed_task} to {_fixed_edited}, and with our schedules to zero ({_sched_edited}).
 
 {edit_table(E2, _edit_caption)}
 
-With fixed masks, a much lighter edit does nearly as well. Taking a quarter of the $e_1$ component off already removed all of `difference` (removal of {_fixed_q_rem}), with a spill of {_fixed_q_spill} where the full edit spilled {_fixed_spill}. So the op leans on $e_1$ far harder than the other ops do, and that is the best evidence here that routing moved it. It is still several times the spill of the anchor.
+With fixed masks, a much lighter edit does nearly as well. Taking a quarter of the $e_1$ component off already removed all of `difference` (removal of {_fixed_q_rem}), with a spill of {_fixed_q_spill} where the full edit spilled {_fixed_spill}. So the op depends on $e_1$ far more than the other ops do, and that is the best evidence here that routing moved it. It is still several times the spill of the anchor.
 
 Two measurements temper this. Net of the baseline, removal was {_net}, inside the range of the anchor ({_anchor_net}), because the routed runs are fragile to an edit along any axis: an edit along a typical other axis removed {_base} of `difference`, against {_anchor_base} in the anchor runs.
 
@@ -617,7 +701,7 @@ With our schedules the edit says nothing about where the op is, because it erase
 
 We can't say which of the three changes brought it on. A token went nearly onto the axis with fixed masks as well, on seed 901, and then eased off; with our schedules it stayed.
 
-Why do the other ops use $e_1$ with fixed masks? These runs can't separate two explanations. Nothing in that setup keeps other ops off the axis, and the labelled contexts send all of their gradient there, so it may simply become an axis everything uses. Or the embedding table may be the route: on a labelled context it receives gradient only along $e_1$, the color embeddings came to share a component there, and over the four runs spill went up with α at the embedding.
+Why do the other ops use $e_1$ with fixed masks? These runs can't separate two explanations. Nothing in that setup keeps other ops off the axis, and the labelled contexts send all of their gradient there, so it may simply become an axis everything uses. Or the embedding table may be the route: on a labelled context the only gradient it receives is what came back through the $e_1$ component of slice 1, much of it straight down the residual path onto the $e_1$ component of the embeddings. The color embeddings came to share a component there, and over the four runs spill went up with α at the embedding.
 
 The runs learned `difference` more slowly than the controls ({_g_d}, about where SGTM ended on seed 900), and the other ops ended a little short of them ({_g_task} against {_ctl_task}).
 
@@ -673,7 +757,9 @@ _mid_o_ed = both(m[3] for m in _mid_runs)
 rf"""
 ## A push for gradient routing (E3)
 
-Can a push make the $e_1$ edit selective? We tried three, on fixed masks with no focusing, at the same label rate. Two are masks, as in the paper: on every context that carries no label, the gradient through $e_1$ is switched off (a weight of 0), or reversed (a weight of −0.75, the value in the Expand-Route-Ablate runs of the paper).
+*Uses: GR on $e_1$ (a backprop mask for the pull; the push as a mask, or as the anti term of the anchor). Labels at 1 in 2.*
+
+Can a push make the $e_1$ edit selective? We tried three, on fixed masks with no focusing, at the same label rate. Two are masks, as in the GR paper: on every context that carries no label, the gradient through $e_1$ is switched off (a weight of 0), or reversed (a weight of −0.75, the value in the Expand-Route-Ablate runs of that paper).
 
 The third is the hybrid: the pull mask with the anti term of the anchor in the loss, on its usual schedule. In all three a labelled context no longer updates the embedding table, since E2 pointed at it.
 
@@ -740,6 +826,8 @@ _e4_lead = """
 rf"""
 ## Fewer labels (E4)
 
+*Uses: GR on $e_1$ (a backprop mask for the pull), with the anti term of the anchor in the hybrid. Labels at 1 in 10 and 1 in 50.*
+
 Does the pull mask still move the op onto $e_1$ with fewer labels? We ran the hybrid of E3 at 1 label in 10 ({_n_t} labelled contexts of {N_DIFF:,d}) and at 1 in 50 ({_n_f}), and at 1 in 50 one more run with the pull mask alone, so that the anti term can be told apart from the label rate.
 
 {edit_curves_figure(E4, "e4", _e4_lead)}
@@ -795,7 +883,7 @@ difference is still near 0.2 at the end, falling slowly; in the other three it r
 """
 _e5_caption = """
 **Each run at the end of training, beside the stored runs.** As the table of E4. The first two runs are the anchor
-trained by the loop of this page, with no mask; the last two add the fixed pull mask.
+trained by the loop of this report, with no mask; the last two add the fixed pull mask.
 """
 
 # REVIEW: claims review of E5. Each item changes what the section asserts.
@@ -814,6 +902,8 @@ trained by the loop of this page, with no mask; the last two add the fixed pull 
 #     of `anchor-r50`, seed 901.
 rf"""
 ## The anchor with a pull mask (E5)
+
+*Uses: The anchor (pull and anti terms), with and without a backprop mask for the pull. Labels at 1 in 50.*
 
 Does a pull mask add anything to the anchor? We trained the full anchor at 1 label in 50, with its pull and anti terms on the schedules of the recipe of record, and added the fixed pull mask of E3 on the labelled contexts, with the embedding table shielded from them.
 
@@ -856,7 +946,7 @@ r"""
 
 The low runs of the anchor are runs where the readers of the op take more of their evidence from off the axis, as the low-runs report found. A natural hope was that routing would put pressure on those readers. In its stream form it does not, because of where the mask sits.
 
-Think of one slice of the stream as a wire between two blocks. The block before it writes the state onto the wire, and the block after it reads the state from the wire. The mask sits on the wire.
+Think of one slice of the stream as a ribbon cable between two blocks, with one wire per component of the state. The block before it writes the state onto the cable, and the block after it reads the state from the cable. The mask sits on the cable.
 
 ![Two blocks joined by three parallel lines, the components of the state, running from a writer block to a reader block and on to the loss. A dashed box on the lines is the mask. Going forward all three lines pass through it. Going backward three lines leave the reader block and only one, the e₁ component, continues past the mask to the writer block.](public/routing-mask.svg)
 
@@ -870,9 +960,15 @@ The weights of the reader are downstream of the mask. Their gradient is made fro
 
 A block is a reader of one slice and a writer of the next, so the mask on its own output does limit what it writes. It never limits what it reads.
 
-Pressure on the readers therefore has to come from somewhere other than a mask on the state. One way is a change to what they see, which is a change to the forward pass. SGTM makes one: on a retain-labelled context it zeroes the set-aside parts, so the rest of the model has to learn to work without them.
+Pressure on the readers therefore has to come from somewhere other than a backprop mask on the state between blocks. One way is to change what the readers see, which means changing the forward pass. SGTM does this. On a context with a retain label it switches the set-aside parts off, and the rest of the model has to learn to work without them.
 
-A stream form of the same idea would hide components of the state from the readers on some contexts; no run on this page tries that. The other way is a mask on the gradients of the weights of the reader itself, which [E6](#a-mask-on-the-readers-e6) tries.
+A stream form of the same idea would hide components of the state from the readers on some contexts; no run in this report tries that. The other way is an update mask on the weights of the reader itself, which [E6](#a-mask-on-the-readers-e6) tries.
+
+![A reader block drawn as two grids, the query, key and value projection of the attention and the up-projection of the MLP, each with one column per component of the state coming in from the cable. On a labelled context every column is hatched as masked except the one that reads e₁.](public/reader-mask.svg)
+
+/// caption
+**The update mask on a reader.** Each input matrix of the block has one column per component of the state. On a labelled context the task loss may update only the column that reads $e_1$; the forward pass still uses every column.
+///
 """
 
 # %%
@@ -919,9 +1015,11 @@ four runs of this section.
 rf"""
 ## A mask on the readers (E6)
 
-Can a mask reach the readers? Stream routing cannot, as the section before this one shows. Parameter routing can. SGTM is parameter routing onto a set-aside part of the model.
+*Uses: The anchor (pull and anti terms) with an update mask on the readers, alone or with the backprop mask for the pull. Labels at 1 in 50.*
 
-The reader mask is parameter routing onto $e_1$. Every block reads the state through two input matrices: the query, key, and value projection of its attention, and the up-projection of its MLP. Each has one column per component of the state.
+Can a mask reach the readers? A backprop mask cannot, as the section before this one shows. An update mask can. SGTM is an update mask that routes onto a set-aside part of the model.
+
+The reader mask is an update mask that routes onto $e_1$. With the anchor terms beside it, the condition is the anchor with an SGTM-style mask; it borrows nothing from the stream form of gradient routing. Every block reads the state through two input matrices: the query, key, and value projection of its attention, and the up-projection of its MLP. Each has one column per component of the state.
 
 On a labelled context, the gradient of the task loss reaches those matrices only in the column that reads $e_1$, in the blocks that read slices 1 to 3, at full strength from the first step. The forward pass is unchanged, so the reader still sees the whole state. For what those two matrices learn from the task on a labelled context, it is as if the block had seen $e_1$ alone.
 
