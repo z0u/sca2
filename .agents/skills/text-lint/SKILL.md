@@ -134,7 +134,7 @@ Keep qualifiers that narrow scope ("at the scoring rung", "on seen pairs") to av
 
 Keep indicators of certainty: "would start to matter" is a weaker claim than "matters". Don't strengthen a claim while shortening it.
 
-Keep signposts. A sentence that changes how the reader weights a number ("The margin and retention rows are what make it a result") is information; a sentence that narrates the document ("Capacity is worth a sentence") is not.
+Keep signposts. A sentence that changes how the reader weights a number ("The margin and retention rows make it a result") is information; a sentence that narrates the document ("Capacity is worth a sentence") is not.
 
 Keep first-use definitions of terms, trimmed, and move them to the glossary (or a footnote, for a term used once).
 
