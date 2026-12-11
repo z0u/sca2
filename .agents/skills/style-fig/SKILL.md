@@ -162,7 +162,7 @@ Cells take two classes:
 
 Give a table a caption with a `/// caption` block, or with `figure_html(..., class_="report-figure")` for a table built in code, as for a figure.
 
-Layout needs no class. The `mini.lit` stylesheet gives every table and figure the full width of the page, and holds the caption to the reading measure. Cells wrap to fit; a table that still doesn't fit scrolls sideways in its own box.
+Layout needs no class. The `mini.lit` stylesheet gives every table and figure the full width of the page, and holds the caption to the reading measure. On screen, cells don't wrap, and a table wider than the page scrolls sideways in its own box; in print, the cells wrap to fit.
 
 Tables print like booktabs (three horizontal rules, no cell boxes), so don't draw your own rules.
 

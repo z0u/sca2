@@ -199,11 +199,10 @@ main.lit table tr.ref :is(th, td) {
   opacity: 0.65;
 }
 
-/* A table wider than the page (e.g. a per-seed completions grid) scrolls horizontally
- * inside its own box rather than forcing the whole page to scroll sideways. Cells wrap
- * first, so a table of prose stays within the page; a swatch stays with its word through
- * the no-break space that `colors.swatch` puts between them. The table is its own scroll
- * box, so a report needs no wrapper. */
+/* On screen, cells don't wrap: a table wider than the page (e.g. a per-seed completions
+ * grid) scrolls horizontally inside its own box rather than forcing the whole page to
+ * scroll sideways. The table is its own scroll box, so a report needs no wrapper. Print
+ * lets the cells wrap instead (below). */
 main.lit table {
   display: block;
   overflow-x: auto;
@@ -212,6 +211,7 @@ main.lit table {
   margin-inline: auto;
   scrollbar-color: light-dark(#c1c1c1, #6b6b6b) transparent;
   scrollbar-width: thin;
+  white-space: nowrap;
 }
 
 /* Quiet details elements. mini.lit's sheet boxes them like admonitions, which are
@@ -399,11 +399,14 @@ main.lit details:not(:open) {
     text-decoration: none;
   }
 
-  /* Tables. Nothing scrolls on paper, so the scroll box comes off and the table becomes
-   * a real table again: auto layout wraps its cells to fit the column. */
+  /* Tables. Nothing scrolls on paper, so the screen tricks come off: the horizontal
+   * scroll box and the nowrap that fed it. The table becomes a real table again, so
+   * auto layout can wrap its cells to fit the column. A swatch stays with its word
+   * through the no-break space that `colors.swatch` puts between them. */
   main.lit table {
     display: table;
     overflow: visible;
+    white-space: normal;
     width: auto;
     max-width: 100%;
     margin-inline: auto;
