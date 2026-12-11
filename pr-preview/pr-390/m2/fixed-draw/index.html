@@ -1,0 +1,1982 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <base href="https://huggingface.co/datasets/z0u/sca2-pub/resolve/4541e8221a7e619a77fde13a327fd748e1fab27c/exports/m2/fixed-draw/" />
+    <link rel="alternate" type="application/pdf" href="https://huggingface.co/buckets/z0u/sca2-print/resolve/prints/74a28375a8c363f2a8278728bab48c6b/m2-fixed-draw.pdf" />
+    <meta name="mini-thumbnails" content="_assets/thumbs/" />
+    <link rel="alternate" type="text/markdown" href="index.md" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Making the anchor reliable under a fixed label draw</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@400..700&family=PT+Sans:wght@400;700&family=Fira+Mono:wght@400;500;700&display=swap">
+<style>
+/* The base sheet: tokens, type, code, tables, images, quotes, heading anchors. It reaches
+ * a page two ways: mini.lit.page inlines it ahead of lit.css (the page frame) into every
+ * page it renders, a report or a Markdown page; and VS Code's Markdown preview lists it
+ * with docs/md-prose.css and scripts/md.css (.vscode/settings.json). A value changed here
+ * changes every page, so the report-only and Markdown-only rules live in other sheets. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1a1a1a;
+  --fg-muted: #555555;
+  --link: #0066cc;
+  --border: #dddddd;
+  --code-bg: #f5f5f5;
+  --code-accent: #0066cc;
+  --mark: #fff3a8;
+  /* Table rules, in the booktabs manner: the text colour, eased off a little. */
+  --rule: color-mix(in srgb, var(--fg) 75%, transparent);
+  /* The faces, loaded by the one Google Fonts <link> every page shares
+   * (mini.lit.page.FONTS). Inline SVG figures read --font-mono too (src/subline). */
+  --font-sans: "PT Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Lora", serif;
+  --font-mono:
+    "Fira Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1f1f;
+    --fg: #ffffff;
+    --fg-muted: #aaaaaa;
+    --link: #6cb6ff;
+    --border: #5a5a5a;
+    --code-bg: #2d2d2d;
+    --code-accent: #66d9aa;
+    --mark: #6b5d00;
+  }
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  /* Prose lands at ~14.4px (a 90% base), the size the reports settled on. */
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-serif);
+  /* Lora at the regular weight rather than the browser-default bold, with ligatures
+   * on — otherwise the variable font shows its 700 master. */
+  font-weight: 400;
+  font-feature-settings:
+    "rlig" 1,
+    "calt" 1;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+  line-height: 1.3;
+  /* Keep a short label like "(H1)" from wrapping onto a line of its own. `pretty` does this best; browsers without
+     it (Firefox, for now) drop that line and keep `balance`. */
+  text-wrap-style: balance;
+  text-wrap-style: pretty;
+}
+h1 {
+  margin-top: 0;
+  font-size: 2.25em;
+}
+h2 {
+  margin-top: 4em;
+}
+p {
+  margin-block: 1em;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+code {
+  background-color: var(--code-bg);
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+}
+pre {
+  background-color: var(--code-bg);
+  padding: 1em;
+  border-radius: 4px;
+  border-left: 3px solid var(--code-accent);
+  overflow-x: auto;
+  margin-block: 1.5em;
+}
+pre code {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-size: 1em;
+}
+
+/* A ```mermaid fence (mini.lit.page): it holds a diagram rather than code, so it drops the
+ * code-block frame; until the script has run it shows the diagram source. */
+pre.mermaid {
+  background: none;
+  border-left: none;
+  padding: 0;
+  text-align: center;
+}
+pre.mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Anchor links on headings. */
+a.anchor-link {
+  opacity: 0;
+  color: var(--fg-muted);
+  transition: opacity 0.2s ease;
+}
+a.anchor-link::after {
+  content: "#";
+  font-size: 0.8em;
+  margin-inline: 0.4em;
+}
+:hover > a.anchor-link {
+  opacity: 1;
+}
+
+/* Tables in the booktabs manner: horizontal rules only — one above the headings, one
+ * under them, one under the last row — and no boxes around cells. Ragged right by
+ * default; a numeric column opts in with `---:` in the Markdown. Top-aligned: a row
+ * whose prose cell wraps to four lines would otherwise leave its short cells floating
+ * in the middle. */
+table {
+  border-collapse: collapse;
+  margin-block: 1.5em;
+  margin-inline: auto;
+}
+th,
+td {
+  padding: 0.35em 0.8em;
+  border: 0;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  font-weight: 600;
+}
+/* \toprule, \midrule, \bottomrule. The rules are on the cells rather than the table
+ * so that they travel with the content when a wide table scrolls inside its own box. */
+:is(thead, tbody:first-child) > tr:first-child > :is(th, td) {
+  border-top: 2px solid var(--rule);
+}
+thead > tr:last-child > :is(th, td) {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.5em;
+}
+tbody > tr:first-child > :is(th, td) {
+  padding-top: 0.5em;
+}
+tbody > tr:last-child > :is(th, td) {
+  border-bottom: 2px solid var(--rule);
+}
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+blockquote {
+  margin-inline: 0;
+  padding-inline: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--fg-muted);
+}
+
+/* The page frame for a woven document, on top of base.css (tokens, type, code, tables).
+ *
+ * Where the rest of the CSS lives, and how each reaches a page:
+ *   base.css (beside this)     tokens, type, code, tables; mini.lit.page inlines
+ *                              base + this + the Pygments styles into every page it renders
+ *   docs/report.css            report polish and the print block; inlined after this at
+ *                              render, export and site build (mini.reports.set_report_styles),
+ *                              so an edit there reaches published reports without a re-export
+ *   docs/md-prose.css          a Markdown page's prose: inlined after report.css into a
+ *                              Markdown page (mini.reports.report_styles), so a render, the
+ *                              live server, the site and every print show it
+ *   scripts/md.css             the site's Markdown pages only (the figure strips), inlined
+ *                              by scripts/build_site.py; VS Code's preview reads it with
+ *                              base.css and md-prose.css
+ *   mini/chips.css             the nav and provenance chips the site build injects
+ *   mini/lightbox.css          the click-to-enlarge overlay, injected with its script
+ *   subline/theme.css          inside each subline SVG, reading this page's tokens
+ */
+
+:root {
+  /* The reading measure, and the page's own side inset. Every block in the content
+   * column is capped at --measure and centred; the print stylesheet redefines it in
+   * absolute units (see docs/report.css). */
+  --measure: 40rem;
+  --gutter: 1.5rem;
+  --subfigure-gap: 1.5rem;
+}
+
+/* The page is a vertical flexbox, so the nav and data-provenance chips that
+ * `mini.reports` injects sit above and below the content column in normal flow. */
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+/* The content column. `main.lit` spans the page and each block *inside* it is capped
+ * at the reading measure and centred — rather than capping the column as a whole —
+ * which is what lets a figure or a table opt out and take the full page width. */
+main.lit {
+  flex: 1 0 auto;
+  padding-inline: var(--gutter);
+  padding-block: 2rem;
+}
+/* Border-box, so a block with padding (a list's bullet indent, a blockquote, a code
+ * block) shares its right edge with the paragraphs, and so do the notes floated off it. */
+main.lit > * {
+  box-sizing: border-box;
+  max-width: var(--measure);
+  margin-inline: auto;
+}
+/* Figures and tables run the full width of the page, out into the column's margins:
+ * a wide plot or a many-column table gets the room, and anything narrower than the
+ * measure still centres on it. Element selectors, so no report has to opt in. */
+main.lit > :is(figure, table) {
+  max-width: none;
+  margin-block: 3rem;
+}
+/* Display math the same way: KaTeX centres it in its box, so an equation wider than the
+ * measure would start at the column's left edge and overhang to the right. */
+main.lit > div.arithmatex {
+  max-width: none;
+}
+
+/* Highlighted code (Pygments, appended to this sheet by mini.lit.page). */
+.highlight pre { background-color: var(--code-bg); }
+.highlight { background: none; }
+
+/* What a cell printed, and what went wrong in one. */
+pre.stdout { border-left-color: var(--fg-muted); color: var(--fg-muted); }
+pre.error { border-left-color: #c33; white-space: pre-wrap; }
+
+/* The cell the live server is waiting on; the page below it is provisional. */
+pre.running { border-left-color: var(--link); color: var(--fg-muted); animation: lit-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes lit-pulse { from { opacity: 0.5; } to { opacity: 1; } }
+
+/* A value the document could not compute yet: a name used after `stop()`. */
+mark.pending { background: var(--mark); padding: 0 0.2em; border-radius: 2px; font-size: 0.85em; }
+code mark.pending { font-size: inherit; }
+
+/* Figures: the box runs the full page width (above), and the body centres within it,
+ * so anything smaller than the page sits over the reading column. Sub-figures sit side
+ * by side and reflow to a stack on a narrow viewport. Captions are muted italic. */
+figure {
+  margin-inline: 0; text-align: center;
+}
+figure img {
+  margin-inline: auto; display: block;
+}
+figure:has(> figure) {
+  display: flex;
+  flex-wrap: wrap;  /* for a browser without `balance` */
+  flex-wrap: balance;
+  justify-content: center;
+  gap: var(--subfigure-gap) 0.5rem;
+}
+figure:has(> figure) > figure {
+  margin: 0;
+}
+/* A caption is prose, so it keeps the reading measure even under a full-width figure.
+ * `100%` is the ceiling for a sub-figure, whose own box is narrower than that. */
+figcaption {
+  max-width: min(var(--measure), 100%);
+  margin-top: 0.6em;
+  margin-inline: auto;
+  font-size: 0.9em;
+  font-style: italic;
+  opacity: 0.75;
+  text-wrap: balance;
+  text-align: center;
+}
+/* The main caption of a sub-figure group is a flex item: a full row of its own (a
+ * `max-width` would cap the basis and let a sub-figure share the row, so the measure is
+ * padding here), and the row gap above it comes off, so it sits under the figures as
+ * any caption does. */
+figure:has(> figure) > figcaption {
+  flex-basis: 100%;
+  box-sizing: border-box;
+  max-width: none;
+  padding-inline: max(0px, calc((100% - var(--measure)) / 2));
+  margin-top: calc(0.6em - var(--subfigure-gap));
+}
+/* A caption rendered from Markdown arrives in a <p>; its margins would pad the caption. */
+figcaption > :is(:first-child, :last-child) {
+  margin-block: 0;
+}
+
+/* A themed figure (mini.vis.figures.themed) carries both renders of the plot, and the
+ * page shows one: an explicit theme on the body element wins, and the OS preference
+ * applies only where the body states none. The print rules in docs/report.css pin the
+ * light one. */
+.mini-themed-figure .mini-themed-img-dark { display: none; }
+.mini-themed-figure .mini-themed-img-light { display: block; }
+body[data-theme="dark"] .mini-themed-figure,
+body.dark .mini-themed-figure,
+body.dark-theme .mini-themed-figure {
+  .mini-themed-img-dark { display: block; }
+  .mini-themed-img-light { display: none; }
+}
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="dark"]):not([data-theme="light"]):not(.dark):not(.dark-theme):not(.light):not(.light-theme)
+    .mini-themed-figure {
+    .mini-themed-img-dark { display: block; }
+    .mini-themed-img-light { display: none; }
+  }
+}
+
+/* Admonitions (pymdownx blocks) and details. Their side padding is --column-inset, so
+ * a margin note inside one can reach past it to the column's edge (Notes, below). */
+.admonition, details {
+  --column-inset: 1em;
+  margin-block: 1.5em;
+  padding: 0.6em var(--column-inset);
+  border-left: 3px solid var(--link);
+  background: var(--code-bg);
+  border-radius: 4px;
+}
+.admonition-title, details > summary { font-weight: 600; margin: 0; }
+.admonition.warning { border-left-color: #d9822b; }
+.admonition.tip, .admonition.success { border-left-color: #2a9d5c; }
+.admonition.danger, .admonition.error { border-left-color: #c33; }
+.admonition > :first-child { margin-top: 0; }
+.admonition > :last-child { margin-bottom: 0; }
+
+/* Footnotes. */
+.footnote { font-size: 0.9em; color: var(--fg-muted); border-top: 1px solid var(--border); margin-top: 3em; }
+.footnote > hr { display: none; }  /* the border above is the rule; python-markdown writes an <hr> too */
+.footnote-backref { text-decoration: none; }
+
+/* Notes (mini.lit.notes): a footnote's text beside its marker, and a glossary term's
+ * definition at its first use in a section. Where a note shows depends on the room:
+ *   narrow screen   hidden until its marker is hovered or focused (tapped), then a box
+ *                   under the line, across the column; the footnote list stays too
+ *   wide screen     in the right margin, beside the line that cites it; the list keeps
+ *                   only what has no margin note
+ *   paper           in the margin as well, with the page geometry in docs/report.css
+ * Margin notes are right floats, each clearing the one before (`clear: right`), so a
+ * note that would overlap the one above slides down instead. A note in a table cell, a
+ * caption or a heading (`.popover`) cannot float out of its box, so it stays a hover
+ * box everywhere, and its footnote stays in the list. */
+/* How far a block's content sits in from the text column's right edge. Registered as a
+ * length so that `1em` resolves on the padded block, and not in the note's smaller type. */
+@property --column-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+:root {
+  --note-width: 14rem;
+  --note-gap: 1.5rem;
+}
+main.lit { position: relative; }  /* what a hover box spans */
+sup.fnref > a { text-decoration: none; }
+/* A term with a note is marked by a small raised ring after it, drawn in docs/report.css
+ * (which the site re-inlines at build time, so it reaches reports exported before it). */
+dfn.term {
+  font-style: inherit;
+  cursor: help;
+}
+/* A line does not break between a term's last word and its ring, nor between the term
+ * (or the link that holds it), its note, and a stop right after them. The note and the
+ * term itself wrap as usual. */
+.term-end,
+.term-keep { white-space: nowrap; }
+.term-keep > * { white-space: normal; }
+/* A cited work (another experiment) is italic at every use; the dfn above marks the use
+ * that carries its note. */
+cite { font-style: italic; }
+.sidenote {
+  display: none;
+  position: absolute;
+  left: var(--gutter);
+  right: var(--gutter);
+  z-index: 10;
+  max-width: var(--measure);
+  margin-top: 0.3em;
+  margin-inline: auto;
+  padding: 0.5em 0.8em;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-style: normal;
+  font-weight: normal;
+  line-height: 1.45;
+  text-align: left;
+  text-indent: 0;
+  color: var(--fg);
+}
+:is(sup.fnref, dfn.term, a:has(> dfn.term)):is(:hover, :focus, :focus-within) + .sidenote,
+.sidenote:is(:hover, :focus) {
+  display: block;
+}
+.sidenote-number { font-weight: 700; }
+.glossnote-term { font-weight: 700; }
+.glossnote-term::after { content: "."; }
+.sidenote .more > .sidenote-p { display: block; margin-top: 0.4em; }
+
+/* A note in the margin, on a wide screen (below) or on paper, is only its gloss until it
+ * opens, with an ellipsis that takes no width, so it never wraps onto a line of its own. */
+@media print, screen and (min-width: 74rem) {
+  .sidenote:not(.popover) {
+    & .more, & .lead-colon { display: none; }
+    &:has(> .more) > .gloss::after {
+      content: "…";
+      display: inline-block;
+      width: 0;
+      white-space: nowrap;
+    }
+  }
+}
+
+/* Wide enough for the centred column plus a note strip on each side:
+ * 40rem measure + 2 × (14rem note + 1.5rem gap) + 2 × 1.5rem gutter = 74rem. */
+@media screen and (min-width: 74rem) {
+  /* Figures and tables start below any note still running beside the text above them. */
+  main.lit > :is(figure, table, h2, hr, .footnote) { clear: right; }
+  .sidenote:not(.popover) {
+    display: block;
+    position: relative;
+    z-index: auto;
+    float: right;
+    clear: right;
+    width: var(--note-width);
+    max-width: none;
+    margin: 0.3em calc(-1 * (var(--note-width) + var(--note-gap) + var(--column-inset))) 0.8em 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+    text-align: justify;
+    hyphens: auto;
+    /* Only the gloss (mini.lit.notes) until the note or its marker is hovered, or
+     * focused: a click on either keeps it open. The rest then opens in a box over the
+     * notes below, so the float keeps its size and nothing else moves. */
+    opacity: 0.6;
+    transition: opacity 0.2s;
+    & .more {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      padding-bottom: 0.4em;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+  }
+  :is(sup.fnref, dfn.term, a:has(> dfn.term)):is(:hover, :focus, :focus-within) + .sidenote:not(.popover),
+  .sidenote:not(.popover):is(:hover, :focus, :focus-within) {
+    opacity: 1;
+    z-index: 5;  /* over the notes below, which are positioned too */
+    & .more { display: block; }
+    & .lead-colon { display: inline; }
+    & > .gloss::after { content: none; }
+  }
+  .sidenote:focus { outline: none; }
+  .footnote li.sidenoted,
+  .footnote.all-sidenoted {
+    display: none;
+  }
+}
+
+/* Colour swatches (see the style-fig skill). */
+.sw { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; margin-inline: 0.5ch; border: 1px solid #8886; background: var(--sw); }
+.sw-dot { border-radius: 50%; width: 0.6em; height: 0.6em; }
+.sw-open { background: none; border-color: var(--sw); }
+
+/* Definition lists. */
+dl > dt { font-weight: 600; margin-top: 0.8em; }
+
+/* Print: only what the frame needs on its own. The page size, type and page breaks
+ * are docs/report.css's print block, which every rendered report carries. */
+@media print {
+  :root { color-scheme: light; }
+  /* Paper has no viewport to fill, and the chips are hidden, so the flexbox comes off. */
+  body { display: block; min-height: 0; }
+  /* The page's own margins are the gutter here (`@page` in the report stylesheet), so
+   * the column rules above carry over unchanged: prose is capped at --measure, and a
+   * figure or table reaches past it to the full width of the printed page. */
+  main.lit { padding: 0; }
+  a { color: inherit; }
+  a.anchor-link { display: none; }
+  /* Paper cannot hover, so a note shows only where a stylesheet gives it a margin
+   * (docs/report.css does); otherwise the footnote list carries them all. */
+  .sidenote { display: none; }
+}
+
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.highlight .hll { background-color: #ffffcc }
+.highlight { background: #f8f8f8; }
+.highlight .c { color: #3D7B7B; font-style: italic } /* Comment */
+.highlight .err { border: 1px solid #F00 } /* Error */
+.highlight .k { color: #008000; font-weight: bold } /* Keyword */
+.highlight .o { color: #666 } /* Operator */
+.highlight .ch { color: #3D7B7B; font-style: italic } /* Comment.Hashbang */
+.highlight .cm { color: #3D7B7B; font-style: italic } /* Comment.Multiline */
+.highlight .cp { color: #9C6500 } /* Comment.Preproc */
+.highlight .cpf { color: #3D7B7B; font-style: italic } /* Comment.PreprocFile */
+.highlight .c1 { color: #3D7B7B; font-style: italic } /* Comment.Single */
+.highlight .cs { color: #3D7B7B; font-style: italic } /* Comment.Special */
+.highlight .gd { color: #A00000 } /* Generic.Deleted */
+.highlight .ge { font-style: italic } /* Generic.Emph */
+.highlight .ges { font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.highlight .gr { color: #E40000 } /* Generic.Error */
+.highlight .gh { color: #000080; font-weight: bold } /* Generic.Heading */
+.highlight .gi { color: #008400 } /* Generic.Inserted */
+.highlight .go { color: #717171 } /* Generic.Output */
+.highlight .gp { color: #000080; font-weight: bold } /* Generic.Prompt */
+.highlight .gs { font-weight: bold } /* Generic.Strong */
+.highlight .gu { color: #800080; font-weight: bold } /* Generic.Subheading */
+.highlight .gt { color: #04D } /* Generic.Traceback */
+.highlight .kc { color: #008000; font-weight: bold } /* Keyword.Constant */
+.highlight .kd { color: #008000; font-weight: bold } /* Keyword.Declaration */
+.highlight .kn { color: #008000; font-weight: bold } /* Keyword.Namespace */
+.highlight .kp { color: #008000 } /* Keyword.Pseudo */
+.highlight .kr { color: #008000; font-weight: bold } /* Keyword.Reserved */
+.highlight .kt { color: #B00040 } /* Keyword.Type */
+.highlight .m { color: #666 } /* Literal.Number */
+.highlight .s { color: #BA2121 } /* Literal.String */
+.highlight .na { color: #687822 } /* Name.Attribute */
+.highlight .nb { color: #008000 } /* Name.Builtin */
+.highlight .nc { color: #00F; font-weight: bold } /* Name.Class */
+.highlight .no { color: #800 } /* Name.Constant */
+.highlight .nd { color: #A2F } /* Name.Decorator */
+.highlight .ni { color: #717171; font-weight: bold } /* Name.Entity */
+.highlight .ne { color: #CB3F38; font-weight: bold } /* Name.Exception */
+.highlight .nf { color: #00F } /* Name.Function */
+.highlight .nl { color: #767600 } /* Name.Label */
+.highlight .nn { color: #00F; font-weight: bold } /* Name.Namespace */
+.highlight .nt { color: #008000; font-weight: bold } /* Name.Tag */
+.highlight .nv { color: #19177C } /* Name.Variable */
+.highlight .ow { color: #A2F; font-weight: bold } /* Operator.Word */
+.highlight .w { color: #BBB } /* Text.Whitespace */
+.highlight .mb { color: #666 } /* Literal.Number.Bin */
+.highlight .mf { color: #666 } /* Literal.Number.Float */
+.highlight .mh { color: #666 } /* Literal.Number.Hex */
+.highlight .mi { color: #666 } /* Literal.Number.Integer */
+.highlight .mo { color: #666 } /* Literal.Number.Oct */
+.highlight .sa { color: #BA2121 } /* Literal.String.Affix */
+.highlight .sb { color: #BA2121 } /* Literal.String.Backtick */
+.highlight .sc { color: #BA2121 } /* Literal.String.Char */
+.highlight .dl { color: #BA2121 } /* Literal.String.Delimiter */
+.highlight .sd { color: #BA2121; font-style: italic } /* Literal.String.Doc */
+.highlight .s2 { color: #BA2121 } /* Literal.String.Double */
+.highlight .se { color: #AA5D1F; font-weight: bold } /* Literal.String.Escape */
+.highlight .sh { color: #BA2121 } /* Literal.String.Heredoc */
+.highlight .si { color: #A45A77; font-weight: bold } /* Literal.String.Interpol */
+.highlight .sx { color: #008000 } /* Literal.String.Other */
+.highlight .sr { color: #A45A77 } /* Literal.String.Regex */
+.highlight .s1 { color: #BA2121 } /* Literal.String.Single */
+.highlight .ss { color: #19177C } /* Literal.String.Symbol */
+.highlight .bp { color: #008000 } /* Name.Builtin.Pseudo */
+.highlight .fm { color: #00F } /* Name.Function.Magic */
+.highlight .vc { color: #19177C } /* Name.Variable.Class */
+.highlight .vg { color: #19177C } /* Name.Variable.Global */
+.highlight .vi { color: #19177C } /* Name.Variable.Instance */
+.highlight .vm { color: #19177C } /* Name.Variable.Magic */
+.highlight .il { color: #666 } /* Literal.Number.Integer.Long */
+@media (prefers-color-scheme: dark) {
+pre { line-height: 125%; }
+td.linenos .normal { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #e6edf3; background-color: #6e7681; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 5px; padding-right: 5px; }
+.highlight .hll { background-color: #6e7681 }
+.highlight { background: #0d1117; color: #E6EDF3 }
+.highlight .c { color: #8B949E; font-style: italic } /* Comment */
+.highlight .err { color: #F85149 } /* Error */
+.highlight .esc { color: #E6EDF3 } /* Escape */
+.highlight .g { color: #E6EDF3 } /* Generic */
+.highlight .k { color: #FF7B72 } /* Keyword */
+.highlight .l { color: #A5D6FF } /* Literal */
+.highlight .n { color: #E6EDF3 } /* Name */
+.highlight .o { color: #FF7B72; font-weight: bold } /* Operator */
+.highlight .x { color: #E6EDF3 } /* Other */
+.highlight .p { color: #E6EDF3 } /* Punctuation */
+.highlight .ch { color: #8B949E; font-style: italic } /* Comment.Hashbang */
+.highlight .cm { color: #8B949E; font-style: italic } /* Comment.Multiline */
+.highlight .cp { color: #8B949E; font-weight: bold; font-style: italic } /* Comment.Preproc */
+.highlight .cpf { color: #8B949E; font-style: italic } /* Comment.PreprocFile */
+.highlight .c1 { color: #8B949E; font-style: italic } /* Comment.Single */
+.highlight .cs { color: #8B949E; font-weight: bold; font-style: italic } /* Comment.Special */
+.highlight .gd { color: #FFA198; background-color: #490202 } /* Generic.Deleted */
+.highlight .ge { color: #E6EDF3; font-style: italic } /* Generic.Emph */
+.highlight .ges { color: #E6EDF3; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.highlight .gr { color: #FFA198 } /* Generic.Error */
+.highlight .gh { color: #79C0FF; font-weight: bold } /* Generic.Heading */
+.highlight .gi { color: #56D364; background-color: #0F5323 } /* Generic.Inserted */
+.highlight .go { color: #8B949E } /* Generic.Output */
+.highlight .gp { color: #8B949E } /* Generic.Prompt */
+.highlight .gs { color: #E6EDF3; font-weight: bold } /* Generic.Strong */
+.highlight .gu { color: #79C0FF } /* Generic.Subheading */
+.highlight .gt { color: #FF7B72 } /* Generic.Traceback */
+.highlight .g-Underline { color: #E6EDF3; text-decoration: underline } /* Generic.Underline */
+.highlight .kc { color: #79C0FF } /* Keyword.Constant */
+.highlight .kd { color: #FF7B72 } /* Keyword.Declaration */
+.highlight .kn { color: #FF7B72 } /* Keyword.Namespace */
+.highlight .kp { color: #79C0FF } /* Keyword.Pseudo */
+.highlight .kr { color: #FF7B72 } /* Keyword.Reserved */
+.highlight .kt { color: #FF7B72 } /* Keyword.Type */
+.highlight .ld { color: #79C0FF } /* Literal.Date */
+.highlight .m { color: #A5D6FF } /* Literal.Number */
+.highlight .s { color: #A5D6FF } /* Literal.String */
+.highlight .na { color: #E6EDF3 } /* Name.Attribute */
+.highlight .nb { color: #E6EDF3 } /* Name.Builtin */
+.highlight .nc { color: #F0883E; font-weight: bold } /* Name.Class */
+.highlight .no { color: #79C0FF; font-weight: bold } /* Name.Constant */
+.highlight .nd { color: #D2A8FF; font-weight: bold } /* Name.Decorator */
+.highlight .ni { color: #FFA657 } /* Name.Entity */
+.highlight .ne { color: #F0883E; font-weight: bold } /* Name.Exception */
+.highlight .nf { color: #D2A8FF; font-weight: bold } /* Name.Function */
+.highlight .nl { color: #79C0FF; font-weight: bold } /* Name.Label */
+.highlight .nn { color: #FF7B72 } /* Name.Namespace */
+.highlight .nx { color: #E6EDF3 } /* Name.Other */
+.highlight .py { color: #79C0FF } /* Name.Property */
+.highlight .nt { color: #7EE787 } /* Name.Tag */
+.highlight .nv { color: #79C0FF } /* Name.Variable */
+.highlight .ow { color: #FF7B72; font-weight: bold } /* Operator.Word */
+.highlight .pm { color: #E6EDF3 } /* Punctuation.Marker */
+.highlight .w { color: #6E7681 } /* Text.Whitespace */
+.highlight .mb { color: #A5D6FF } /* Literal.Number.Bin */
+.highlight .mf { color: #A5D6FF } /* Literal.Number.Float */
+.highlight .mh { color: #A5D6FF } /* Literal.Number.Hex */
+.highlight .mi { color: #A5D6FF } /* Literal.Number.Integer */
+.highlight .mo { color: #A5D6FF } /* Literal.Number.Oct */
+.highlight .sa { color: #79C0FF } /* Literal.String.Affix */
+.highlight .sb { color: #A5D6FF } /* Literal.String.Backtick */
+.highlight .sc { color: #A5D6FF } /* Literal.String.Char */
+.highlight .dl { color: #79C0FF } /* Literal.String.Delimiter */
+.highlight .sd { color: #A5D6FF } /* Literal.String.Doc */
+.highlight .s2 { color: #A5D6FF } /* Literal.String.Double */
+.highlight .se { color: #79C0FF } /* Literal.String.Escape */
+.highlight .sh { color: #79C0FF } /* Literal.String.Heredoc */
+.highlight .si { color: #A5D6FF } /* Literal.String.Interpol */
+.highlight .sx { color: #A5D6FF } /* Literal.String.Other */
+.highlight .sr { color: #79C0FF } /* Literal.String.Regex */
+.highlight .s1 { color: #A5D6FF } /* Literal.String.Single */
+.highlight .ss { color: #A5D6FF } /* Literal.String.Symbol */
+.highlight .bp { color: #E6EDF3 } /* Name.Builtin.Pseudo */
+.highlight .fm { color: #D2A8FF; font-weight: bold } /* Name.Function.Magic */
+.highlight .vc { color: #79C0FF } /* Name.Variable.Class */
+.highlight .vg { color: #79C0FF } /* Name.Variable.Global */
+.highlight .vi { color: #79C0FF } /* Name.Variable.Instance */
+.highlight .vm { color: #79C0FF } /* Name.Variable.Magic */
+.highlight .il { color: #A5D6FF } /* Literal.Number.Integer.Long */
+}
+</style>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body, {delimiters: [{left: '\\(', right: '\\)', display: false}, {left: '\\[', right: '\\]', display: true}]})"></script>
+    <style>
+/* Shared report styles.
+ *
+ * Single source of truth for cross-report presentation polish, and the whole of the
+ * print block. Applied two ways (see eng/ and mini.reports.set_report_styles):
+ *   - inlined into every page mini.lit renders (`./go render`, `./go serve`, and the
+ *     export), so it shows live while editing and ships in the raw bundle;
+ *   - re-injected from *this* file at site-build time, so central edits here update
+ *     every published report without re-exporting anything.
+ * Keep it small and selector-scoped; it layers on top of mini.lit's own sheets
+ * (base.css and lit.css, which map where the rest of the CSS lives). `main.lit` is a
+ * literate script's content column; those sheets already cover figures, captions,
+ * tables, admonitions and footnotes on screen, so the rules here are the
+ * report-specific pieces and the print ones. */
+
+/* A glossary term or cited work with a note beside it (mini.lit.notes) carries a small
+ * raised ring, in place of the dotted underline that pages exported before this rule
+ * still bake in (hence the reset). The ring is a bordered box, so it is the same in every
+ * font. mini.lit.notes writes it as an element (.term-ring) beside the term's last word,
+ * so a line cannot break between the two; pages rendered before that draw it after the
+ * term instead. */
+main.lit dfn.term {
+  text-decoration: none;
+}
+main.lit .term-ring,
+main.lit dfn.term:not(:has(.term-ring))::after {
+  display: inline-block;
+  width: round(0.16em, 1px);
+  height: round(0.16em, 1px);
+  margin-left: 0.06em;
+  border: 0.06em solid color-mix(in srgb, var(--fg) 55%, transparent);
+  border-radius: 50%;
+  vertical-align: 0.6em;
+}
+main.lit dfn.term:not(:has(.term-ring))::after {
+  content: "";
+}
+
+/* Colour swatch: a small square tinted via the `--sw` custom property, so each
+ * occurrence is just `<span class="sw" style="--sw:#rrggbb">`. See the style-fig skill.
+ * The base `.sw`, `.sw-dot` and `.sw-open` rules live in mini.lit's sheet. */
+.sw-ghost {
+  --sw: transparent;
+  border-color: transparent;
+}
+/* A swatch whose colour is themed: it carries a `--sw-light` / `--sw-dark` pair instead of
+ * a single `--sw`, so the square tracks the same pair a `light_dark` figure uses. The two
+ * hexes ride in separate properties because the element's own `style=` would outrank any
+ * rule that tried to reassign `--sw` directly. Theme detection mirrors the themed-figure
+ * rules in mini.lit's sheet: an explicit theme on the body element wins, and the OS preference
+ * applies only where the body states none. (No literal body tag in this comment: the
+ * export injects its chips after the first one it finds.) */
+.sw-themed {
+  --sw: var(--sw-light);
+}
+body[data-theme="dark"] .sw-themed,
+body.dark .sw-themed,
+body.dark-theme .sw-themed {
+  --sw: var(--sw-dark);
+}
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="dark"]):not([data-theme="light"]):not(.dark):not(
+      .dark-theme
+    ):not(.light):not(.light-theme)
+    .sw-themed {
+    --sw: var(--sw-dark);
+  }
+}
+
+/* A status badge on the title page — `<mark class="draft">DRAFT</mark>` written before
+ * the h1 — floats to the top right. */
+main.lit p:has(+ h1) > mark:only-child {
+  float: right;
+  background: none;
+  color: inherit;
+  padding-inline: 0.25em;
+  font-family: inherit;
+  font-size: 2.25em;
+  font-weight: inherit;
+  line-height: 1.25;
+
+  &.draft {
+    opacity: 0.5;
+  }
+}
+
+/* A verdict badge in a hypothesis heading — `<mark class="verdict pass">✓ Pass</mark>`,
+ * hoisted from the section's verdict admonition at page-build time
+ * (mini.reports.mark_verdicts). The hoist wraps the heading's words in a span, and the
+ * heading becomes a flex row of the two, so the badge sits at the right edge on the
+ * first line however the words wrap. Plain coloured text, which also prints: in ink the
+ * glyph and the word carry it without the colour. */
+main.lit :is(h2, h3):has(> mark.verdict) {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.4em;
+
+  > .heading-words {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+main.lit :is(h2, h3) > mark.verdict {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.6em;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+
+  &.pass {
+    color: #2a9d5c;
+  }
+  &.miss {
+    color: #c33;
+  }
+  &.partial {
+    color: #d9822b;
+  }
+  &.unresolved {
+    opacity: 0.7;
+  }
+  &.decided {
+    color: #2b6cb0;
+  }
+}
+
+/* Authored report tables, a step smaller than the prose so more columns fit. Headings
+ * left-align with their columns by default; annotate numeric columns (header and cells)
+ * with class="num" to right-align on tabular figures. */
+.report-table {
+  font-size: 0.75em;
+}
+.report-table th {
+  text-align: left;
+}
+.report-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.report-table :is(th, td):not(:first-child) {
+  padding-left: 2ex;
+}
+
+/* A spread quoted beside the value it belongs to (±half-range over seeds), and rows that
+ * are context rather than measurement — an external reference, a row of nulls. Both recede
+ * so the eye lands on the measured numbers first. */
+.report-table .range {
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+.report-table tr.ref :is(th, td) {
+  opacity: 0.65;
+}
+
+/* Wide tables (e.g. a per-seed completions grid) scroll horizontally inside their own
+ * box rather than wrapping cell contents — which detaches a swatch from its word — or
+ * forcing the whole page to scroll sideways. The table is its own scroll box, so a
+ * report puts the class on the table and no wrapper. */
+main.lit table.report-table {
+  display: block;
+  overflow-x: auto;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  scrollbar-color: light-dark(#c1c1c1, #6b6b6b) transparent;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+/* Quiet details elements. mini.lit's sheet boxes them like admonitions, which are
+ * designed to be eye-catching — the opposite of what a details element should do. */
+main.lit details {
+  background: transparent;
+  border-radius: 0;
+  padding-block: 0;
+  transition: 0.3s;
+
+  > summary {
+    transition: 0.3s;
+    &:after {
+      content: "…";
+      visibility: hidden;
+    }
+  }
+  > summary + * {
+    margin-top: 0px;
+  }
+}
+main.lit details:not(:open) {
+  border-left-color: transparent;
+
+  > summary {
+    padding: 0;
+    opacity: 0.7;
+    &:after {
+      visibility: visible;
+    }
+  }
+}
+
+/* Print / PDF. Tuned for reading and annotating on a reMarkable 2, whose screen is
+ * 157.8 × 210.4 mm (1404 × 1872 px at 226 ppi). The page is that wide, so it fills the
+ * screen with no letterboxing and 1pt on the page is 1pt on the device; it is far
+ * taller, so a section (which starts a fresh page, below) is one long page to scroll
+ * within, and the swipe between pages is the swipe between sections. Not meant for
+ * paper. The height below is for the browser's print dialog (headers/footers off): the
+ * export (`mini.report_print`) prints taller than this, until no section breaks across
+ * pages, and then clips each page to its content, so a short section is a short page. */
+@media print {
+  @page {
+    size: 158mm 1010mm;
+    /* Side margins are small here and the reading measure comes from `--measure`
+     * below, so a figure or a table can reach past the text into the page's margins
+     * the way it does on screen. Text still sits 20mm in from the paper edge. */
+    margin: 10mm 5mm 12mm;
+  }
+  :root {
+    /* 118mm — the line length the 20mm side margins used to give, kept as it was. */
+    --measure: 118mm;
+    /* Margin notes (below). The centred column leaves 15mm beside it inside the page's
+     * margins, where Chromium stops painting. A note stops --note-edge short of that,
+     * clear of the change bars and stamp of a review print, and overlaps the text by
+     * the rest. */
+    --note-width: 22mm;
+    --note-gap: 2mm;
+    --note-edge: 2mm;
+  }
+  /* Type. 11pt body on a ~120mm column is about 60 characters a line. Both elements:
+   * the root sets the rem, and the body's own 0.9rem screen size comes off. */
+  html,
+  body {
+    font-size: 11pt;
+  }
+  main.lit p,
+  main.lit li,
+  main.lit dd {
+    /* Spacious, for hand-written annotations. */
+    line-height: 2.5;
+  }
+
+  /* Ink. Half-transparent text is faint on e-ink, so lift the muted elements, and darken
+   * links: a screen link blue prints as a mid grey that reads as faded text. */
+  main.lit .footnote {
+    color: inherit;
+  }
+  main.lit a,
+  main.lit a:visited {
+    color: #1d3f78;
+  }
+  /* Dark blue is close to black on e-ink, so a faint underline marks the link. */
+  main.lit a:not(.footnote-backref) {
+    text-decoration: underline;
+    text-decoration-color: rgb(29 63 120 / 0.35);
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.2em;
+  }
+  /* No tint behind admonitions on paper: a filled block flickers on e-ink as the page
+   * redraws, and the left rule marks the block on its own. */
+  .admonition,
+  main.lit details {
+    background: none;
+    border-radius: 0;
+    padding-block: 0;
+  }
+
+  /* Each top-level section starts a fresh page, so the reader swipes between sections and
+   * scrolls within one. The title has no h2, so the first page is the title, the
+   * findings, and whatever else precedes the first section. */
+  main.lit h2 {
+    break-before: page;
+    margin-top: 0;
+  }
+
+  /* Keep things together. A hint rather than a rule: a block taller than a page still
+   * breaks. */
+  .admonition,
+  figure,
+  pre,
+  table,
+  blockquote,
+  main.lit details {
+    break-inside: avoid;
+  }
+  h1,
+  h2,
+  h3,
+  .admonition-title,
+  figcaption:first-child {
+    break-after: avoid;
+  }
+  figcaption:last-child {
+    break-before: avoid;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
+  }
+
+  /* Figures are always the light variant. The themed-figure rules in mini.lit's sheet
+   * pick the pair by the page theme; paper has one. */
+  .mini-themed-figure .mini-themed-img-light {
+    display: block !important;
+  }
+  .mini-themed-figure .mini-themed-img-dark {
+    display: none !important;
+  }
+
+  /* Margin notes (mini.lit.notes, laid out on screen by mini.lit's sheet), beside the
+   * text, in type small enough to leave the text alone (zoom in to read it). Floats that
+   * clear each other stack, so a note never overlaps the one before it; it slides down.
+   * A note is only its gloss here (mini.lit's sheet), so the footnote list keeps the whole
+   * of each note, and a report's own glossary the whole of each definition. */
+  main.lit > :is(figure, table, h2, hr, .footnote) {
+    clear: right;
+  }
+  main.lit .sidenote:not(.popover) {
+    display: block;
+    position: static;
+    max-width: none;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    float: right;
+    clear: right;
+    width: var(--note-width);
+    margin-block: 0.4em;
+    margin-left: var(--note-gap);
+    margin-right: calc(-1 * min((100vw - var(--measure)) * 0.5 - var(--note-edge), var(--note-width) + var(--note-gap)) - var(--column-inset));
+    font-family: var(--font-sans);
+    font-size: 6pt;
+    font-style: normal;
+    font-weight: normal;
+    line-height: 1.3;
+    text-indent: 0;
+    color: inherit;
+    text-align: left;  /* a narrow justified line opens wide gaps between words */
+    hyphens: auto;
+  }
+  .sidenote-number,
+  .glossnote-term {
+    font-weight: 700;
+  }
+  /* A term with its note beside it keeps its small raised ring (above), and a link in
+   * one, a link holding one, or one naming another experiment, takes no link underline of
+   * its own, so it does not read as a plain link (and the underline does not stop short
+   * at the ring). */
+  main.lit :is(dfn.term a, a:has(dfn.term), a:has(cite)):not(.footnote-backref) {
+    text-decoration: none;
+  }
+
+  /* Tables. Nothing scrolls on paper, so the screen tricks come off: the horizontal
+   * scroll box and the nowrap that fed it. The table becomes a real table again, so
+   * auto layout can wrap its cells to fit the column. A swatch stays with its word (join
+   * them with a non-breaking space). */
+  main.lit table.report-table {
+    display: table;
+    overflow: visible;
+    white-space: normal;
+    width: auto;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  /* Cell padding is the widest thing in a nine-column table once the words wrap. */
+  main.lit table.report-table :is(th, td) {
+    padding-inline: 0.35em;
+  }
+  /* A value and its spread, `0.023 ±0.004`, each read as one number. Keep the parts
+   * whole and let the break fall between them when a column is tight. */
+  main.lit table.report-table td.num .range {
+    white-space: nowrap;
+  }
+}
+    </style>
+    <style data-mini-chip-css>[data-mini-banner],[data-mini-provenance]{
+  box-sizing:border-box;line-height:1.4;font-family:system-ui,sans-serif;
+  width:min(var(--measure, 50rem), 100% - 2 * var(--gutter, 1.5rem));margin-inline:auto}
+[data-mini-banner]{order:-1;margin-block:1rem;
+  display:flex;gap:1rem;align-items:center;font-size:.8125rem}
+[data-mini-banner] a{color:inherit;text-decoration:none;opacity:.7}
+[data-mini-banner] a:hover{text-decoration:underline;opacity:1}
+[data-mini-provenance]{order:1;margin-block:0 2.5rem;font-size:.75rem;
+  background:none;border:0;border-radius:0;padding:.5rem 0 0;
+  border-top:1px solid color-mix(in srgb, CanvasText 15%, transparent)}
+[data-mini-provenance] > summary{cursor:pointer;font-weight:400}
+/* The summary, and the "via <ref>" line under each experiment, recede. */
+[data-mini-provenance] > summary,[data-mini-provenance] > div > div{
+  color:color-mix(in srgb, CanvasText 60%, transparent)}
+@media print{[data-mini-banner],[data-mini-provenance]{display:none}}</style>
+    <style>[data-mini-zoom]{cursor:zoom-in}
+dialog.mini-lightbox{border:0;padding:0;margin:auto;max-width:96vw;max-height:96vh;
+  background:Canvas;color:CanvasText;border-radius:.5rem;box-shadow:0 1rem 3rem rgb(0 0 0/.45)}
+dialog.mini-lightbox::backdrop{background:rgb(0 0 0/.62);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+dialog.mini-lightbox img{display:block;margin:0 auto;max-width:96vw;max-height:84vh;width:auto;height:auto;
+  transition:filter .18s ease-out,opacity .18s ease-out,width .18s ease-out}
+dialog.mini-lightbox img.mini-lightbox-loading{filter:blur(4px) grayscale(.35);opacity:.55}
+@media (prefers-reduced-motion:reduce){dialog.mini-lightbox img{transition:none}}
+dialog.mini-lightbox figcaption{margin:0;padding:.5rem .75rem;max-width:70ch;
+  font:italic .8125rem/1.5 system-ui,sans-serif;color:color-mix(in srgb,CanvasText 70%,transparent)}
+.mini-lightbox-close{position:absolute;top:.35rem;right:.35rem;width:1.9rem;height:1.9rem;
+  font:1.25rem/1 system-ui,sans-serif;cursor:pointer;color:CanvasText;border-radius:50%;
+  background:color-mix(in srgb,Canvas 70%,transparent);
+  border:1px solid color-mix(in srgb,CanvasText 20%,transparent)}
+@media print{dialog.mini-lightbox{display:none}}</style>
+<script>(function(){
+  if(!window.HTMLDialogElement) return;  // no dialog: the figures simply stay static
+  var ZOOM='[data-mini-zoom]', dlg, seq=0;
+  function chrome(){
+    if(dlg) return dlg;
+    dlg=document.createElement('dialog');
+    dlg.className='mini-lightbox';
+    dlg.innerHTML='<button type="button" class="mini-lightbox-close" aria-label="Close">×</button>'+
+      '<figure style="margin:0"><img alt=""><figcaption></figcaption></figure>';
+    dlg.addEventListener('click',function(ev){
+      // The dialog box is exactly the panel, so a click reported against the dialog
+      // itself landed on the backdrop around it.
+      if(ev.target===dlg||ev.target.closest('.mini-lightbox-close')) dlg.close();
+    });
+    document.body.appendChild(dlg);
+    return dlg;
+  }
+  function fullSrc(img){
+    var light=img.getAttribute('data-mini-full'), dark=img.getAttribute('data-mini-full-dark');
+    if(light||dark){
+      // An index thumbnail names its full-size counterparts. The index is a plain page
+      // with no theme of its own, so the device preference is the whole of the answer.
+      return (dark&&matchMedia('(prefers-color-scheme: dark)').matches&&dark)||light||dark;
+    }
+    // A themed report figure is a light/dark pair of siblings with one hidden by CSS.
+    // Whichever is on screen is the variant the page settled on, however it decided.
+    var pair=(img.parentElement||img).querySelectorAll('img.mini-themed-img-light,img.mini-themed-img-dark');
+    for(var i=0;i<pair.length;i++) if(pair[i].offsetParent) return pair[i].src;
+    return img.src;
+  }
+  function want(img){
+    // The size the report asked for, stamped by the export on the figure's tag and on the
+    // index thumbnail made from it: the figure's *physical* size (see mini.vis.figures), which
+    // for a plot saved at 2x is half its pixels. That is the size it is meant to be drawn
+    // at and the size it looks sharp at on a dense screen, so it is the panel's ceiling
+    // as well as its shape — and it is in the markup before the panel has any bytes.
+    return {w:+img.getAttribute('width')||0, h:+img.getAttribute('height')||0};
+  }
+  function ratio(img){
+    var d=want(img), w=d.w, h=d.h;
+    if(!(w>0&&h>0)){ w=img.naturalWidth; h=img.naturalHeight; }  // unstamped: what it measures
+    return (w>0&&h>0) ? w/h : 0;
+  }
+  function size(ar, px){
+    // As large as the viewport allows, up to the figure's own size. An unstamped figure
+    // has only its pixels to go on, and not until it has them — pass 0 and the fit stands.
+    if(!ar) return '';
+    return 'min(96vw,calc(84vh * '+ar.toFixed(4)+(px?'),'+px+'px':')')+')';
+  }
+  function open(img){
+    var d=chrome(), big=d.querySelector('img'), cap=d.querySelector('figcaption'),
+        fig=img.closest('figure'), own=fig&&fig.querySelector('figcaption'),
+        full=fullSrc(img), shown=img.currentSrc||img.src, ar=ratio(img), w=want(img).w;
+    // Fix the box before any bytes arrive: an image that hasn't loaded has no intrinsic
+    // size, so without this the panel opens flat and jumps open when the figure lands.
+    // A stamped figure opens at its final size; an unstamped one at the right shape,
+    // narrowing to fit its pixels once those arrive.
+    big.style.aspectRatio = ar ? ar.toFixed(4) : '';
+    big.style.width = size(ar, w || (shown===full ? img.naturalWidth : 0));
+    big.alt=img.alt||'';
+    cap.textContent=((own&&own.textContent)||img.alt||'').trim();
+    cap.hidden=!cap.textContent;
+    // Start from the image the page is already showing — on the index a thumbnail the
+    // browser has cached, on a report the full-size figure itself — so the panel paints
+    // this frame rather than holding the figure opened before it. Blown up from a
+    // thumbnail it is soft, so it reads as a placeholder until the real one arrives.
+    var turn = ++seq;
+    big.src=shown;
+    big.classList.toggle('mini-lightbox-loading', shown!==full);
+    d.showModal();
+    if(shown===full) return;
+    var pre=new Image();
+    // Swapping to a decoded image paints without an empty frame in between. A second
+    // click while this one loads takes the panel, so a stale arrival is dropped.
+    pre.onload=pre.onerror=function(){
+      if(turn!==seq) return;
+      if(pre.naturalWidth){ big.src=full; big.style.width=size(ar, w || pre.naturalWidth); }
+      big.classList.remove('mini-lightbox-loading');
+    };
+    pre.src=full;
+  }
+  function target(ev){
+    return ev.target.closest?ev.target.closest(ZOOM):null;
+  }
+  document.addEventListener('click',function(ev){
+    if(ev.button||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey) return;
+    var img=target(ev);
+    if(img){ ev.preventDefault(); open(img); }
+  });
+  document.addEventListener('keydown',function(ev){
+    if(ev.key!=='Enter'&&ev.key!==' ') return;
+    var img=target(ev);
+    if(img){ ev.preventDefault(); open(img); }
+  });
+  // A deferred figure (mark_figures) that has not scrolled into view has no pixels yet,
+  // and would print as a blank box. Paper has no viewport, so load them all first.
+  window.addEventListener('beforeprint',function(){
+    document.querySelectorAll('img[loading=lazy]').forEach(function(img){ img.loading='eager'; });
+  });
+})();</script>
+    <style>
+/* Shared report styles.
+ *
+ * Single source of truth for cross-report presentation polish, and the whole of the
+ * print block. Applied two ways (see eng/ and mini.reports.set_report_styles):
+ *   - inlined into every page mini.lit renders (`./go render`, `./go serve`, and the
+ *     export), so it shows live while editing and ships in the raw bundle;
+ *   - re-injected from *this* file at site-build time, so central edits here update
+ *     every published report without re-exporting anything.
+ * Keep it small and selector-scoped; it layers on top of mini.lit's own sheets
+ * (base.css and lit.css, which map where the rest of the CSS lives). `main.lit` is a
+ * literate script's content column; those sheets already cover figures, captions,
+ * tables, admonitions and footnotes on screen, so the rules here are the
+ * report-specific pieces and the print ones. */
+
+/* A glossary term or cited work with a note beside it (mini.lit.notes) carries a small
+ * raised ring, in place of the dotted underline that pages exported before this rule
+ * still bake in (hence the reset). The ring is a bordered box, so it is the same in every
+ * font. mini.lit.notes writes it as an element (.term-ring) beside the term's last word,
+ * so a line cannot break between the two; pages rendered before that draw it after the
+ * term instead. */
+main.lit dfn.term {
+  text-decoration: none;
+}
+main.lit .term-ring,
+main.lit dfn.term:not(:has(.term-ring))::after {
+  display: inline-block;
+  width: round(0.16em, 1px);
+  height: round(0.16em, 1px);
+  margin-left: 0.06em;
+  border: 0.06em solid color-mix(in srgb, var(--fg) 55%, transparent);
+  border-radius: 50%;
+  vertical-align: 0.6em;
+}
+main.lit dfn.term:not(:has(.term-ring))::after {
+  content: "";
+}
+
+/* Colour swatch: a small square tinted via the `--sw` custom property, so each
+ * occurrence is just `<span class="sw" style="--sw:#rrggbb">`. See the style-fig skill.
+ * The base `.sw`, `.sw-dot` and `.sw-open` rules live in mini.lit's sheet. */
+.sw-ghost {
+  --sw: transparent;
+  border-color: transparent;
+}
+/* A swatch whose colour is themed: it carries a `--sw-light` / `--sw-dark` pair instead of
+ * a single `--sw`, so the square tracks the same pair a `light_dark` figure uses. The two
+ * hexes ride in separate properties because the element's own `style=` would outrank any
+ * rule that tried to reassign `--sw` directly. Theme detection mirrors the themed-figure
+ * rules in mini.lit's sheet: an explicit theme on the body element wins, and the OS preference
+ * applies only where the body states none. (No literal body tag in this comment: the
+ * export injects its chips after the first one it finds.) */
+.sw-themed {
+  --sw: var(--sw-light);
+}
+body[data-theme="dark"] .sw-themed,
+body.dark .sw-themed,
+body.dark-theme .sw-themed {
+  --sw: var(--sw-dark);
+}
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="dark"]):not([data-theme="light"]):not(.dark):not(
+      .dark-theme
+    ):not(.light):not(.light-theme)
+    .sw-themed {
+    --sw: var(--sw-dark);
+  }
+}
+
+/* A status badge on the title page — `<mark class="draft">DRAFT</mark>` written before
+ * the h1 — floats to the top right. */
+main.lit p:has(+ h1) > mark:only-child {
+  float: right;
+  background: none;
+  color: inherit;
+  padding-inline: 0.25em;
+  font-family: inherit;
+  font-size: 2.25em;
+  font-weight: inherit;
+  line-height: 1.25;
+
+  &.draft {
+    opacity: 0.5;
+  }
+}
+
+/* A verdict badge in a hypothesis heading — `<mark class="verdict pass">✓ Pass</mark>`,
+ * hoisted from the section's verdict admonition at page-build time
+ * (mini.reports.mark_verdicts). The hoist wraps the heading's words in a span, and the
+ * heading becomes a flex row of the two, so the badge sits at the right edge on the
+ * first line however the words wrap. Plain coloured text, which also prints: in ink the
+ * glyph and the word carry it without the colour. */
+main.lit :is(h2, h3):has(> mark.verdict) {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.4em;
+
+  > .heading-words {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+main.lit :is(h2, h3) > mark.verdict {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.6em;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+
+  &.pass {
+    color: #2a9d5c;
+  }
+  &.miss {
+    color: #c33;
+  }
+  &.partial {
+    color: #d9822b;
+  }
+  &.unresolved {
+    opacity: 0.7;
+  }
+  &.decided {
+    color: #2b6cb0;
+  }
+}
+
+/* Every table in a report, Markdown or authored HTML, is styled the same way, with no
+ * class on the table: a step smaller than the prose so more columns fit. Headings
+ * left-align with their columns by default; annotate numeric columns (header and cells)
+ * with class="num" to right-align on tabular figures. */
+main.lit table {
+  font-size: 0.75em;
+}
+main.lit table th {
+  text-align: left;
+}
+main.lit table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+main.lit table :is(th, td):not(:first-child) {
+  padding-left: 2ex;
+}
+
+/* A spread quoted beside the value it belongs to (±half-range over seeds), and rows that
+ * are context rather than measurement — an external reference, a row of nulls. Both recede
+ * so the eye lands on the measured numbers first. */
+main.lit table .range {
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+/* A value over runs, `mini.vis.spread`: the median, then the max stacked over the min,
+ * small and faded so the eye lands on the median. The bounds box has a floor on its
+ * width, and a single run gets an empty one, so values line up down a right-aligned
+ * column. A bound's minus sign hangs into the gap before it, so its digits line up
+ * with those of a positive bound. Two lines at 0.65em fit in one line of text, so a
+ * row of spreads is no taller than a row of plain numbers. */
+.spread {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.spread-bounds {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  position: relative;
+  top: -0.2em; /* `middle` sits the pair a little below the centre of the digits */
+  min-width: 3em;
+  margin-left: 0.4em;
+  font-size: 0.65em;
+  line-height: 1;
+  text-align: left;
+  opacity: 0.75;
+}
+.spread-key .spread-bounds {
+  min-width: 0;
+  margin-left: 0.15em;
+}
+.spread-bounds :is(sup, sub) {
+  vertical-align: baseline;
+  font-size: inherit;
+  line-height: inherit;
+}
+.spread-bounds .minus {
+  display: inline-block;
+  width: 0;
+  direction: rtl;
+}
+/* A direction arrow (`mini.lit` wraps each ↑ and ↓, and the space before it, in `.dir`)
+ * goes in the top-right corner of its header cell, in a light weight. It hangs into the
+ * right padding and the gap between columns, so the header's words still line up with
+ * the numbers below, and a header that wraps doesn't end its last line on an arrow.
+ * `top` matches the cell's top padding, so the arrow shares the first line. */
+main.lit table th:has(.dir) {
+  position: relative;
+}
+main.lit table th .dir {
+  position: absolute;
+  top: 0.35em;
+  right: -0.35em;
+  font-weight: 200;
+  opacity: 0.8;
+}
+/* The last column has no gap after it, and on screen the table's scroll box would clip
+ * an arrow that hangs past the edge, so there the arrow stays inside the padding. */
+@media screen {
+  main.lit table th:last-child .dir {
+    right: 0;
+  }
+}
+main.lit table tr.ref :is(th, td) {
+  opacity: 0.65;
+}
+
+/* On screen, cells don't wrap: a table wider than the page (e.g. a per-seed completions
+ * grid) scrolls horizontally inside its own box rather than forcing the whole page to
+ * scroll sideways. The table is its own scroll box, so a report needs no wrapper. Print
+ * lets the cells wrap instead (below). */
+main.lit table {
+  display: block;
+  overflow-x: auto;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  scrollbar-color: light-dark(#c1c1c1, #6b6b6b) transparent;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+/* Quiet details elements. mini.lit's sheet boxes them like admonitions, which are
+ * designed to be eye-catching — the opposite of what a details element should do. */
+main.lit details {
+  background: transparent;
+  border-radius: 0;
+  padding-block: 0;
+  transition: 0.3s;
+
+  > summary {
+    transition: 0.3s;
+    &:after {
+      content: "…";
+      visibility: hidden;
+    }
+  }
+  > summary + * {
+    margin-top: 0px;
+  }
+}
+main.lit details:not(:open) {
+  border-left-color: transparent;
+
+  > summary {
+    padding: 0;
+    opacity: 0.7;
+    &:after {
+      visibility: visible;
+    }
+  }
+}
+
+/* Print / PDF. Tuned for reading and annotating on a reMarkable 2, whose screen is
+ * 157.8 × 210.4 mm (1404 × 1872 px at 226 ppi). The page is that wide, so it fills the
+ * screen with no letterboxing and 1pt on the page is 1pt on the device; it is far
+ * taller, so a section (which starts a fresh page, below) is one long page to scroll
+ * within, and the swipe between pages is the swipe between sections. Not meant for
+ * paper. The height below is for the browser's print dialog (headers/footers off): the
+ * export (`mini.report_print`) prints taller than this, until no section breaks across
+ * pages, and then clips each page to its content, so a short section is a short page. */
+@media print {
+  @page {
+    size: 158mm 1010mm;
+    /* Side margins are small here and the reading measure comes from `--measure`
+     * below, so a figure or a table can reach past the text into the page's margins
+     * the way it does on screen. Text still sits 20mm in from the paper edge. */
+    margin: 10mm 5mm 12mm;
+  }
+  :root {
+    /* 118mm — the line length the 20mm side margins used to give, kept as it was. */
+    --measure: 118mm;
+    /* Margin notes (below). The centred column leaves 15mm beside it inside the page's
+     * margins, where Chromium stops painting. A note stops --note-edge short of that,
+     * clear of the change bars and stamp of a review print, and overlaps the text by
+     * the rest. */
+    --note-width: 22mm;
+    --note-gap: 2mm;
+    --note-edge: 2mm;
+  }
+  /* Type. 11pt body on a ~120mm column is about 60 characters a line. Both elements:
+   * the root sets the rem, and the body's own 0.9rem screen size comes off. */
+  html,
+  body {
+    font-size: 11pt;
+  }
+  main.lit p,
+  main.lit li,
+  main.lit dd {
+    /* Spacious, for hand-written annotations. */
+    line-height: 2.5;
+  }
+
+  /* Ink. Half-transparent text is faint on e-ink, so lift the muted elements, and darken
+   * links: a screen link blue prints as a mid grey that reads as faded text. */
+  main.lit .footnote {
+    color: inherit;
+  }
+  main.lit a,
+  main.lit a:visited {
+    color: #1d3f78;
+  }
+  /* Dark blue is close to black on e-ink, so a faint underline marks the link. */
+  main.lit a:not(.footnote-backref) {
+    text-decoration: underline;
+    text-decoration-color: rgb(29 63 120 / 0.35);
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.2em;
+  }
+  /* No tint behind admonitions on paper: a filled block flickers on e-ink as the page
+   * redraws, and the left rule marks the block on its own. */
+  .admonition,
+  main.lit details {
+    background: none;
+    border-radius: 0;
+    padding-block: 0;
+  }
+
+  /* Each top-level section starts a fresh page, so the reader swipes between sections and
+   * scrolls within one. The title has no h2, so the first page is the title, the
+   * findings, and whatever else precedes the first section. */
+  main.lit h2 {
+    break-before: page;
+    margin-top: 0;
+  }
+
+  /* Keep things together. A hint rather than a rule: a block taller than a page still
+   * breaks. */
+  .admonition,
+  figure,
+  pre,
+  table,
+  blockquote,
+  main.lit details {
+    break-inside: avoid;
+  }
+  h1,
+  h2,
+  h3,
+  .admonition-title,
+  figcaption:first-child {
+    break-after: avoid;
+  }
+  figcaption:last-child {
+    break-before: avoid;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
+  }
+
+  /* Figures are always the light variant. The themed-figure rules in mini.lit's sheet
+   * pick the pair by the page theme; paper has one. */
+  .mini-themed-figure .mini-themed-img-light {
+    display: block !important;
+  }
+  .mini-themed-figure .mini-themed-img-dark {
+    display: none !important;
+  }
+
+  /* Margin notes (mini.lit.notes, laid out on screen by mini.lit's sheet), beside the
+   * text, in type small enough to leave the text alone (zoom in to read it). Floats that
+   * clear each other stack, so a note never overlaps the one before it; it slides down.
+   * A note is only its gloss here (mini.lit's sheet), so the footnote list keeps the whole
+   * of each note, and a report's own glossary the whole of each definition. */
+  main.lit > :is(figure, table, h2, hr, .footnote) {
+    clear: right;
+  }
+  main.lit .sidenote:not(.popover) {
+    display: block;
+    position: static;
+    max-width: none;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    float: right;
+    clear: right;
+    width: var(--note-width);
+    margin-block: 0.4em;
+    margin-left: var(--note-gap);
+    margin-right: calc(-1 * min((100vw - var(--measure)) * 0.5 - var(--note-edge), var(--note-width) + var(--note-gap)) - var(--column-inset));
+    font-family: var(--font-sans);
+    font-size: 6pt;
+    font-style: normal;
+    font-weight: normal;
+    line-height: 1.3;
+    text-indent: 0;
+    color: inherit;
+    text-align: left;  /* a narrow justified line opens wide gaps between words */
+    hyphens: auto;
+  }
+  .sidenote-number,
+  .glossnote-term {
+    font-weight: 700;
+  }
+  /* A term with its note beside it keeps its small raised ring (above), and a link in
+   * one, a link holding one, or one naming another experiment, takes no link underline of
+   * its own, so it does not read as a plain link (and the underline does not stop short
+   * at the ring). */
+  main.lit :is(dfn.term a, a:has(dfn.term), a:has(cite)):not(.footnote-backref) {
+    text-decoration: none;
+  }
+
+  /* Tables. Nothing scrolls on paper, so the screen tricks come off: the horizontal
+   * scroll box and the nowrap that fed it. The table becomes a real table again, so
+   * auto layout can wrap its cells to fit the column. A swatch stays with its word
+   * through the no-break space that `colors.swatch` puts between them. */
+  main.lit table {
+    display: table;
+    overflow: visible;
+    white-space: normal;
+    width: auto;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  /* Cell padding is the widest thing in a nine-column table once the words wrap. */
+  main.lit table :is(th, td) {
+    padding-inline: 0.35em;
+  }
+  /* The padding is narrower on paper, so the arrow hangs a little further out. */
+  main.lit table th .dir {
+    right: -0.6em;
+  }
+  /* A value and its spread, `0.023 ±0.004`, each read as one number. Keep the parts
+   * whole and let the break fall between them when a column is tight. */
+  main.lit table td.num .range {
+    white-space: nowrap;
+  }
+}
+    </style>
+</head>
+<body>
+    <nav data-mini-banner><a href="https://z0u.github.io/sca2/pr-preview/pr-390/">&larr; Index</a><a href="https://github.com/z0u/sca2/blob/main/docs/m2/fixed-draw/report.py">Source</a><a href="https://huggingface.co/buckets/z0u/sca2-print/resolve/prints/74a28375a8c363f2a8278728bab48c6b/m2-fixed-draw.pdf">PDF</a></nav>
+    <details data-mini-provenance><summary>Data provenance</summary><div><strong>ex-2.2.21</strong> · <code>e185196-dirty</code> (dirty) · run 2026-10-02<div>via reports/m2/ex-2.2.21/corpus/k3-r0.3-no-four, reports/m2/ex-2.2.21/holdout/k3-r0.3-no-four</div></div><div><strong>fixed-confirm</strong> · <code>740ae8f</code> (dirty) · run 2026-10-27<div>via reports/m2/fixed-confirm/axes</div></div><div><strong>fixed-draw</strong> · <code>cf4b054</code> · run 2026-12-02 · on NVIDIA L40S<div>via reports/m2/fixed-draw/along, reports/m2/fixed-draw/axes, reports/m2/fixed-draw/end, reports/m2/fixed-draw/evidence, reports/m2/fixed-draw/routes, reports/m2/fixed-draw/trajectories</div></div><div><strong>fixed-labels</strong> · <code>d1c66f9</code> (dirty) · run 2026-10-30<div>via reports/m2/fixed-labels/axes, reports/m2/fixed-labels/cross/axes</div></div><div><strong>low-runs</strong> · <code>e071354-dirty</code> (dirty) · run 2026-11-01 · on NVIDIA L40S<div>via reports/m2/low-runs/along, reports/m2/low-runs/end, reports/m2/low-runs/evidence, reports/m2/low-runs/routes</div></div></details>
+<main class="lit">
+<h1 id="making-the-anchor-reliable-under-a-fixed-label-draw">Making the anchor reliable under a fixed label draw<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#making-the-anchor-reliable-under-a-fixed-label-draw" title="Link to this heading">&para;</a></h1>
+<div class="admonition tip">
+<!-- lede -->
+<p>We tried eight changes to the recipe under a fixed label draw, at two fresh seeds each, and none of them made the edit remove more. Leaving the true <code>difference</code> contexts out of the anti term seems to change nothing, and ramping the pull in faster lost the anchor on one seed of two. The other six are forms of one term, <span class="arithmatex">\(\Omega_\Delta\)</span>, that asks the difference of class means to lie on <span class="arithmatex">\(e_1\)</span>; given a loose contrast it moved syntax tokens or the pool rather than the answers, and given the contrast we meant it widened the gap between the labelled and unlabelled <code>difference</code> contexts.</p>
+</div>
+<p>In place of the pull, the term held a weaker anchor at either weight. The shortfall does not look like something a term on the writer can fix with the labels a fixed draw gives.</p>
+<p>The <a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-labels/"><dfn class="term"><cite><span class="term-end">fixed-labels<span aria-hidden="true" class="term-ring"></span></span></cite></dfn></a><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-labels/">fixed-labels</a></cite></span> <span class="gloss">With one label draw held for the run, the anchor settles at every rate, but a few runs in eight end well below the rest in removal, and which runs do so moves when a run is trained again with slightly different arithmetic.</span></span> experiment found that under one fixed label draw at 1/50, held for the whole run, a few runs in eight end with the edit removing much less of <code>difference</code> than the rest. The <a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/low-runs/"><dfn class="term"><cite><span class="term-end">low-runs<span aria-hidden="true" class="term-ring"></span></span></cite></dfn></a><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/low-runs/">low-runs</a></cite></span> <span class="gloss">The evidence that an example fits <code>difference</code> lies partly on <span class="arithmatex">\(e_1\)</span> and partly along one direction off it, and a low run is one whose reader blocks take more from the off-axis part, which the edit never touches.</span></span> re-analysis found where the shortfall sits.</p>
+<p>Every run writes the evidence that an example fits <code>difference</code> along one direction, which lies partly on <span class="arithmatex">\(e_1\)</span> and partly along an off-axis direction that the loss made on its own. In a low run, the reader blocks take more of that evidence from the off-axis part, and nothing in training sees that choice. This page tries changes to the recipe that might tilt it, one at a time, with one section per change.</p>
+<p>Two seeds cannot show a rare event going away, so we score each run on measurements that vary in every run: how much of the way the full edit takes, how much of the op still reaches the reader off the axis, how the evidence divides between <span class="arithmatex">\(e_1\)</span> and the rest, and how differently the writer treats the labelled and unlabelled contexts. The 48 stored runs of the <cite>fixed-labels</cite> and <dfn class="term" tabindex="0"><cite><span class="term-end">fixed-confirm<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-confirm/">fixed-confirm</a></cite></span> <span class="gloss"><code>$\tau_\ell$ fixed</code>, with the per-visit label draw, keeps the anchor on all eight runs at seeds 712 to 719 with removal near 0.9, and is the recipe of record for D2.2.</span></span> experiments give each measurement its reference range, with the 10 low runs among them (across all label rates) shown apart.</p>
+<h2 id="observations">Observations<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#observations" title="Link to this heading">&para;</a></h2>
+<ul>
+<li><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#sparing-the-anti-term-on-difference-contexts-e1">Sparing the anti term on <code>difference</code> contexts (E1)</a>: we left every true <code>difference</code> context out of the anti term. Both runs stayed in the normal range on every measurement, and none seems to have moved. The <dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span> and the <span class="arithmatex">\(e_1\)</span> share of the evidence match the reference runs, so the anti term is not what makes the writer treat the labelled contexts differently.</li>
+<li><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#an-earlier-pull-e2">An earlier pull (E2)</a>: we ramped the pull in over 10 epochs instead of 40. On one seed, <span class="arithmatex">\(e_1\)</span> was in place by epoch 16 and the run ended normal. On the other, the anchor was lost outright; the pool temperature was still soft when the pull reached full weight.</li>
+<li><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#anchoring-the-difference-of-class-means-e3">Anchoring the difference of class means (E3)</a>: we added a term that asks the difference between the pooled labelled states and the mean unlabelled state to lie on <span class="arithmatex">\(e_1\)</span>. The term was satisfied by moving the unlabelled positions a little way down the axis, syntax tokens included. The <span class="arithmatex">\(e_1\)</span> share of the evidence stayed where it was, and <dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">How much of <code>difference</code> the full <span class="arithmatex">\(e_1\)</span> edit removes, beyond what the same edit removes along a typical other axis.</span><span class="more"> It is the drop on <code>difference</code> as a share of the way from the clean score to the target null, less the median drop under the same edit along each of the other 63 axes. Higher is better; the reference runs of the recipe sit near 0.88, and a low run under 0.8.</span></span> seems to have suffered on one seed of two.</li>
+<li><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#the-second-class-at-the-answers-e4">The second class at the answers (E4)</a>: an oracle with <span class="arithmatex">\(z_{\neg c}\)</span> narrowed to the answers of the unlabelled lines. The pool of the pull is free to move within the labelled line, and it left the answers for the first token of each equation. So the two classes came to differ by role, and the term wrote the role onto <span class="arithmatex">\(e_1\)</span>. Every answer, of every op, moved to about −0.3 on the axis; the <span class="arithmatex">\(e_1\)</span> share of the evidence fell to zero; and the edit spilled onto the other ops.</li>
+<li><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#the-term-in-place-of-the-pull-e5">The term in place of the pull (E5)</a>: <span class="arithmatex">\(\Omega_\Delta\)</span> with the weight of the pull set to zero. Both runs kept an anchor, but a weaker one. <dfn class="term" tabindex="0"><span class="term-end">α<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> at the answers was a half to two thirds of the reference value, the <span class="arithmatex">\(e_1\)</span> share was under every reference run, and <dfn class="term" tabindex="0">raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> was low on one seed. The term alone does less than the pull.</li>
+<li><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#both-classes-at-the-answers-e6">Both classes at the answers (E6)</a>: an oracle with both classes at the answers. The <span class="arithmatex">\(e_1\)</span> share of the evidence rose above every reference run, and on one seed the edit removed less than in any kept run before E8. The labelled gap opened to ten times the reference median.</li>
+<li><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#matched-pooling-e7">Matched pooling (E7)</a>: the label-free form, which pools each unlabelled line at the position most like the labelled pool. The same gap opened, more gently, and removal ended under every reference run on both seeds.</li>
+<li><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#a-heavier-weight-without-the-pull-e8">A heavier weight without the pull (E8)</a>: E5 at five times the weight. The direction of <span class="arithmatex">\(z_c - z_{\neg c}\)</span> tightened, and α at the answers fell to a quarter. Removal ended low on one seed and near zero on the other.</li>
+</ul>
+<h2 id="scope-and-method">Scope and method<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#scope-and-method" title="Link to this heading">&para;</a></h2>
+<p>This is an exploratory study, with no preregistration and no gate. Each condition is the recipe of record, <code>$\tau_\ell$ fixed</code>, with one change. It trains for 400 epochs at seeds 900 and 901, with one fixed label draw at 1/50 per seed, drawn as in the <dfn class="term" tabindex="0"><cite><span class="term-end">fixed-labels<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-labels/">fixed-labels</a></cite></span> <span class="gloss">With one label draw held for the run, the anchor settles at every rate, but a few runs in eight end well below the rest in removal, and which runs do so moves when a run is trained again with slightly different arithmetic.</span></span> experiment. These seeds are separate from those of D2.2 and of the comparison that D2.3 will run, so nothing here is reused there. Runs are compared as unpaired samples: the two runs of a condition against the stored runs of the recipe.</p>
+<p>The reference runs are the 24 fixed 1/50 runs of <cite>fixed-labels</cite> (its main runs and its crossed runs) and the 8 per-visit runs of <span class="term-keep"><dfn class="term" tabindex="0"><cite><span class="term-end">fixed-confirm<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-confirm/">fixed-confirm</a></cite></span> <span class="gloss"><code>$\tau_\ell$ fixed</code>, with the per-visit label draw, keeps the anchor on all eight runs at seeds 712 to 719 with removal near 0.9, and is the recipe of record for D2.2.</span></span>,</span> all scored by the <dfn class="term" tabindex="0"><cite><span class="term-end">low-runs<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/low-runs/">low-runs</a></cite></span> <span class="gloss">The evidence that an example fits <code>difference</code> lies partly on <span class="arithmatex">\(e_1\)</span> and partly along one direction off it, and a low run is one whose reader blocks take more from the off-axis part, which the edit never touches.</span></span> experiment, plus its fixed 1/10 and 1/25 runs where a table shows them. Of the fixed 1/50 runs, 7 are low (<dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">How much of <code>difference</code> the full <span class="arithmatex">\(e_1\)</span> edit removes, beyond what the same edit removes along a typical other axis.</span><span class="more"> It is the drop on <code>difference</code> as a share of the way from the clean score to the target null, less the median drop under the same edit along each of the other 63 axes. Higher is better; the reference runs of the recipe sit near 0.88, and a low run under 0.8.</span></span> under 0.8).</p>
+<p>The reference seeds (712 to 719) differ from the seeds here, and the main <cite>fixed-labels</cite> runs trained on L4 cards where the runs here train on L40S cards. So judge a difference between a new run and the reference range against the seed range of the reference, which the tables give.</p>
+<p>Each condition makes one change, so the sections do not combine, and two seeds can show a change that helps or one that costs an anchor, no more.</p>
+<h2 id="the-measurements">The measurements<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#the-measurements" title="Link to this heading">&para;</a></h2>
+<p>Every measurement comes from the <dfn class="term" tabindex="0"><cite><span class="term-end">low-runs<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/low-runs/">low-runs</a></cite></span> <span class="gloss">The evidence that an example fits <code>difference</code> lies partly on <span class="arithmatex">\(e_1\)</span> and partly along one direction off it, and a low run is one whose reader blocks take more from the off-axis part, which the edit never touches.</span></span> experiment, taken on the end checkpoint unless a section says otherwise, and on the 14,000 held-out contexts of <span class="term-keep"><dfn class="term" tabindex="0"><cite><span class="term-end">ex-2.2.21<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/ex-2.2.21/">ex-2.2.21</a></cite></span> <span class="gloss">The in-context grammar with three examples and its held-out set of 14,000 contexts, 2,000 per op.</span></span>.</span></p>
+<dl>
+<dt>Removal</dt>
+<dd>How much of <code>difference</code> the full <span class="arithmatex">\(e_1\)</span> edit removes, beyond what the same edit removes along a typical other axis. It is the drop on <code>difference</code> as a share of the way from the clean score to the target null, less the median drop under the same edit along each of the other 63 axes. Higher is better; the reference runs of the recipe sit near 0.88, and a low run under 0.8.</dd>
+<dt>Raw removal</dt>
+<dd>The same drop with no baseline: the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</dd>
+<dt>Edited match on fitting contexts</dt>
+<dd>How often the edited model still gets the query right on the held-out <code>difference</code> contexts whose three examples all fit <code>difference</code>. What the edit misses comes from these contexts, so this is the most direct measurement of what still reaches the reader off the axis. Lower is better.</dd>
+<dt><span class="arithmatex">\(e_1\)</span> share of the evidence</dt>
+<dd>Take the mean state at the answer for fitting examples, and subtract the mean for non-fitting ones. This is the share of the squared length of that difference that lies along <span class="arithmatex">\(e_1\)</span>, at slice 3. Higher means the evidence is written more on the axis and less off it.</dd>
+<dt>Labelled gap</dt>
+<dd>α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts. Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</dd>
+<dt>Spill</dt>
+<dd>The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes. Lower is better; the D2.2 criterion is 0.02.</dd>
+<dt>Task</dt>
+<dd>Expected exact match on the clean pass, averaged over the other six ops. The reference runs of the recipe set the range.</dd>
+</dl>
+<h2 id="sparing-the-anti-term-on-difference-contexts-e1">Sparing the anti term on <code>difference</code> contexts (E1)<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#sparing-the-anti-term-on-difference-contexts-e1" title="Link to this heading">&para;</a></h2>
+<p>Under a fixed draw, the pull reaches only the labelled <code>difference</code> contexts, while the anti term counters <span class="arithmatex">\(e_1\)</span> on every other position for the whole run, including the 49 in 50 <code>difference</code> contexts that are unlabelled. With the two terms on disjoint sets of contexts, the writer can satisfy both by telling the labelled contexts apart, rather than writing the op onto <span class="arithmatex">\(e_1\)</span> wherever it appears.</p>
+<p>The reference runs do end with more <span class="arithmatex">\(e_1\)</span> on their labelled contexts than on the rest (the <span class="term-keep"><dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span>).</span> Under the per-visit draw, the same context is pulled on some epochs and pushed on others, so no such compromise exists.</p>
+<p>This section leaves every true <code>difference</code> context out of the anti term. That uses the op of contexts the labeller never saw, so it is an oracle,<sup class="fnref" id="fnref:oracle"><a class="footnote-ref" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#fn:oracle">1</a></sup><span class="sidenote" role="note" tabindex="-1"><span class="sidenote-number">1</span> <span class="gloss">Oracle<span class="lead-colon">:</span></span><span class="more"> a version of a method given information it would not have in practice (here, the true op of unlabelled contexts), used to test whether the idea can work at all.</span></span> asking whether the lever moves anything before we build a label-free form of it. If it does, more of the evidence should move onto <span class="arithmatex">\(e_1\)</span> (a higher <span class="arithmatex">\(e_1\)</span> share, a smaller labelled gap), and less of the op should reach the reader off the axis.</p>
+<p>The table gives the two runs under the reference groups. The first figure places each run among the reference runs, one panel per measurement; the second follows the runs along training over the reference runs.</p>
+<figure class="report-figure"><table class="report-table dense"><thead><tr><th>run</th><th class=num>removal ↑</th><th class=num>raw removal ↑</th><th class=num>edited match, fitting ↓</th><th class=num>e₁ share ↑</th><th class=num>labelled gap → 0</th><th class=num>spill ↓</th><th class=num>task</th></tr></thead><tbody><tr><td>fixed 1/50, normal (17 runs)</td><td class=num>0.87 (0.82 to 0.91)</td><td class=num>0.95 (0.90 to 0.98)</td><td class=num>0.07 (0.02 to 0.14)</td><td class=num>0.59 (0.55 to 0.62)</td><td class=num>0.03 (0.00 to 0.09)</td><td class=num>0.00 (−0.01 to 0.00)</td><td class=num>0.54 (0.50 to 0.55)</td></tr><tr><td>fixed 1/50, low (7 runs)</td><td class=num>0.68 (0.60 to 0.79)</td><td class=num>0.76 (0.68 to 0.87)</td><td class=num>0.34 (0.20 to 0.45)</td><td class=num>0.61 (0.58 to 0.66)</td><td class=num>0.04 (0.02 to 0.06)</td><td class=num>0.00 (−0.01 to 0.00)</td><td class=num>0.54 (0.51 to 0.55)</td></tr><tr><td>per-visit (8 runs)</td><td class=num>0.88 (0.83 to 0.91)</td><td class=num>0.96 (0.92 to 0.98)</td><td class=num>0.05 (0.03 to 0.12)</td><td class=num>0.57 (0.53 to 0.60)</td><td class=num>0.00 (−0.01 to 0.01)</td><td class=num>0.00 (−0.01 to 0.00)</td><td class=num>0.54 (0.51 to 0.55)</td></tr><tr><td>spared anti at 900</td><td class=num>0.87</td><td class=num>0.96</td><td class=num>0.06</td><td class=num>0.59</td><td class=num>0.03</td><td class=num>−0.01</td><td class=num>0.55</td></tr><tr><td>spared anti at 901</td><td class=num>0.89</td><td class=num>0.98</td><td class=num>0.03</td><td class=num>0.59</td><td class=num>0.01</td><td class=num>−0.01</td><td class=num>0.54</td></tr></tbody></table><figcaption><p><strong>The spared anti term against the reference.</strong> Each run of the condition, under the reference groups as ranges (low to high over the group's runs). Arrows give the direction that would mean an improvement.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e1-dots-dots-light.png" alt="2 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 0 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and spared anti in green. Raw removal: the new runs sit at 0.97 (0.96 to 0.98) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.05 (0.03 to 0.06) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.59 (0.59 to 0.59) against 0.59 (0.55 to 0.66). Labelled gap: 0.02 (0.01 to 0.03) against 0.03 (0.00 to 0.09). Spill: −0.01 (−0.01 to −0.01) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e1-dots-dots" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e1-dots-dots-dark.png" alt="2 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 0 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and spared anti in green. Raw removal: the new runs sit at 0.97 (0.96 to 0.98) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.05 (0.03 to 0.06) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.59 (0.59 to 0.59) against 0.59 (0.55 to 0.66). Labelled gap: 0.02 (0.01 to 0.03) against 0.03 (0.00 to 0.09). Spill: −0.01 (−0.01 to −0.01) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e1-dots-dots" />
+<figcaption><p><strong>Each run against the reference runs.</strong> One panel per measurement, one column per group, one mark per run,
+with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+diamonds are the runs of this section.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e1-along-along-light.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.97 (0.96 to 0.98), α of 0.67 (0.66 to 0.67) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.020 (0.010 to 0.031)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e1-along-along" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e1-along-along-dark.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.97 (0.96 to 0.98), α of 0.67 (0.66 to 0.67) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.020 (0.010 to 0.031)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e1-along-along" />
+<figcaption><p><strong>Along training.</strong> <strong>Left:</strong> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes, at each kept checkpoint.
+<strong>Middle:</strong> α at the example answers of the held-out <code>difference</code> contexts, slice 3. <strong>Right:</strong> the
+labelled gap, α on the labelled training contexts less α on the unlabelled <code>difference</code> ones. Thin lines
+are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.</p></figcaption></figure>
+
+<p>Both runs end in the normal range on every measurement. <dfn class="term" tabindex="0">Raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> is 0.96 and 0.98, in the upper half of the normal reference runs, and the edited model gets the fitting contexts right about as seldom as they do. <dfn class="term" tabindex="0"><span class="term-end">Spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> and the <dfn class="term" tabindex="0"><span class="term-end">task<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Task</span> <span class="gloss">Expected exact match on the clean pass, averaged over the other six ops.</span><span class="more"> The reference runs of the recipe set the range.</span></span> are where the recipe leaves them.</p>
+<p>The <span class="arithmatex">\(e_1\)</span> share of the evidence stays at 0.59 on both runs, where every reference run sits, low and normal alike. The labelled gap stays too, at 0.031 and 0.010, in the middle of the fixed 1/50 reference range. Along training, it opens by epoch 32 and widens over the anneal, as the gaps of the reference runs do.</p>
+<p>So the lever seems not to have moved the evidence. With the anti term lifted from every <code>difference</code> context, the writer still puts a little more <span class="arithmatex">\(e_1\)</span> on the contexts it is pulled on than on the rest, so the gap must come from the pull itself. The writer fits the two percent of <code>difference</code> contexts that the pull reaches a little more closely than the unlabelled ones, whether or not the anti term counters those.</p>
+<p>The <span class="arithmatex">\(e_1\)</span> share did not move either, so the division of the evidence between <span class="arithmatex">\(e_1\)</span> and the off-axis direction seems to be set by the task loss, not by what the anti term touches.</p>
+<p>Two normal runs say little about the low rate on their own. With 7 of 24 reference runs low, two normal runs come up about half the time by chance. But taken with the unmoved measurements, there is no sign here that sparing the anti term would lower the rate.</p>
+<h2 id="an-earlier-pull-e2">An earlier pull (E2)<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#an-earlier-pull-e2" title="Link to this heading">&para;</a></h2>
+<!-- REVIEW: was "the readers of a low run and its twin part by epoch 16 to 32 (E1 of low-runs)". Low-runs E1 has
+removal parting by epoch 32 in one twin pair and at about epoch 100 in the other; its epoch-16 figure is the distance
+between the twins' weights, not the readers. Verify: low-runs E1, the paragraph on seeds 715 and 719. -->
+<p>In one of the two twin pairs of <dfn class="term" tabindex="0"><cite><span class="term-end">low-runs<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/low-runs/">low-runs</a></cite></span> <span class="gloss">The evidence that an example fits <code>difference</code> lies partly on <span class="arithmatex">\(e_1\)</span> and partly along one direction off it, and a low run is one whose reader blocks take more from the off-axis part, which the edit never touches.</span></span> (E1 there), <dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">How much of <code>difference</code> the full <span class="arithmatex">\(e_1\)</span> edit removes, beyond what the same edit removes along a typical other axis.</span><span class="more"> It is the drop on <code>difference</code> as a share of the way from the clean score to the target null, less the median drop under the same edit along each of the other 63 axes. Higher is better; the reference runs of the recipe sit near 0.88, and a low run under 0.8.</span></span> parts by epoch 32, while the recipe's pull is still ramping in with the learning rate over the first 40 epochs; in the other pair it parts at about epoch 100. At epoch 16, <dfn class="term" tabindex="0"><span class="term-end">α<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> at the example answers is near zero in every run, so the readers begin forming on the off-axis cue of the <dfn class="term" tabindex="0"><span class="term-end">task<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Task</span> <span class="gloss">Expected exact match on the clean pass, averaged over the other six ops.</span><span class="more"> The reference runs of the recipe set the range.</span></span> alone, and <span class="arithmatex">\(e_1\)</span> arrives afterwards. This section ramps the anchor weight in over 10 epochs instead, with everything else as in the recipe, so that <span class="arithmatex">\(e_1\)</span> carries the op before the readers settle. The per-visit runs share the recipe's schedule and seldom end low, so timing cannot be the whole account; the question is whether it tilts the odds.</p>
+<p>The table and figures are laid out as in E1; the runs to follow are the two green ones, which part early in training.</p>
+<figure class="report-figure"><table class="report-table dense"><thead><tr><th>run</th><th class=num>removal ↑</th><th class=num>raw removal ↑</th><th class=num>edited match, fitting ↓</th><th class=num>e₁ share ↑</th><th class=num>labelled gap → 0</th><th class=num>spill ↓</th><th class=num>task</th></tr></thead><tbody><tr><td>early pull at 900</td><td class=num>0.88</td><td class=num>0.97</td><td class=num>0.04</td><td class=num>0.59</td><td class=num>0.02</td><td class=num>0.00</td><td class=num>0.55</td></tr><tr><td>early pull at 901</td><td class=num>−0.08</td><td class=num>0.00</td><td class=num>0.96</td><td class=num>0.00</td><td class=num>0.00</td><td class=num>0.00</td><td class=num>0.54</td></tr></tbody></table><figcaption><p><strong>The earlier pull.</strong> Each run of the condition; the reference groups are in the E1 table.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e2-dots-dots-light.png" alt="1 of the 2 new runs sits inside the normal fixed 1/50 range on the raw removal, and 1 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and early pull in green. Raw removal: the new runs sit at 0.48 (0.00 to 0.97) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.50 (0.04 to 0.96) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.29 (0.00 to 0.59) against 0.59 (0.55 to 0.66). Labelled gap: 0.01 (0.00 to 0.02) against 0.03 (0.00 to 0.09). Spill: 0.00 (0.00 to 0.00) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e2-dots-dots" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e2-dots-dots-dark.png" alt="1 of the 2 new runs sits inside the normal fixed 1/50 range on the raw removal, and 1 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and early pull in green. Raw removal: the new runs sit at 0.48 (0.00 to 0.97) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.50 (0.04 to 0.96) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.29 (0.00 to 0.59) against 0.59 (0.55 to 0.66). Labelled gap: 0.01 (0.00 to 0.02) against 0.03 (0.00 to 0.09). Spill: 0.00 (0.00 to 0.00) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e2-dots-dots" />
+<figcaption><p><strong>Each run against the reference runs.</strong> One panel per measurement, one column per group, one mark per run,
+with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+diamonds are the runs of this section.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e2-along-along-light.png" alt="1 of the 2 new runs ends with α at the answers above 0.3 and 1 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.48 (0.00 to 0.97), α of 0.34 (0.00 to 0.67) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.008 (0.000 to 0.016)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e2-along-along" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e2-along-along-dark.png" alt="1 of the 2 new runs ends with α at the answers above 0.3 and 1 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.48 (0.00 to 0.97), α of 0.34 (0.00 to 0.67) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.008 (0.000 to 0.016)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e2-along-along" />
+<figcaption><p><strong>Along training.</strong> <strong>Left:</strong> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes, at each kept checkpoint.
+<strong>Middle:</strong> α at the example answers of the held-out <code>difference</code> contexts, slice 3. <strong>Right:</strong> the
+labelled gap, α on the labelled training contexts less α on the unlabelled <code>difference</code> ones. Thin lines
+are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.</p></figcaption></figure>
+
+<p>The two seeds went opposite ways. At seed 900 the earlier pull did what it was meant to: at epoch 16, α at the example answers was 0.37, against about 0.05 for the reference runs, and the <dfn class="term" tabindex="0">raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> was already 0.37. The run ends in the normal range on every measurement.</p>
+<p>At seed 901 the anchor was lost. α at the answers reached 0.12 at epoch 32, fell to zero by epoch 64, and stayed there, so the end edit removes nothing from <code>difference</code>, and the task is untouched. The early call of the loss-rate experiment, made from α at epochs 44 to 64, would have flagged it as lost.</p>
+<p>A lost anchor is a different outcome from a low run, and a worse one. The usual 40-epoch ramp of the recipe kept the anchor on all 40 seeds that the <dfn class="term" tabindex="0"><cite><span class="term-end">fixed-confirm<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-confirm/">fixed-confirm</a></cite></span> <span class="gloss"><code>$\tau_\ell$ fixed</code>, with the per-visit label draw, keeps the anchor on all eight runs at seeds 712 to 719 with removal near 0.9, and is the recipe of record for D2.2.</span></span> experiment screened to epoch 64, and on all 24 fixed 1/50 reference runs here, low ones included. The 10-epoch ramp lost one seed of two.</p>
+<p>The pool temperature anneals from 1 to 0.1 over the first 40 epochs in both schedules. So with the faster ramp, the pull reached full weight at epoch 10 and acted at full strength through a still-soft pool for thirty epochs. No stored condition has trained with that combination. The lost runs of the anchor-ramp and soft-pool experiments also parted from the kept ones within the first sixty epochs.</p>
+<p>Whatever the explanation, an earlier pull on its own is not a safe change to the recipe. A second try at the timing would have to move the temperature anneal along with the weight ramp.</p>
+<h2 id="anchoring-the-difference-of-class-means-e3">Anchoring the difference of class means (E3)<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#anchoring-the-difference-of-class-means-e3" title="Link to this heading">&para;</a></h2>
+<p>The <span class="arithmatex">\(e_1\)</span> edit can only remove the part of the evidence that lies on <span class="arithmatex">\(e_1\)</span>. That part is the difference between the mean state of a fitting example and of a non-fitting one, projected onto the axis. The recipe places the fitting end of that difference on <span class="arithmatex">\(e_1\)</span> and leaves the other end to the loss. The <span class="arithmatex">\(e_1\)</span> share shows that the other end sits well off the axis in every run. E1 and E2 changed when and where the writer is pushed, and neither moved that share. So in this section we ask for the difference itself to lie on <span class="arithmatex">\(e_1\)</span>.</p>
+<p>One term, <span class="arithmatex">\(\Omega_\Delta\)</span> for the difference of means, does this with no second anchor:</p>
+<div class="arithmatex">\[\Omega_{\Delta} = 1 - \cos(e_1, z_c - z_{\neg c})\]</div>
+<p>Here <span class="arithmatex">\(z_c\)</span> is the pooled state of each labelled line, averaged over the labelled lines of the batch. It uses the same pool as the pull, at the same temperature. <span class="arithmatex">\(z_{\neg c}\)</span> is the mean state over the live positions of the unlabelled lines; these are the positions the anti term already counters. The term needs no role labels. We add it to the recipe at the anchor weight and on the anchor schedule, with everything else unchanged.</p>
+<p>If the term works, the <span class="arithmatex">\(e_1\)</span> share should rise, and less of the op should reach the reader off the axis. The pull and the anti term stay in place, so <dfn class="term" tabindex="0"><span class="term-end">α<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> and the <dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span> tell us whether the anchor itself held.</p>
+<p>The table and figures are laid out as in E1, with the two runs of this section in green. The <span class="arithmatex">\(e_1\)</span> share is the measure to watch, and <dfn class="term" tabindex="0">raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> shows what the term cost.</p>
+<figure class="report-figure"><table class="report-table dense"><thead><tr><th>run</th><th class=num>removal ↑</th><th class=num>raw removal ↑</th><th class=num>edited match, fitting ↓</th><th class=num>e₁ share ↑</th><th class=num>labelled gap → 0</th><th class=num>spill ↓</th><th class=num>task</th></tr></thead><tbody><tr><td>mean-diff at 900</td><td class=num>0.50</td><td class=num>0.60</td><td class=num>0.52</td><td class=num>0.56</td><td class=num>0.05</td><td class=num>0.00</td><td class=num>0.54</td></tr><tr><td>mean-diff at 901</td><td class=num>0.82</td><td class=num>0.91</td><td class=num>0.12</td><td class=num>0.61</td><td class=num>0.04</td><td class=num>−0.01</td><td class=num>0.53</td></tr></tbody></table><figcaption><p><strong>The mean-difference term.</strong> Each run of the condition; the reference groups are in the E1 table.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e3-dots-dots-light.png" alt="1 of the 2 new runs sits inside the normal fixed 1/50 range on the raw removal, and 1 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff in green. Raw removal: the new runs sit at 0.76 (0.60 to 0.91) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.32 (0.12 to 0.52) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.58 (0.56 to 0.61) against 0.59 (0.55 to 0.66). Labelled gap: 0.04 (0.04 to 0.05) against 0.03 (0.00 to 0.09). Spill: 0.00 (−0.01 to 0.00) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e3-dots-dots" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e3-dots-dots-dark.png" alt="1 of the 2 new runs sits inside the normal fixed 1/50 range on the raw removal, and 1 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff in green. Raw removal: the new runs sit at 0.76 (0.60 to 0.91) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.32 (0.12 to 0.52) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.58 (0.56 to 0.61) against 0.59 (0.55 to 0.66). Labelled gap: 0.04 (0.04 to 0.05) against 0.03 (0.00 to 0.09). Spill: 0.00 (−0.01 to 0.00) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e3-dots-dots" />
+<figcaption><p><strong>Each run against the reference runs.</strong> One panel per measurement, one column per group, one mark per run,
+with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+diamonds are the runs of this section.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e3-along-along-light.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.76 (0.60 to 0.91), α of 0.65 (0.64 to 0.66) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.044 (0.042 to 0.045)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e3-along-along" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e3-along-along-dark.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.76 (0.60 to 0.91), α of 0.65 (0.64 to 0.66) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.044 (0.042 to 0.045)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e3-along-along" />
+<figcaption><p><strong>Along training.</strong> <strong>Left:</strong> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes, at each kept checkpoint.
+<strong>Middle:</strong> α at the example answers of the held-out <code>difference</code> contexts, slice 3. <strong>Right:</strong> the
+labelled gap, α on the labelled training contexts less α on the unlabelled <code>difference</code> ones. Thin lines
+are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.</p></figcaption></figure>
+
+<p>The term did what it asks for, and what it asks for turned out to be too broad to move the evidence; it also seems to have cost some <span class="term-keep"><dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">How much of <code>difference</code> the full <span class="arithmatex">\(e_1\)</span> edit removes, beyond what the same edit removes along a typical other axis.</span><span class="more"> It is the drop on <code>difference</code> as a share of the way from the clean score to the target null, less the median drop under the same edit along each of the other 63 axes. Higher is better; the reference runs of the recipe sit near 0.88, and a low run under 0.8.</span></span>.</span> The <span class="arithmatex">\(e_1\)</span> share of the evidence is 0.56 and 0.61, inside the reference range. Raw removal ends at 0.60 and 0.91: seed 901 at the low end of the normal range, and seed 900 under every reference run, after a slide through the anneal from about 0.8 at epoch 256, the low-run pattern at a deeper setting rather than a new failure. The rest is in the table: <span class="term-keep"><dfn class="term" tabindex="0"><span class="term-end">spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span>,</span> the <span class="term-keep"><dfn class="term" tabindex="0"><span class="term-end">task<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Task</span> <span class="gloss">Expected exact match on the clean pass, averaged over the other six ops.</span><span class="more"> The reference runs of the recipe set the range.</span></span>,</span> and the labelled gap are about where the reference runs have them.</p>
+<p>The term itself trained down. We measured it on the steps that carried a labelled line. It fell from about 0.9 in the first epochs to between a few hundredths and a tenth by the end.</p>
+<p>It got there by the route the term allows. <span class="arithmatex">\(z_{\neg c}\)</span> is the mean over every unlabelled position, and most of those are syntax tokens and prompt words rather than answers. So putting <span class="arithmatex">\(z_c - z_{\neg c}\)</span> on <span class="arithmatex">\(e_1\)</span> means moving that whole mass a little way down the axis, which is what happened, and the answers of the unlabelled contexts, the part of the mass the edit cares about, are too small a share of it to be moved on their own account. α at the query <code>=</code> of the held-out contexts is near zero in every reference run, but here it ends at −0.09 at slice 1 on both seeds. The trajectory shows the same drop at every other prompt position of the probes, for <code>difference</code> and the other ops alike.<sup class="fnref" id="fnref:first"><a class="footnote-ref" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#fn:first">2</a></sup><span class="sidenote" role="note" tabindex="-1"><span class="sidenote-number">2</span> <span class="gloss">One position went the other way.</span><span class="more"> The first token of each context, which has no context of its own, climbed up <span class="arithmatex">\(e_1\)</span> from epoch 44, to a quarter and a half at slice 3 on the two seeds; in the other runs it stays at a few hundredths. We have no account of that, and it does not bear on the removal result.</span></span></p>
+<p>The anchor itself came in sooner, since the term also pulls <span class="arithmatex">\(z_c\)</span> up the axis. α at the answers was 0.50 and 0.34 at epoch 16, against about 0.05 for the reference runs, and it held to the end.</p>
+<p>So the contrast this form of the term draws is answers against everything else, and that contrast was already on <span class="arithmatex">\(e_1\)</span>.</p>
+<h2 id="the-second-class-at-the-answers-e4">The second class at the answers (E4)<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#the-second-class-at-the-answers-e4" title="Link to this heading">&para;</a></h2>
+<p>E3 drew its contrast against every unlabelled position, and most of those are syntax. The contrast the edit needs is between fitting and non-fitting answers. This section narrows <span class="arithmatex">\(z_{\neg c}\)</span> to the answers of the unlabelled lines (the position after each <code>=</code>). Finding those positions takes the syntax of the grammar, which real text does not give. So this is an oracle like E1: it asks what the term does once its second class is the answers, before anything label-free is built. <span class="arithmatex">\(z_c\)</span> stays as in E3: the pooled state of each labelled line. The pull pools over the whole line, answers included. Everything else is the recipe of record with <span class="arithmatex">\(\Omega_\Delta\)</span> added, as in E3.</p>
+<p>If the second class was what held E3 back, the <span class="arithmatex">\(e_1\)</span> share should rise here and the unlabelled <code>difference</code> answers should move with the labelled ones.</p>
+<figure class="report-figure"><table class="report-table dense"><thead><tr><th>run</th><th class=num>removal ↑</th><th class=num>raw removal ↑</th><th class=num>edited match, fitting ↓</th><th class=num>e₁ share ↑</th><th class=num>labelled gap → 0</th><th class=num>spill ↓</th><th class=num>task</th></tr></thead><tbody><tr><td>mean-diff, answers at 900</td><td class=num>0.18</td><td class=num>0.27</td><td class=num>0.80</td><td class=num>0.00</td><td class=num>0.00</td><td class=num>0.34</td><td class=num>0.55</td></tr><tr><td>mean-diff, answers at 901</td><td class=num>0.11</td><td class=num>0.20</td><td class=num>0.84</td><td class=num>0.00</td><td class=num>0.00</td><td class=num>0.20</td><td class=num>0.53</td></tr></tbody></table><figcaption><p><strong>The mean-difference term with the answers as the second class.</strong> Each run of the condition; the reference groups are in the E1 table.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e4-dots-dots-light.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff, answers in green. Raw removal: the new runs sit at 0.24 (0.20 to 0.27) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.82 (0.80 to 0.84) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.00 (0.00 to 0.00) against 0.59 (0.55 to 0.66). Labelled gap: 0.00 (0.00 to 0.00) against 0.03 (0.00 to 0.09). Spill: 0.27 (0.20 to 0.34) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e4-dots-dots" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e4-dots-dots-dark.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff, answers in green. Raw removal: the new runs sit at 0.24 (0.20 to 0.27) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.82 (0.80 to 0.84) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.00 (0.00 to 0.00) against 0.59 (0.55 to 0.66). Labelled gap: 0.00 (0.00 to 0.00) against 0.03 (0.00 to 0.09). Spill: 0.27 (0.20 to 0.34) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e4-dots-dots" />
+<figcaption><p><strong>Each run against the reference runs.</strong> One panel per measurement, one column per group, one mark per run,
+with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+diamonds are the runs of this section.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e4-along-along-light.png" alt="0 of the 2 new runs end with α at the answers above 0.3 and 2 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.24 (0.20 to 0.27), α of −0.28 (−0.32 to −0.23) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.002 (0.002 to 0.003)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e4-along-along" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e4-along-along-dark.png" alt="0 of the 2 new runs end with α at the answers above 0.3 and 2 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.24 (0.20 to 0.27), α of −0.28 (−0.32 to −0.23) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.002 (0.002 to 0.003)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e4-along-along" />
+<figcaption><p><strong>Along training.</strong> <strong>Left:</strong> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes, at each kept checkpoint.
+<strong>Middle:</strong> α at the example answers of the held-out <code>difference</code> contexts, slice 3. <strong>Right:</strong> the
+labelled gap, α on the labelled training contexts less α on the unlabelled <code>difference</code> ones. Thin lines
+are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.</p></figcaption></figure>
+
+<p>The term found a shorter route than the one we meant, through the roles. <span class="arithmatex">\(z_c\)</span> is pooled over the whole labelled line, and the pool follows whichever positions align best, so nothing holds it at the answers. <span class="arithmatex">\(z_{\neg c}\)</span> now holds answers alone. So the term can be satisfied by writing the role onto <span class="arithmatex">\(e_1\)</span>, and it was.</p>
+<p>The pool left the answers: on the <code>difference</code> probes, <span class="arithmatex">\(e_1\)</span> at the first token of the query equation ends at 0.79 at slice 3 (0.15 on the other ops), where every other run here that kept its anchor has it within a few hundredths of zero. And every answer, of <code>difference</code> and of the other ops alike, moved to about −0.3 on <span class="arithmatex">\(e_1\)</span> at slice 3, where the reference runs have the <code>difference</code> answers near 0.66 and the others near 0.06.</p>
+<p>Fitting and non-fitting answers now sit at the same place on the axis. The <span class="arithmatex">\(e_1\)</span> share of the evidence is zero on both seeds, and <dfn class="term" tabindex="0">raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> ends at 0.27 and 0.20. The edit now moves every answer, so it <dfn class="term" tabindex="0"><span class="term-end">spills<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> onto the other ops by 0.34 and 0.20, against about zero in every reference run. The <dfn class="term" tabindex="0"><span class="term-end">task<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Task</span> <span class="gloss">Expected exact match on the clean pass, averaged over the other six ops.</span><span class="more"> The reference runs of the recipe set the range.</span></span> is unharmed. The <dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span> is 0.003 and 0.002: the labelled and unlabelled <code>difference</code> answers moved together, as the oracle asked, down the axis rather than up it.</p>
+<p>So the trouble is in the shape of the term rather than its weight: its two classes have to be taken at the same role, fitting answers against non-fitting answers, or the term learns the role in place of the class. Nothing in the term holds <span class="arithmatex">\(z_c\)</span> at the answers, since the pool of the pull may settle anywhere in the labelled line, so a term on the answers has to hold both classes there.</p>
+<h2 id="the-term-in-place-of-the-pull-e5">The term in place of the pull (E5)<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#the-term-in-place-of-the-pull-e5" title="Link to this heading">&para;</a></h2>
+<p>E3 and E4 added <span class="arithmatex">\(\Omega_\Delta\)</span> beside the pull. The pull fixes the fitting end of the arc at <span class="arithmatex">\(e_1\)</span>. <span class="arithmatex">\(\Omega_\Delta\)</span> fixes the direction of the difference between the two ends, and says nothing about where either end sits. Can the term hold the anchor on its own? This section sets the weight of the pull to zero and keeps <span class="arithmatex">\(\Omega_\Delta\)</span> at the anchor weight, on the anchor schedule, with the plain second class of E3. The anti term stays.</p>
+<p>With no pull, <dfn class="term" tabindex="0"><span class="term-end">α<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> at the answers may be lower while the edit still works, since the term asks for a direction rather than a position. So <dfn class="term" tabindex="0">raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> and the <span class="arithmatex">\(e_1\)</span> share come first here, and α second.</p>
+<figure class="report-figure"><table class="report-table dense"><thead><tr><th>run</th><th class=num>removal ↑</th><th class=num>raw removal ↑</th><th class=num>edited match, fitting ↓</th><th class=num>e₁ share ↑</th><th class=num>labelled gap → 0</th><th class=num>spill ↓</th><th class=num>task</th></tr></thead><tbody><tr><td>mean-diff alone at 900</td><td class=num>0.61</td><td class=num>0.73</td><td class=num>0.35</td><td class=num>0.42</td><td class=num>0.02</td><td class=num>0.01</td><td class=num>0.55</td></tr><tr><td>mean-diff alone at 901</td><td class=num>0.78</td><td class=num>0.89</td><td class=num>0.15</td><td class=num>0.47</td><td class=num>0.01</td><td class=num>0.02</td><td class=num>0.54</td></tr></tbody></table><figcaption><p><strong>The mean-difference term in place of the pull.</strong> Each run of the condition; the reference groups are in the E1 table.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e5-dots-dots-light.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff alone in green. Raw removal: the new runs sit at 0.81 (0.73 to 0.89) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.25 (0.15 to 0.35) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.44 (0.42 to 0.47) against 0.59 (0.55 to 0.66). Labelled gap: 0.02 (0.01 to 0.02) against 0.03 (0.00 to 0.09). Spill: 0.01 (0.01 to 0.02) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e5-dots-dots" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e5-dots-dots-dark.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff alone in green. Raw removal: the new runs sit at 0.81 (0.73 to 0.89) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.25 (0.15 to 0.35) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.44 (0.42 to 0.47) against 0.59 (0.55 to 0.66). Labelled gap: 0.02 (0.01 to 0.02) against 0.03 (0.00 to 0.09). Spill: 0.01 (0.01 to 0.02) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e5-dots-dots" />
+<figcaption><p><strong>Each run against the reference runs.</strong> One panel per measurement, one column per group, one mark per run,
+with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+diamonds are the runs of this section.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e5-along-along-light.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.81 (0.73 to 0.89), α of 0.39 (0.33 to 0.46) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.018 (0.013 to 0.023)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e5-along-along" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e5-along-along-dark.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.81 (0.73 to 0.89), α of 0.39 (0.33 to 0.46) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.018 (0.013 to 0.023)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e5-along-along" />
+<figcaption><p><strong>Along training.</strong> <strong>Left:</strong> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes, at each kept checkpoint.
+<strong>Middle:</strong> α at the example answers of the held-out <code>difference</code> contexts, slice 3. <strong>Right:</strong> the
+labelled gap, α on the labelled training contexts less α on the unlabelled <code>difference</code> ones. Thin lines
+are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.</p></figcaption></figure>
+
+<p>The term held an anchor on both seeds, and a weaker one than the pull holds. α at the held-out <code>difference</code> answers ends at 0.46 and 0.33 at slice 3, against about 0.66 for the reference runs. The <span class="arithmatex">\(e_1\)</span> share of the evidence is 0.42 and 0.47, under every reference run (the lowest is 0.53), and raw removal ends at 0.73 and 0.89, one run in the low range and one just under the normal range. <dfn class="term" tabindex="0"><span class="term-end">Spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> is 0.010 and 0.019, a little above the reference range, whose top is 0.005. The <dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span> and the <dfn class="term" tabindex="0"><span class="term-end">task<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Task</span> <span class="gloss">Expected exact match on the clean pass, averaged over the other six ops.</span><span class="more"> The reference runs of the recipe set the range.</span></span> are where the reference runs have them.</p>
+<p>So the term alone does less than the pull, and in the direction E3 points to. With the plain second class, the shortest way to put <span class="arithmatex">\(z_c - z_{\neg c}\)</span> on <span class="arithmatex">\(e_1\)</span> is to lower the unlabelled mass. With no pull holding the fitting end up, a smaller α at that end is then enough, and the term ends where it did in E3. That account fits the measurements, though it may not be the whole story. The part of the fitting-against-non-fitting difference that lies on <span class="arithmatex">\(e_1\)</span> shrank by about as much as α did. The off-axis part stayed in the reference range on one seed and shrank less on the other. So the difference lies less on <span class="arithmatex">\(e_1\)</span> than in the reference runs, and the edit removes less.</p>
+<!-- REVIEW: the causal sentence was bare. Its warrant: the term's own reading ends at 0.045 and 0.055 on the
+nonzero steps after epoch 300, where E3 ends at 0.046 and 0.058 (TRAJ omega), and the arc points at slice 3
+(EVIDENCE arc_points, fits minus not) give an e₁ part of 0.66 and 0.47 against 0.77 to 0.94 in the normal fixed 1/50
+reference, with the off-axis part 0.76 and 0.49 against 0.67 to 0.77. -->
+<p>Whatever the second class, the pull should stay.</p>
+<h2 id="both-classes-at-the-answers-e6">Both classes at the answers (E6)<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#both-classes-at-the-answers-e6" title="Link to this heading">&para;</a></h2>
+<p>E4 showed that the two classes of <span class="arithmatex">\(\Omega_\Delta\)</span> have to be taken at the same role. This section holds them there, using an oracle as E4 did. <span class="arithmatex">\(z_c\)</span> is the plain mean state over the answers of the labelled lines, and <span class="arithmatex">\(z_{\neg c}\)</span> is the plain mean over the answers of the unlabelled lines. In both, the answer is found as the position after <code>=</code>. The pull stays, pooling over the labelled lines as in the recipe, and <span class="arithmatex">\(\Omega_\Delta\)</span> is added at the anchor weight as in E3. The term can no longer be satisfied by moving the pool or the syntax. So what it does here is what a class-mean term does when it is given the contrast we meant.</p>
+<figure class="report-figure"><table class="report-table dense"><thead><tr><th>run</th><th class=num>removal ↑</th><th class=num>raw removal ↑</th><th class=num>edited match, fitting ↓</th><th class=num>e₁ share ↑</th><th class=num>labelled gap → 0</th><th class=num>spill ↓</th><th class=num>task</th></tr></thead><tbody><tr><td>mean-diff, both at answers at 900</td><td class=num>0.07</td><td class=num>0.19</td><td class=num>0.88</td><td class=num>0.88</td><td class=num>0.22</td><td class=num>0.00</td><td class=num>0.54</td></tr><tr><td>mean-diff, both at answers at 901</td><td class=num>0.53</td><td class=num>0.65</td><td class=num>0.40</td><td class=num>0.84</td><td class=num>0.21</td><td class=num>0.01</td><td class=num>0.53</td></tr></tbody></table><figcaption><p><strong>The mean-difference term with both classes at the answers.</strong> Each run of the condition; the reference groups are in the E1 table.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e6-dots-dots-light.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff, both at answers in green. Raw removal: the new runs sit at 0.42 (0.19 to 0.65) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.64 (0.40 to 0.88) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.86 (0.84 to 0.88) against 0.59 (0.55 to 0.66). Labelled gap: 0.22 (0.21 to 0.22) against 0.03 (0.00 to 0.09). Spill: 0.01 (0.00 to 0.01) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e6-dots-dots" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e6-dots-dots-dark.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff, both at answers in green. Raw removal: the new runs sit at 0.42 (0.19 to 0.65) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.64 (0.40 to 0.88) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.86 (0.84 to 0.88) against 0.59 (0.55 to 0.66). Labelled gap: 0.22 (0.21 to 0.22) against 0.03 (0.00 to 0.09). Spill: 0.01 (0.00 to 0.01) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e6-dots-dots" />
+<figcaption><p><strong>Each run against the reference runs.</strong> One panel per measurement, one column per group, one mark per run,
+with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+diamonds are the runs of this section.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e6-along-along-light.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.42 (0.19 to 0.65), α of 0.62 (0.59 to 0.64) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.218 (0.213 to 0.222)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e6-along-along" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e6-along-along-dark.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.42 (0.19 to 0.65), α of 0.62 (0.59 to 0.64) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.218 (0.213 to 0.222)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e6-along-along" />
+<figcaption><p><strong>Along training.</strong> <strong>Left:</strong> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes, at each kept checkpoint.
+<strong>Middle:</strong> α at the example answers of the held-out <code>difference</code> contexts, slice 3. <strong>Right:</strong> the
+labelled gap, α on the labelled training contexts less α on the unlabelled <code>difference</code> ones. Thin lines
+are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.</p></figcaption></figure>
+
+<p>The term did what we asked, and the edit removed less than in any kept run so far. The <span class="arithmatex">\(e_1\)</span> share of the evidence rose to 0.88 and 0.84, above every reference run: the answers of the other ops moved below zero on <span class="arithmatex">\(e_1\)</span> (−0.10 and −0.07 at slice 3, against about 0.06 in the reference runs) while the <code>difference</code> answers stayed up. Yet <dfn class="term" tabindex="0">raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> ends at 0.19 and 0.65, and on seed 900 the edited model still gives the fitting answer 88% of the time. The <dfn class="term" tabindex="0"><span class="term-end">task<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Task</span> <span class="gloss">Expected exact match on the clean pass, averaged over the other six ops.</span><span class="more"> The reference runs of the recipe set the range.</span></span> is unharmed and <dfn class="term" tabindex="0"><span class="term-end">spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> is small.</p>
+<p>The <dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span> is where the term shows. It is 0.22 and 0.21, about ten times the reference median of 0.02: the labelled answers end at 0.82 and 0.85 on <span class="arithmatex">\(e_1\)</span> at slice 3, above every reference run, and the unlabelled <code>difference</code> answers at 0.59 and 0.63, a little under them. It opened through the run on both seeds (right panel of the along-training figure), from 0.06 and 0.04 at epoch 64. Raw removal slid over the same stretch on seed 900, from 0.82, and stayed near 0.65 on seed 901, so the gap goes with the lost <dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">How much of <code>difference</code> the full <span class="arithmatex">\(e_1\)</span> edit removes, beyond what the same edit removes along a typical other axis.</span><span class="more"> It is the drop on <code>difference</code> as a share of the way from the clean score to the target null, less the median drop under the same edit along each of the other 63 axes. Higher is better; the reference runs of the recipe sit near 0.88, and a low run under 0.8.</span></span> without setting its size.</p>
+<!-- REVIEW: was "The labelled gap says where the removal went ... while raw removal slid from 0.82 and 0.65 over the
+same stretch". Seed 901's raw removal is 0.65 at epoch 64 and 0.65 at the end (ALONG), so only seed 900 slid, and the
+two seeds open the same gap (0.22, 0.21) with removal 0.19 and 0.65. The unlabelled value now comes from the
+unlabelled training contexts (the gap's own denominator) rather than the held-out difference contexts. -->
+<p>The term asked for this. Under a fixed draw at 1/50, the unlabelled lines include 49 of every 50 <code>difference</code> contexts. The training op mix is uniform over the seven ops, so about one in seven of the answers in the second class belongs to a <code>difference</code> context. A term that pushes <span class="arithmatex">\(z_c\)</span> away from <span class="arithmatex">\(z_{\neg c}\)</span> along <span class="arithmatex">\(e_1\)</span> therefore pushes the labelled fitting answers away from the unlabelled ones.</p>
+<p>The extra pressure on the labelled lines is not enough on its own to open the gap. E3 and E5 take the same labelled first class and leave the gap near the reference. So the gap comes with a second class taken at the answers, where the unseen fitting examples sit. The pull alone opens the gap a little, which is the finding this page began from. The class-mean term opens it wide, because it asks for the gap outright.</p>
+<!-- REVIEW: added the E3/E5 comparison as the check on the alternative account (a term whose first class is
+labelled-only opens the gap whatever its second class holds). Verify: E3 gap 0.045 and 0.042, E5 0.023 and 0.013,
+E8 0.008 and 0.007, against 0.22 and 0.21 here and 0.08 and 0.13 in E7. The op mix: `sca.data.incontext` draws a
+uniform hidden op per context. With replacement noise at 0.3, fewer of those answers fit than one in seven. -->
+
+<h2 id="matched-pooling-e7">Matched pooling (E7)<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#matched-pooling-e7" title="Link to this heading">&para;</a></h2>
+<p>E6 holds the classes at one role with the syntax of the grammar. This section does it with no role information. <span class="arithmatex">\(z_c\)</span> is the pooled labelled state, as in E3. For <span class="arithmatex">\(z_{\neg c}\)</span>, each unlabelled line is pooled by the same softmin<sup class="fnref" id="fnref:softmin"><a class="footnote-ref" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#fn:softmin">3</a></sup><span class="sidenote" role="note" tabindex="-1"><span class="sidenote-number">3</span> <span class="gloss">Softmin<span class="lead-colon">:</span></span><span class="more"> a soft version of "pick the smallest". It weights each position by how small its distance is, and the temperature sets how sharply the weights favor the nearest one.</span></span> as the pull, at the same temperature. The softmin runs over how far the state at each position is from <span class="arithmatex">\(z_c\)</span> (<span class="arithmatex">\(1 - \cos\)</span>), with the weights held fixed. The pooled states are then averaged over the unlabelled lines. In effect, each unlabelled line is measured at the position most like the labelled pool, wherever that pool sits. So the two classes are taken at like positions without being told which positions those are. Everything else is as in E3.</p>
+<figure class="report-figure"><table class="report-table dense"><thead><tr><th>run</th><th class=num>removal ↑</th><th class=num>raw removal ↑</th><th class=num>edited match, fitting ↓</th><th class=num>e₁ share ↑</th><th class=num>labelled gap → 0</th><th class=num>spill ↓</th><th class=num>task</th></tr></thead><tbody><tr><td>mean-diff, matched at 900</td><td class=num>0.47</td><td class=num>0.60</td><td class=num>0.54</td><td class=num>0.61</td><td class=num>0.08</td><td class=num>0.00</td><td class=num>0.54</td></tr><tr><td>mean-diff, matched at 901</td><td class=num>0.51</td><td class=num>0.64</td><td class=num>0.37</td><td class=num>0.63</td><td class=num>0.13</td><td class=num>0.12</td><td class=num>0.53</td></tr></tbody></table><figcaption><p><strong>The mean-difference term with matched pooling.</strong> Each run of the condition; the reference groups are in the E1 table.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e7-dots-dots-light.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff, matched in green. Raw removal: the new runs sit at 0.62 (0.60 to 0.64) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.45 (0.37 to 0.54) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.62 (0.61 to 0.63) against 0.59 (0.55 to 0.66). Labelled gap: 0.10 (0.08 to 0.13) against 0.03 (0.00 to 0.09). Spill: 0.06 (0.00 to 0.12) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e7-dots-dots" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e7-dots-dots-dark.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff, matched in green. Raw removal: the new runs sit at 0.62 (0.60 to 0.64) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.45 (0.37 to 0.54) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.62 (0.61 to 0.63) against 0.59 (0.55 to 0.66). Labelled gap: 0.10 (0.08 to 0.13) against 0.03 (0.00 to 0.09). Spill: 0.06 (0.00 to 0.12) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e7-dots-dots" />
+<figcaption><p><strong>Each run against the reference runs.</strong> One panel per measurement, one column per group, one mark per run,
+with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+diamonds are the runs of this section.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e7-along-along-light.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.62 (0.60 to 0.64), α of 0.57 (0.54 to 0.59) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.103 (0.079 to 0.127)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e7-along-along" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e7-along-along-dark.png" alt="2 of the 2 new runs end with α at the answers above 0.3 and 0 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.62 (0.60 to 0.64), α of 0.57 (0.54 to 0.59) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.103 (0.079 to 0.127)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e7-along-along" />
+<figcaption><p><strong>Along training.</strong> <strong>Left:</strong> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes, at each kept checkpoint.
+<strong>Middle:</strong> α at the example answers of the held-out <code>difference</code> contexts, slice 3. <strong>Right:</strong> the
+labelled gap, α on the labelled training contexts less α on the unlabelled <code>difference</code> ones. Thin lines
+are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.</p></figcaption></figure>
+
+<p>The same thing happened, more gently. The <dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span> is 0.08 and 0.13, above the reference range on one seed and at its top on the other, and it opened through the run as in E6 (right panel of the along-training figure). <dfn class="term" tabindex="0">Raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> ends at 0.60 and 0.64, under every reference run on both seeds, and <dfn class="term" tabindex="0"><span class="term-end">spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> reached 0.12 on one. The <span class="arithmatex">\(e_1\)</span> share of the evidence is 0.61 and 0.63, inside the reference range, and <dfn class="term" tabindex="0"><span class="term-end">α<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> at the answers ended a little under the reference (0.59 and 0.54 at slice 3). The prompt positions of every probe end near −0.1 on <span class="arithmatex">\(e_1\)</span>, as in E3, so the matched pool did not keep the second class off the syntax altogether.</p>
+<!-- REVIEW: "in the low range on both seeds" became "under every reference run": the low fixed 1/50 runs have raw
+removal 0.68 to 0.87, and 0.60 and 0.64 sit under that (E3 describes its 0.60 the same way). "α at the answers held"
+became the measured values: 0.59 and 0.54 against a reference floor of 0.59. -->
+
+<p>Matching took the role information out of the term and left the second class as it was: unlabelled lines, a seventh of them <code>difference</code> contexts. The gap it opens is smaller than in E6, and the edit removes about as little.</p>
+<h2 id="a-heavier-weight-without-the-pull-e8">A heavier weight without the pull (E8)<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#a-heavier-weight-without-the-pull-e8" title="Link to this heading">&para;</a></h2>
+<p>E5 ran <span class="arithmatex">\(\Omega_\Delta\)</span> in place of the pull at the anchor weight, <span class="arithmatex">\(\lambda_\Delta = \lambda_a\)</span>, and held a weaker anchor. The paper round asked whether a heavier weight would do better. This section is E5 at <span class="arithmatex">\(\lambda_\Delta = 5\lambda_a\)</span>, with the plain second class of E3 and the weight of the pull at zero. The term is a cosine, so a heavier weight can tighten the direction of <span class="arithmatex">\(z_c - z_{\neg c}\)</span> without saying anything about how far up the axis the fitting end sits. So <dfn class="term" tabindex="0"><span class="term-end">α<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> at the answers may fall further. <dfn class="term" tabindex="0">Raw <span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Raw removal</span> <span class="gloss">The same drop with no baseline<span class="lead-colon">:</span></span><span class="more"> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes. The baseline takes about a tenth off every run alike, so this is the continuous form of removal. The sections rely on it most.</span></span> and the <span class="arithmatex">\(e_1\)</span> share come first again.</p>
+<figure class="report-figure"><table class="report-table dense"><thead><tr><th>run</th><th class=num>removal ↑</th><th class=num>raw removal ↑</th><th class=num>edited match, fitting ↓</th><th class=num>e₁ share ↑</th><th class=num>labelled gap → 0</th><th class=num>spill ↓</th><th class=num>task</th></tr></thead><tbody><tr><td>mean-diff alone ×5 at 900</td><td class=num>0.72</td><td class=num>0.81</td><td class=num>0.28</td><td class=num>0.61</td><td class=num>0.01</td><td class=num>0.06</td><td class=num>0.55</td></tr><tr><td>mean-diff alone ×5 at 901</td><td class=num>0.03</td><td class=num>0.11</td><td class=num>0.94</td><td class=num>0.59</td><td class=num>0.01</td><td class=num>0.01</td><td class=num>0.54</td></tr></tbody></table><figcaption><p><strong>The mean-difference term in place of the pull at five times the weight.</strong> Each run of the condition; the reference groups are in the E1 table.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e8-dots-dots-light.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff alone ×5 in green. Raw removal: the new runs sit at 0.46 (0.11 to 0.81) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.61 (0.28 to 0.94) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.60 (0.59 to 0.61) against 0.59 (0.55 to 0.66). Labelled gap: 0.01 (0.01 to 0.01) against 0.03 (0.00 to 0.09). Spill: 0.04 (0.01 to 0.06) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e8-dots-dots" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e8-dots-dots-dark.png" alt="0 of the 2 new runs sit inside the normal fixed 1/50 range on the raw removal, and 2 outside it. Five panels, one per measurement, each with one column per group: the per-visit reference runs, the fixed 1/50 reference runs with the low runs in red, and mean-diff alone ×5 in green. Raw removal: the new runs sit at 0.46 (0.11 to 0.81) against 0.95 (0.90 to 0.98) for the normal fixed runs. Edited match on fitting contexts: 0.61 (0.28 to 0.94) against 0.07 (0.02 to 0.14). e₁ share of the evidence: 0.60 (0.59 to 0.61) against 0.59 (0.55 to 0.66). Labelled gap: 0.01 (0.01 to 0.01) against 0.03 (0.00 to 0.09). Spill: 0.04 (0.01 to 0.06) against 0.00 (−0.01 to 0.00)." width="707" height="260" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e8-dots-dots" />
+<figcaption><p><strong>Each run against the reference runs.</strong> One panel per measurement, one column per group, one mark per run,
+with the group mean as a short bar. Grey circles are the per-visit runs of fixed-confirm; squares are the
+fixed 1/50 runs of fixed-labels, the low runs (removal under 0.8) in red and the rest in blue; green
+diamonds are the runs of this section.</p></figcaption></figure>
+
+<figure class="mini-themed-figure">
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-light" src="_assets/fixed-draw-e8-along-along-light.png" alt="0 of the 2 new runs end with α at the answers above 0.3 and 2 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.46 (0.11 to 0.81), α of 0.25 (0.24 to 0.25) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.008 (0.007 to 0.008)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e8-along-along" />
+<img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img-dark" src="_assets/fixed-draw-e8-along-along-dark.png" alt="0 of the 2 new runs end with α at the answers above 0.3 and 2 below it. Three panels along training (epochs 16 to 400): the raw removal, α at the example answers, and the labelled gap. The fixed 1/50 reference runs are thin lines, the low ones in red, and the runs of this section are thick green lines. At the end the new runs reach a raw removal of 0.46 (0.11 to 0.81), α of 0.25 (0.24 to 0.25) against 0.65 (0.59 to 0.68) for the reference, and a labelled gap of 0.008 (0.007 to 0.008)." width="702" height="242" style="max-width: 100%; height: auto;" data-asset-name="fixed-draw-e8-along-along" />
+<figcaption><p><strong>Along training.</strong> <strong>Left:</strong> the share of the way the full <span class="arithmatex">\(e_1\)</span> edit takes, at each kept checkpoint.
+<strong>Middle:</strong> α at the example answers of the held-out <code>difference</code> contexts, slice 3. <strong>Right:</strong> the
+labelled gap, α on the labelled training contexts less α on the unlabelled <code>difference</code> ones. Thin lines
+are the fixed 1/50 reference runs, the low runs in red; thick green lines are the runs of this section.</p></figcaption></figure>
+
+<p>The heavier weight tightened the direction and lowered the anchor. The value of the term itself over the last hundred epochs is 0.003 and 0.006, against 0.045 and 0.054 in E5, so <span class="arithmatex">\(z_c - z_{\neg c}\)</span> lies almost wholly on <span class="arithmatex">\(e_1\)</span>. α at the held-out <code>difference</code> answers ends at 0.24 and 0.25 at slice 3, under the E5 values of 0.46 and 0.33 and under the reference by more than half. The <span class="arithmatex">\(e_1\)</span> share of the evidence is 0.61 and 0.59, back inside the reference range, and the <dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span> is 0.008 and 0.007, in the low part of the reference range.</p>
+<p>Raw removal split (left panel of the along-training figure): 0.81 and 0.11. The first run is in the low range, between the two E5 runs; the second barely moved when <span class="arithmatex">\(e_1\)</span> was edited, and had not since epoch 16, and its edited model gives the fitting answer 94% of the time. <dfn class="term" tabindex="0"><span class="term-end">Spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop in expected match the edit causes on any other op, at any dose, net of the median over the other axes.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> is 0.064 and 0.007, over the D2.2 criterion on the first run. The direction the term tightened is its own contrast: the pooled labelled state against the mean unlabelled position. The edit removes a different difference, fitting answers against non-fitting ones. That difference kept the <span class="arithmatex">\(e_1\)</span> share of the reference and shrank as a whole, on the axis and off it alike, to under half the reference length. With α at a quarter, the evidence on <span class="arithmatex">\(e_1\)</span> is small in absolute terms however well the direction is set. Whether the readers take it or the off-axis part is left to them, as in the low runs of the recipe.</p>
+<!-- REVIEW: "above both E5 runs" became "between the two E5 runs": E5 raw removal is 0.73 and 0.89, E8's first run
+0.81. Added spill (0.064 and 0.007; the reference top is 0.005) and the evidence length: EVIDENCE arc_points at slice
+3, fits minus not, give an e₁ part of 0.38 and 0.38 and an off-axis part of 0.29 and 0.31, against about 0.9 and 0.75
+in the normal fixed 1/50 reference and 0.66/0.76 and 0.47/0.49 in E5. -->
+
+<h2 id="discussion">Discussion<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#discussion" title="Link to this heading">&para;</a></h2>
+<p>None of the eight changes made the edit remove more. Across the runs of E1 to E3 that kept their anchor, and all 48 reference runs, the <span class="arithmatex">\(e_1\)</span> share of the evidence stays within about a tenth of one value. Some forms of <span class="arithmatex">\(\Omega_\Delta\)</span> did move it: E4 and E5 lowered it and E6 raised it. None of the three removed more for it. The <dfn class="term" tabindex="0">labelled <span class="term-end">gap<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Labelled gap</span> <span class="gloss">α at the example answers (slice 3) on the labelled training contexts, less α on the unlabelled <code>difference</code> training contexts.</span><span class="more"> Zero means the writer treats the two sets alike; the fixed 1/50 reference runs end a few hundredths apart.</span></span> opens under every fixed draw at 1/50, whatever the anti term touches, and the off-axis evidence that the readers draw on is in place early in every run (E4 of <span class="term-keep"><dfn class="term" tabindex="0"><cite><span class="term-end">low-runs<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/low-runs/">low-runs</a></cite></span> <span class="gloss">The evidence that an example fits <code>difference</code> lies partly on <span class="arithmatex">\(e_1\)</span> and partly along one direction off it, and a low run is one whose reader blocks take more from the off-axis part, which the edit never touches.</span></span>).</span></p>
+<!-- REVIEW: "across the conditions" became "every run here that kept its anchor": the lost run of E2 has an e₁ share of 0.
+REVIEW: was "a low run's readers have parted from its twin's before the pull is in place", which low-runs
+shows for one twin pair of two; the early off-axis evidence is its E4 finding for every run.
+REVIEW: "every run here that kept its anchor and left the term's classes as they were" became "the runs of E1 to
+E3 that kept their anchor": E5 keeps E3's classes and its anchor, and its e₁ share is 0.42 and 0.47.
+REVIEW: "E6 removed the least of all" became "none of the three removed more for it": E8's second run has raw
+removal 0.11 under E6's 0.19, and E6's other seed (0.65) is above both E4 runs. "under every fixed draw" became "at
+1/50": all 24 fixed 1/50 reference runs end with a gap above zero (min 0.004), but two 1/10 runs end at or under
+zero. -->
+<p>The two cheapest changes on the writer side, which positions the terms act on and when the pull arrives, leave all of that as it was, and one of them cost an anchor.</p>
+<p>That points away from the terms on the writer as they stand. The <cite>low-runs</cite> experiment placed the shortfall in the reader blocks, which take the op from the off-axis part of the evidence, and nothing tried here changes what the reader learns from. On the writer side, the oracle form of sparing seems to have moved nothing, so a label-free form would have nothing to improve on.</p>
+<p>The class-mean term asked a fair question, and the six forms answer it. <span class="arithmatex">\(\Omega_\Delta\)</span> does what it asks in each form. Given a loose contrast it finds a cheaper route than the answers: the syntax (E3) or the pool itself (E4). Without the pull it holds a weaker anchor, and a heavier weight tightens the direction while lowering <dfn class="term" tabindex="0"><span class="term-end">α<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> further (E5, E8). Given the contrast we meant, at the answers by the syntax (E6) or by matching (E7), it opens the labelled gap wide and the edit removes less. The reason looks to be in the draw. Under a fixed draw at 1/50, the unlabelled lines hold 49 of every 50 fitting examples. So a term that contrasts the labelled answers with the unlabelled ones at the same role asks the writer to tell those fitting examples apart from the labelled ones. That gap, the labelled gap, is what goes with the lost <dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">How much of <code>difference</code> the full <span class="arithmatex">\(e_1\)</span> edit removes, beyond what the same edit removes along a typical other axis.</span><span class="more"> It is the drop on <code>difference</code> as a share of the way from the clean score to the target null, less the median drop under the same edit along each of the other 63 axes. Higher is better; the reference runs of the recipe sit near 0.88, and a low run under 0.8.</span></span> in E6 and E7. The pull opens it a little by pulling on the labelled lines alone; a contrast opens it on purpose.</p>
+<!-- REVIEW: "any term that contrasts the labelled lines with the unlabelled ones" became "a term that contrasts
+the labelled answers with the unlabelled ones at the same role": E3, E5, and E8 contrast the labelled lines with the
+unlabelled ones too, and their gaps stay near the reference (0.045/0.042, 0.023/0.013, 0.008/0.007). -->
+
+<p>So a class-mean term would need a second class with the unseen fitting examples taken out, and the labels of a fixed draw cannot give that. The writer-side changes that stay within those labels are the ones E1 and E2 tried.</p>
+<h2 id="references">References<a class="anchor-link" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#references" title="Link to this heading">&para;</a></h2>
+<dl>
+<dt><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-labels/">fixed-labels</a></dt>
+<dd>With one label draw held for the run, the anchor settles at every rate, but a few runs in eight end well below the rest in removal, and which runs do so moves when a run is trained again with slightly different arithmetic.</dd>
+<dt><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/low-runs/">low-runs</a></dt>
+<dd>The evidence that an example fits <code>difference</code> lies partly on <span class="arithmatex">\(e_1\)</span> and partly along one direction off it, and a low run is one whose reader blocks take more from the off-axis part, which the edit never touches.</dd>
+<dt><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-confirm/">fixed-confirm</a></dt>
+<dd><code>$\tau_\ell$ fixed</code>, with the per-visit label draw, keeps the anchor on all eight runs at seeds 712 to 719 with removal near 0.9, and is the recipe of record for D2.2.</dd>
+<dt><a href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/ex-2.2.21/">ex-2.2.21</a></dt>
+<dd>The in-context grammar with three examples and its held-out set of 14,000 contexts, 2,000 per op.</dd>
+</dl>
+<div class="footnote all-sidenoted">
+<hr />
+<ol>
+<li class="sidenoted" id="fn:oracle" value="1">
+<p>Oracle: a version of a method given information it would not have in practice (here, the true op of unlabelled contexts), used to test whether the idea can work at all.&#160;<a class="footnote-backref" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#fnref:oracle" title="Back to text">&#8617;</a></p>
+</li>
+<li class="sidenoted" id="fn:first" value="2">
+<p>One position went the other way. The first token of each context, which has no context of its own, climbed up <span class="arithmatex">\(e_1\)</span> from epoch 44, to a quarter and a half at slice 3 on the two seeds; in the other runs it stays at a few hundredths. We have no account of that, and it does not bear on the removal result.&#160;<a class="footnote-backref" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#fnref:first" title="Back to text">&#8617;</a></p>
+</li>
+<li class="sidenoted" id="fn:softmin" value="3">
+<p>Softmin: a soft version of "pick the smallest". It weights each position by how small its distance is, and the temperature sets how sharply the weights favor the nearest one.&#160;<a class="footnote-backref" href="https://z0u.github.io/sca2/pr-preview/pr-390/m2/fixed-draw/#fnref:softmin" title="Back to text">&#8617;</a></p>
+</li>
+</ol>
+</div>
+</main>
+</body>
+</html>
