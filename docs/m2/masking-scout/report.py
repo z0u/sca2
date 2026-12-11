@@ -432,7 +432,7 @@ def end_table(labels: list[str], caption: str) -> str:
     return table_html(head, rows, caption)
 
 
-def edit_table(labels: list[str], caption: str, anchor50: bool = False, split: bool = False) -> str:
+def edit_table(labels: list[str], caption: str, anchor50: bool = False, split: bool = True) -> str:
     """The runs under the full and the quarter edit. *split* gives two narrower tables, for long run names."""
     head = [
         "run", "`diff`", "raw removal ↑", "removal ↑", "task", "task, edited", "spill ↓",
