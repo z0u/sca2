@@ -29,7 +29,7 @@ For packages that we use a lot, also check if there are new features we would be
 
 For dev container features, `--features` compares each entry in `.devcontainer/devcontainer-lock.json` with the newest tag in the registry. A pin such as `node:2` floats within its major, so `lock behind` means the lockfile is stale and `NEW MAJOR` means `devcontainer.json` needs a decision. Refresh the lockfile with `npx @devcontainers/cli upgrade --workspace-folder .` (add `--dry-run` to preview it). The lockfile is the only file that command writes; the features run only when the container is rebuilt, so say in the PR that the bump is untested until then. The `common-utils` feature configures zsh, and `devcontainer.json` puts `~/.local/bin` first in `remoteEnv` to work around it, so give that feature's release notes a look.
 
-For GitHub Actions, `--actions` compares each `uses:` pin against the newest tag upstream. A floating major such as `@v7` tracks its own patches; a full version pin such as `@v10.0.1` does not, and nothing else will tell us when it falls behind — [pin-refresh-policy.md](../../todo/eng/pin-refresh-policy.md) is about.
+For GitHub Actions, `--actions` compares each `uses:` pin against the newest tag upstream. A floating major such as `@v7` tracks its own patches; a full version pin such as `@v10.0.1` does not, and nothing else will tell us when it falls behind. [pin-refresh-policy.md](../../todo/eng/pin-refresh-policy.md) covers that case.
 
 ## Output of a run
 

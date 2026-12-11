@@ -4,7 +4,7 @@ description: |
   Write alt text for images. Defines what constitutes "good" alt text. Use when adding images to a documents. a11y is for LLMs as well as humans.
 ---
 
-Write the alt text you'd say about the image if you were reading aloud to a blind friend: a brief, well-judged remark that lets them follow along. Consider:
+Describe the image the way you would when reading aloud to a blind friend: a brief, well-judged remark that lets them follow along. Consider:
 
 - Context: The same image needs different alt text depending on what it's illustrating. If the image context isn't clear from the conversation, ask about it.
 - Length: Aim for one sentence (~125 characters); two if the image is complex and the complexity matters. Longer alt text derails the article, and some TTS systems truncate or paraphrase it badly.
