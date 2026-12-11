@@ -11,12 +11,13 @@ command pinned to this clone with `CLAUDE_PROJECT_DIR`.
 Run it from the cloud environment's setup script, which runs after the clone
 and before Claude starts, so even SessionStart fires:
 
-    if [ -f sca2/.claude/hooks/install-user-hooks.py ]; then
-        python3 -I sca2/.claude/hooks/install-user-hooks.py || echo "install-user-hooks failed"
-    fi
+    for r in sca2; do
+        s="$r/.claude/hooks/install-user-hooks.py"
+        if [ -f "$s" ]; then python3 -I "$s" || echo "install-user-hooks failed: $r"; fi
+    done
 
-The setup script starts in the folder that holds the clones, so each repo that
-should run its hooks in threads is named there. A missing script is skipped, and
+The setup script starts in the folder that holds the clones, so the loop names
+each repo that should run its hooks in threads. A missing script is skipped, and
 a failing one only warns, so the session still starts.
 
 Or run it by hand mid-session: tool and subagent hooks take effect on the next
