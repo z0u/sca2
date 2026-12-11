@@ -709,7 +709,7 @@ With our schedules the edit says nothing about where the op is, because it erase
 
 We can't say which of the three changes brought it on. With fixed masks, on seed 901, a token also went nearly onto the axis and then eased off. With our schedules it stayed.
 
-Why do the other ops use $e_1$ with fixed masks? These runs can't separate two explanations. One: nothing in that setup keeps other ops off the axis, and the labelled contexts send all of their gradient there, so it may simply become an axis everything uses. Two: the route may be through the embedding table. On a labelled context, the only gradient the table receives is what came back through the $e_1$ component of slice 1. Each block adds its output to the state it was given, so much of that gradient passes straight back through the blocks to the $e_1$ component of the embeddings. The color embeddings came to share a component there, and over the four runs spill went up with α at the embedding.
+Why do the other ops use $e_1$ with fixed masks? These runs can't separate two explanations. One: nothing in that setup keeps other ops off the axis, and the labelled contexts send all of their gradient there, so it may simply become an axis everything uses. Two: the route may be through the embedding table. On a labelled context, the table receives only the gradient that came back through the $e_1$ component of slice 1. Each block adds its output to the state it was given, so much of that gradient passes straight back through the blocks to the $e_1$ component of the embeddings. The color embeddings came to share a component there, and over the four runs spill went up with α at the embedding.
 
 The runs learned `difference` more slowly than the controls ({_g_d}, about where SGTM ended on seed 900), and the other ops ended a little short of them ({_g_task} against {_ctl_task}).
 
@@ -824,7 +824,7 @@ _e4_lead = """
 #     slower placement beside a lower ceiling. Verify: `traj["eem_per_op"]` against `traj["eem_per_op_edited"]`.
 # (2) The 1 in 50 comparison set raw removal beside the net removal of the anchor; the net value is now given too.
 # (3) "What we make of it" said "the routing mask needs a high label rate to place the op, and the geometric pull does
-#     not ... the pull is what places the op". It is now scoped to the setup of E3 and to 400 epochs, and the role of
+#     not ... the pull places the op". It is now scoped to the setup of E3 and to 400 epochs, and the role of
 #     the pull is given as fitting the comparison. The anchor runs are stored runs at seeds 712 to 719 that differ from
 #     the hybrid in schedule and focusing as well as in the pull, and no run here adds the pull to routing. Verify: a
 #     run with the pull added to the mask, or the anchor with the pull removed, at 1 in 50 would isolate it.
@@ -1049,7 +1049,7 @@ On speed, the four runs here add a little to E5. On seed 900, `difference` under
 
 Over E5 and E6 there are eight runs of the anchor at these two seeds. The six with a mask of either kind all ended at {_masked_low} net or more. Of the two with no mask, one ended at {num(min(g["removal"] for g in _a5))}. The whole contrast is on seed 901. Runs that share a seed are not close copies of each other on this task. So this is one lower run among eight, in the condition where stored runs say to expect one in four.
 
-What we make of it. A mask on parameter gradients gives a way to limit what the labelled contexts teach the readers. It is cheap to add to the anchor (about one more backward pass). It did not slow learning, and one run of four spilled onto another op. No measurement here looks at the readers themselves, so these runs do not show that the mask changed what they use.
+What we make of it. An update mask gives a way to limit what the labelled contexts teach the readers. It is cheap to add to the anchor (about one more backward pass). It did not slow learning, and one run of four spilled onto another op. No measurement here looks at the readers themselves, so these runs do not show that the mask changed what they use.
 
 Does either mask make the lower runs rarer? That is still open after eight runs: these runs lean that way, by one run. Only 1 `difference` context in 50 is labelled, so the other `difference` contexts still teach the readers freely. A reader mask can only work through what the labelled ones teach.
 """

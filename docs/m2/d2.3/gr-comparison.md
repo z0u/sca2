@@ -101,7 +101,7 @@ Push as a mask
 Focusing
 :   The anchor pools its pull over positions, weighting each by how far its state already leans toward e₁. The same weights can scale the pull mask per position, so routing concentrates where the evidence for the op is gathering. It needs no role labels. Without focusing, the pull mask is the same at every position of a labelled context, since a label covers the whole context. Focusing is unlikely to match an oracle that knows which positions carry the evidence, but such an oracle needs role labels, which a real corpus lacks. The exploratory steps try GR on e₁ with and without focusing, and the final comparison keeps whichever form works better. If focused routing works well, it may be worth writing up on its own. Weights from the frequency of each token in forget and retain data, as in ERA, would do almost nothing here, since every op uses the same tokens, so they are left out.
 
-## What the exploratory steps have shown so far
+## Findings of the exploratory steps so far
 
 The [masking scout](/docs/m2/masking-scout/report.py) holds the steps, one section each. Four have run, at two seeds, so each line below is a lead to plan with and may change.
 
@@ -121,9 +121,9 @@ Who the mask acts on
 :   The stream mask limits the writers only: a block that reads the routed slices keeps its full gradient. Pressure on the readers would need a change to the forward pass, as SGTM makes when it zeroes the set-aside parts on retain-labelled contexts.
 
 The anchor with a mask added, at 1 label in 50
-:   Adding the pull term of the anchor to the hybrid took removal from nothing to most of the op, so the pull is what places the op at this rate. Adding the pull mask to the full anchor did no visible harm. So did a mask on the readers: on a labelled context, the task loss updates the input weights of the blocks that read slices 1 to 3 only in the column that reads e₁. All six masked runs ended with most of the op removed, and one of the two runs of the anchor alone ended lower (0.67 net). That leans toward the masks and is within chance at two seeds. One run with the reader mask spilled a little (0.04).
+:   Adding the pull term of the anchor to the hybrid took removal from nothing to most of the op on both runs, which is evidence that the pull does most of the placing at this rate. Adding the pull mask to the full anchor did no visible harm. So did a mask on the readers: on a labelled context, the task loss updates the input weights of the blocks that read slices 1 to 3 only in the column that reads e₁. All six masked runs ended with most of the op removed, and one of the two runs of the anchor alone ended lower (0.67 net). That leans toward the masks and is within chance at two seeds. One run with the reader mask spilled a little (0.04).
 
-A note on names. Gradient routing and SGTM are one family: both mask gradients to decide where a concept is learned. From here on we call the family gradient routing, and tell its members apart by where the mask sits: stream routing masks the gradient through the states (the stream form of gradient routing), and parameter routing masks the gradients of the parameters (SGTM, onto a set-aside part of the model; the reader mask, onto the weights that read e₁).
+A note on names. Gradient routing and SGTM are one family: both mask gradients to decide where a concept is learned. From here on we call the family gradient routing, and tell its members apart by the kind of mask. A backprop mask is on the gradient as it flows back through a state, so it limits everything upstream of that state (the stream form of gradient routing). An update mask is on the gradient of a parameter, so it limits that parameter alone (SGTM, onto a set-aside part of the model; the reader mask, onto the weights that read e₁).
 
 What this changes in the plan:
 
