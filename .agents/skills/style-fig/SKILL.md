@@ -168,7 +168,7 @@ Tables print like booktabs (three horizontal rules, no cell boxes), so don't dra
 
 In a scored table, show at a glance what counts as good:
 
-- Mark the desired direction of each column (↑ or ↓, as in the report's glossary) in its header. Put a plain space before the arrow; `mini.lit` turns it into a no-break space, so the arrow never wraps alone.
+- Mark the desired direction of each column (↑ or ↓, as in the report's glossary) in its header. Write it after the header words with a plain space; the stylesheet puts it, light, in the top-right corner of the cell.
 - Bold the values that pass their gate.
 
 ### Values over several runs

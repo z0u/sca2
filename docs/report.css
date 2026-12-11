@@ -190,10 +190,27 @@ main.lit table .range {
   width: 0;
   direction: rtl;
 }
-/* A direction arrow (`mini.lit` wraps each ↑ and ↓ in `.dir`) ends a right-aligned
- * header with its stem, not its side bearing, on the column edge. */
+/* A direction arrow (`mini.lit` wraps each ↑ and ↓, and the space before it, in `.dir`)
+ * goes in the top-right corner of its header cell, in a light weight. It hangs into the
+ * right padding and the gap between columns, so the header's words still line up with
+ * the numbers below, and a header that wraps doesn't end its last line on an arrow.
+ * `top` matches the cell's top padding, so the arrow shares the first line. */
+main.lit table th:has(.dir) {
+  position: relative;
+}
 main.lit table th .dir {
-  margin-right: -0.45ex;
+  position: absolute;
+  top: 0.35em;
+  right: -0.35em;
+  font-weight: 200;
+  opacity: 0.8;
+}
+/* The last column has no gap after it, and on screen the table's scroll box would clip
+ * an arrow that hangs past the edge, so there the arrow stays inside the padding. */
+@media screen {
+  main.lit table th:last-child .dir {
+    right: 0;
+  }
 }
 main.lit table tr.ref :is(th, td) {
   opacity: 0.65;
@@ -414,6 +431,10 @@ main.lit details:not(:open) {
   /* Cell padding is the widest thing in a nine-column table once the words wrap. */
   main.lit table :is(th, td) {
     padding-inline: 0.35em;
+  }
+  /* The padding is narrower on paper, so the arrow hangs a little further out. */
+  main.lit table th .dir {
+    right: -0.6em;
   }
   /* A value and its spread, `0.023 ±0.004`, each read as one number. Keep the parts
    * whole and let the break fall between them when a column is tight. */
