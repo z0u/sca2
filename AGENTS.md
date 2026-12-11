@@ -64,7 +64,7 @@ To find where something was found or decided, start with `./go find late spill a
 
 For recon on an earlier report (what it found, how it reads), read its Markdown render instead of the `.py`: `./go render docs/<key>/report.py -o .mini/lit/<key>/index.md`, with figures beside it. The render caches are shared between the project's cloud threads, so it's quick. Open the `.py` only to see how something was computed.
 
-Cloud threads in a Claude Code project load the repo skills and agents but run none of the hooks in `.claude/settings.json`; the environment's setup script copies them into user settings instead (see `eng/operations.md`). If there's no Orientation block at the start of the session, the copy didn't happen: run `python3 -I .claude/hooks/install-user-hooks.py`, then `.claude/hooks/session-start.sh` by hand (see its header). If the Skill tool doesn't know a repo skill, read `.agents/skills/<name>/SKILL.md` and `.claude/agents/<name>.md` directly.
+If there's no Orientation block at the start of the session, the repo hooks didn't run: see "Hooks in project threads" in `eng/operations.md`.
 
 ### Storage
 
