@@ -1065,15 +1065,24 @@ _e7_net = sorted(g["removal"] for g in _e7)
 _all_net = [G[lab]["removal"] for lab in _E7_ALL]
 _no_net = sorted(g["removal"] for g in _NO_MASK)
 _n_low = sum(v <= 0.67 for v in _no_net)
-_raw_min = min(G[lab]['raw removal'] for lab in _E7_ALL)
-_n_raw = sum(g['raw removal'] >= _raw_min for g in _NO_MASK)
+_raw_min = min(G[lab]["raw removal"] for lab in _E7_ALL)
+_n_raw = sum(g["raw removal"] >= _raw_min for g in _NO_MASK)
 _spiller = max(E7, key=lambda lab: G[lab]["spill"])
 _sp = G[_spiller]
 _e7_rest_spill = sorted(G[lab]["spill"] for lab in E7 if lab != _spiller)
 
 
 def e7_table() -> str:
-    head = ["runs", "`diff`", "raw removal ↑", "removal ↑", "task", "task, edited", "spill ↓", "removal, quarter edit ↑"]
+    head = [
+        "runs",
+        "`diff`",
+        "raw removal ↑",
+        "removal ↑",
+        "task",
+        "task, edited",
+        "spill ↓",
+        "removal, quarter edit ↑",
+    ]
     keys = ("difference", "raw removal", "removal", "task", "task, edited", "spill", "removal, quarter")
     rows = [
         [f"anchor, no mask ({len(_NO_MASK)} runs)", *(spread(a[k] for a in _NO_MASK) for k in keys)],
