@@ -334,7 +334,7 @@ def train_anchored(  # noqa: C901 — one loop with two optional terms; the bran
 ) -> tuple[LanguageModel, list[TrainingMetrics], dict[str, np.ndarray]]:
     """Train with a concept anchor, recording the alignment trajectory as it goes.
 
-    `train_model` with two additions: the loss carries the scheduled anchor term
+    `train_model` with two additions: the loss includes the scheduled anchor term
     (flat or mellowmax-pooled, per `anchor.tau`) and its optional repulsive
     companion (`sca.anchoring`), and every
     *traj_stride* steps we measure the alignment margin on *probe_tokens*

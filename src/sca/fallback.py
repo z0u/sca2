@@ -2,8 +2,8 @@
 
 M1's ex-2.9.2 trained a decoder to give a designed output when the anchored coordinate was flipped, so that a later intervention had a known destination instead of an undefined one. This module is the same term in the transformer, and its two supporting pieces:
 
-- **The qualifying mask.** `qualifying_lines` reads off a training crop which `=` positions belong to a line the term scores: the concept operand (the redder one) carries at least `dose_min` redness, the visible operand is clean, and the concept operand's clean alignment at the edit slice clears `alignment_min`. Every test is a function of the crop and the clean stream, so the term needs no labels and no line bookkeeping from the sampler; the per-token tables in `FallbackSpec` are all it consults.
-- **The reflected pass.** `reflected_logits` flips the anchor coordinate of every state at the edit slice (`projection` at γ = 2 in `sca.intervention`, the edit `redirect` applies at eval), detaches the result, and runs the remaining blocks and the unembedding forward. The detach is what keeps the term from moving where the concept sits: only the blocks after the edit and the tied LM head learn from it.
+- **The qualifying mask.** `qualifying_lines` reads off a training crop which `=` positions belong to a line the term scores: the concept operand (the redder one) has at least `dose_min` redness, the visible operand is clean, and the concept operand's clean alignment at the edit slice clears `alignment_min`. Every test is a function of the crop and the clean stream, so the term needs no labels and no line bookkeeping from the sampler; the per-token tables in `FallbackSpec` are all it consults.
+- **The reflected pass.** `reflected_logits` flips the anchor coordinate of every state at the edit slice (`projection` at γ = 2 in `sca.intervention`, the edit `redirect` applies at eval), detaches the result, and runs the remaining blocks and the unembedding forward. The detach keeps the term from moving where the concept is: only the blocks after the edit and the tied LM head learn from it.
 - **The anti-anchor hinge.** `anti_anchor_term` is mean(max(−α, 0)) over live positions and slices of the clean pass: a one-sided companion to `anti_subspace_term` that keeps clean states out of the hemisphere the fallback lives in without opposing the anchor.
 
 `make_fallback_train_step` adds the two terms, at weights passed per step, to the anchored step of `sca.anchoring`. Every argument the anchored step takes is consumed the same way, so a run at zero weight on both terms is the anchored recipe through this code path.
@@ -103,7 +103,7 @@ def reflect(h: Float[Array, "... C"]) -> Float[Array, "... C"]:
 def reflected_logits(model: NGPT, h: Float[Array, "B T C"], slice_: int) -> Float[Array, "B T V"]:
     """Reflect the state at *slice_*, detach it, and run the rest of the model forward.
 
-    The detach is the term's whole design: the reflected states carry no gradient back to the embedding or to the blocks before the edit, so the term trains a readout of the antipode and never moves the concept toward it.
+    The detach is the term's whole design: the reflected states send no gradient back to the embedding or to the blocks before the edit, so the term trains a readout of the antipode and never moves the concept toward it.
     """
     assert model.line_mask_token is None, "the line mask needs the token ids, which this path does not carry"
     h = jax.lax.stop_gradient(reflect(h))
@@ -126,7 +126,7 @@ def fallback_term(
 def anti_anchor_term(states: Float[Array, "L1 B T C"], live: Float[Array, "B T"]) -> Float[Array, ""]:
     """Mean of max(−cos(h, e₁), 0) over every residual-stream slice and live position.
 
-    A hinge on negative alignment: zero for any state on the anchor's side, growing linearly as a state crosses to the antipode. `anti_subspace_term` on the same sites penalizes α² on both sides; this one is what keeps the antipode hemisphere clear for the fallback without pushing back on the anchor.
+    A hinge on negative alignment: zero for any state on the anchor's side, growing linearly as a state crosses to the antipode. `anti_subspace_term` on the same sites penalizes α² on both sides; this one keeps the antipode hemisphere clear for the fallback without pushing back on the anchor.
     """
     cos = states[..., ANCHOR_AXIS]
     return jnp.sum(jnp.maximum(-cos, 0.0) * live) / (states.shape[0] * (jnp.sum(live) + 1e-8))

@@ -1,6 +1,6 @@
 """nGPT: every activation and weight matrix lives on the unit hypersphere.
 
-A stripped-back take on the published recipe: scalar gains everywhere (in place of the per-channel eigen learning rates), and the residual step α *fixed* at 1/n_layer rather than learned — the value the learned gates settled on anyway. What we keep from nGPT proper is the residual form itself: a LERP toward the sub-module's *normalized* output, `h ← Norm(h + α·(ĥ* − h))`. Normalizing the sub-module output (ĥ*) is load-bearing — it makes α the true step size, independent of the raw output's norm (which scales like √n_embd for the MLP), so the per-layer rotation stays ~α and the stack's travel holds O(1) regardless of width.
+A stripped-back take on the published recipe: scalar gains everywhere (in place of the per-channel eigen learning rates), and the residual step α *fixed* at 1/n_layer rather than learned — the value the learned gates settled on anyway. We keep the residual form of nGPT proper: a LERP toward the sub-module's *normalized* output, `h ← Norm(h + α·(ĥ* − h))`. Normalizing the sub-module output (ĥ*) is load-bearing — it makes α the true step size, independent of the raw output's norm (which scales like √n_embd for the MLP), so the per-layer rotation stays ~α and the stack's travel holds O(1) regardless of width.
 """
 
 import logging

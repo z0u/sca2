@@ -6,7 +6,7 @@ the color grid, in grid steps (one step is the spacing of `sca.data.ops.LEVELS`,
 5√3 ≈ 8.66 steps from black). A line's target is its *raw* answer: the expectation of its answer distribution
 under stochastic rounding, which is the op's unrounded value. Three central points of the model's distribution
 over the grid are measured against it: the greedy guess (the most likely color), the mean, and the channel-wise
-median. The floors say how far the answer distribution itself sits from the raw answer, since on an off-grid
+median. The floors say how far the answer distribution itself is from the raw answer, since on an off-grid
 line no single grid color can reach it.
 
 Every function takes color mass over the 216 grid colors in palette order (`sca.data.ops.colors`), which is what

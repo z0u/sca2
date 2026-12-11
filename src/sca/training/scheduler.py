@@ -10,7 +10,7 @@ from sca.config import SchedulerConfig
 
 def configure_schedule(config: SchedulerConfig, peak_lr: float, epoch_length: NonNegativeInt) -> optax.Schedule:
     """Linear warmup to the peak LR, then cosine anneal down to `min_lr_factor * peak`; or, when the config
-    carries a dopesheet (`lr_sheet`), that sheet stretched over the run.
+    has a dopesheet (`lr_sheet`), that sheet stretched over the run.
 
     The schedule is evaluated once per batch (see the training loop), so all durations are expressed in steps rather than epochs.
     """

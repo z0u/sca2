@@ -4,11 +4,11 @@ M1 anchored *red* to axis 0 of an autoencoder bottleneck (`sca.colorcube`). This
 
 Three pieces, kept separate so an experiment can use them independently:
 
-- **The pull.** `anchor_term` is the cosine term itself, and `pooled_anchor_term` its mellowmax variant that asks each labeled line to align *somewhere* in its span rather than everywhere; `make_anchored_train_step` folds either into a training step at a scheduled weight, and `anchor_weight` is that schedule (ramp, hold, anneal to a floor above zero — the M1/ex-2.9.3 lesson that protection withdrawn entirely lets the task loss reclaim the axis). `anti_subspace_term` is its repulsive companion from M1: an indiscriminate penalty on the mean-square alignment of *every* state, labeled or not, so the pull has to buy alignment against a headwind.
+- **The pull.** `anchor_term` is the cosine term itself, and `pooled_anchor_term` its mellowmax variant that asks each labeled line to align *somewhere* in its span rather than everywhere; `make_anchored_train_step` folds either into a training step at a scheduled weight, and `anchor_weight` is that schedule (ramp, hold, anneal to a floor above zero — the M1/ex-2.9.3 lesson that protection withdrawn entirely lets the task loss reclaim the axis). `anti_subspace_term` is its repulsive companion from M1: an indiscriminate penalty on the mean-square alignment of *every* state, labeled or not, so the pull has to win alignment against a headwind.
 - **The labels.** `sample_anchored_batches` crops packed token blocks exactly as `sca.data.batches.sample_batches` does, and adds the (B, T) mask of positions the term pulls: the prompt span of lines that drew a label this visit. `LabelSpec` says what draws (op1 alone, either operand, the answer too, or the op word) and whether the pull covers the span or just the operand(s) that drew.
 - **The readout.** `alignment` reads cos(h, e₀) off the residual stream, and `margin` contracts it to the label-affinity-weighted margin the hypotheses score.
 
-The architecture is what makes the cosine term transfer unmodified: every residual-stream state of our simplified nGPT is already unit-norm, so a direction constraint needs no companion term to keep activation scale in hand.
+The architecture lets the cosine term transfer unmodified: every residual-stream state of our simplified nGPT is already unit-norm, so a direction constraint needs no companion term to keep activation scale in hand.
 """
 
 from __future__ import annotations
@@ -44,8 +44,8 @@ two): every term and readout below takes `axes=` and reads the alignment as `axe
 def axes_alignment(states: Float[Array, "... C"] | np.ndarray, axes: tuple[int, ...] = ANCHOR_AXES):
     """The alignment of unit-norm *states* with the span of *axes*: the component itself for one axis (signed,
     cos(h, e)), and the length of the projection onto the pair for several (unsigned). Either is the cosine
-    between the state and its nearest point in the subspace, which is what the anchor term pulls toward one, the
-    anti-subspace term squares, and the trajectory reads.
+    between the state and its nearest point in the subspace: the anchor term pulls it toward one, the
+    anti-subspace term squares it, and the trajectory records it.
     """
     if len(axes) == 1:
         return states[..., axes[0]]
@@ -149,7 +149,7 @@ class AnchorSpec:
 
     def taus(self, epoch) -> tuple[float, float]:
         """The two pooling temperatures (positions, slices) at *epoch*: `tau` and `slice_tau` unless scheduled. A
-        slice temperature that is not set reads as `nan`, since nothing uses it.
+        slice temperature that is not set is `nan`, since nothing uses it.
         """
         end = self.tau_anneal_end if self.tau_anneal_end is not None else 1.0
         tau = np.inf if self.tau is None else self.tau
@@ -320,7 +320,7 @@ def _anneal_progress(e: np.ndarray, anneal_end: float, shape: Shape, pause: tupl
 class LabelSpec:
     """Which lines draw a label each visit, and which of their positions the pull covers.
 
-    *p* is a per-token probability. Under `op1` keying it is P(line labeled), read off the first operand alone — the ex-2.1.6..9 labeller, and what a bare array passed in its place means. Under `either` keying it is the per-operand rate: op1 and op2 draw independently and the line is labeled when either does, so the label no longer says which position carried it. Under `line` keying the answer draws too, at the same per-token rate as the operands, so a line is labeled when any of its three colors draws — the labeller a whole-line pull needs, since a pull that covers the answer with no way for the answer to earn the label would still read the label off the operands. *pull* picks the masked positions of a labeled line: the first *span* roles (the prompt span by default, or the whole line at `span=LINE_TOKENS`), or just the slot(s) that drew (`slot`) — the pull of a labeller that names the slot, which the span pull has to match without being told.
+    *p* is a per-token probability. Under `op1` keying it is P(line labeled), read off the first operand alone — the ex-2.1.6..9 labeller, and what a bare array passed in its place means. Under `either` keying it is the per-operand rate: op1 and op2 draw independently and the line is labeled when either does, so the label no longer says which position earned it. Under `line` keying the answer draws too, at the same per-token rate as the operands, so a line is labeled when any of its three colors draws — the labeller a whole-line pull needs, since a pull that covers the answer with no way for the answer to earn the label would still read the label off the operands. *pull* picks the masked positions of a labeled line: the first *span* roles (the prompt span by default, or the whole line at `span=LINE_TOKENS`), or just the slot(s) that drew (`slot`) — the pull of a labeller that names the slot, which the span pull has to match without being told.
 
     Under `op` keying the colors play no part: *p* is a per-op rate table, indexed by the op word at role 1, and each line draws once against its op's rate. It labels an operation rather than a color, so `span` covers the first *span* roles as for the others (the whole line at `span=LINE_TOKENS`) and `slot` marks the op word alone.
 
@@ -528,9 +528,9 @@ def anti_subspace_term(
 ) -> Float[Array, ""]:
     """Mean of cos²(h, e₁) over every residual-stream slice and every live position.
 
-    M1's anti-subspace penalty with the reserved coordinate axis replaced by our anchor direction (or, for several *axes*, the squared length of the projection onto their span): it asks that the cloud as a whole not sit on the axis, without asking any particular point to leave it. *live* selects the non-pad positions — the ones the model is actually shown — and every line counts, labeled or not, which is what makes the term indiscriminate.
+    M1's anti-subspace penalty with the reserved coordinate axis replaced by our anchor direction (or, for several *axes*, the squared length of the projection onto their span): it asks that the cloud as a whole not sit on the axis, without asking any particular point to leave it. *live* selects the non-pad positions — the ones the model is actually shown — and every line counts, labeled or not, so the term is indiscriminate.
 
-    *slice_w* weights each slice's mean before the mean over slices, so the term carries per-slice weights itself (and is then called at weight 1); `None` is every slice at weight 1.
+    *slice_w* weights each slice's mean before the mean over slices, so the term holds per-slice weights itself (and is then called at weight 1); `None` is every slice at weight 1.
     """
     cos = axes_alignment(states, axes)  # (L1, B, T)
     if slice_w is None:
@@ -590,7 +590,7 @@ def make_anchored_train_step(
 ):
     """Build a jitted training step for cross-entropy plus the two weighted anchor terms.
 
-    The weights are arguments rather than closures, so the schedules move without recompiling; *tau* is fixed per build unless *scheduled_tau* is set (below). With `tau=None` the anchor term is the flat per-position mean (`anchor_term`); with a float (∞ allowed) it is the per-line mellowmax (`pooled_anchor_term`), and *n_lines* bounds the local line index the step's `line_id` argument carries. Returns the three loss terms separately: the anchor term is the training-side view of what the alignment measurements read later, and the anti-subspace term is the same view of the mean alignment the containment gates score. Pass `anti_weight=0` for a bare anchor.
+    The weights are arguments rather than closures, so the schedules move without recompiling; *tau* is fixed per build unless *scheduled_tau* is set (below). With `tau=None` the anchor term is the flat per-position mean (`anchor_term`); with a float (∞ allowed) it is the per-line mellowmax (`pooled_anchor_term`), and *n_lines* bounds the local line index in the step's `line_id` argument. Returns the three loss terms separately: the anchor term is the training-side view of what the alignment measurements read later, and the anti-subspace term is the same view of the mean alignment the containment gates score. Pass `anti_weight=0` for a bare anchor.
 
     *hinge*, `(cap, softness)`, remaps the pooled term's per-position quantity as `pooled_anchor_term` describes; it only has an effect with `tau` set (the flat `anchor_term` has no hinge variant) and is fixed per build, like *tau*.
 
@@ -598,7 +598,7 @@ def make_anchored_train_step(
 
     *scheduled_tau* makes the two pooling temperatures a step input, as the weights are (`AnchorSpec.tau_start`): the step then takes `taus`, the (positions, slices) pair at this step, in place of *tau* and *slice_tau*, which fix only the form of the pool and must be finite.
 
-    *slices* restricts both terms to the named residual-stream slices (slice 0 is the embedding); `None` is every slice, the term as ex-2.1 and ex-2.2 trained it. *anti_slices* gives the anti-subspace term a slice set of its own, so the pull can leave a slice out while the anti term still acts there; `None` is the same set as *slices*. *axes* is where both terms read the alignment (`axes_alignment`): one axis, or the span of several. *clean_rows* names embeddings that may not carry the anchor axis: after each optimizer step and nGPT's re-normalization, the axis component of those embeddings is zeroed and they are re-normalized, the same kind of hard constraint as the unit norm. It is the tied-table fix for the syntax-embedding leak: those embeddings stay shared between the embedding table and the readout table, and training finds whatever solution it can with them held off the axis.
+    *slices* restricts both terms to the named residual-stream slices (slice 0 is the embedding); `None` is every slice, the term as ex-2.1 and ex-2.2 trained it. *anti_slices* gives the anti-subspace term a slice set of its own, so the pull can leave a slice out while the anti term still acts there; `None` is the same set as *slices*. *axes* is where both terms read the alignment (`axes_alignment`): one axis, or the span of several. *clean_rows* names embeddings that may not hold the anchor axis: after each optimizer step and nGPT's re-normalization, the axis component of those embeddings is zeroed and they are re-normalized, the same kind of hard constraint as the unit norm. It is the tied-table fix for the syntax-embedding leak: those embeddings stay shared between the embedding table and the readout table, and training finds whatever solution it can with them held off the axis.
     """
     _check_step_options(tau, n_lines, slices, anti_slices, pool_slices, slice_tau, anchor_slice_w, scheduled_tau)
     sel = None if slices is None else tuple(sorted(set(slices)))
@@ -692,11 +692,11 @@ def sample_anchored_batches(  # noqa: C901 — one generator with two grammars' 
 ) -> Iterator[tuple]:
     """Yield *n_batches* of (inputs, targets, anchor mask).
 
-    The crops are `sca.data.batches.sample_batches`, repeated here rather than wrapped because the mask needs the crop offsets and that generator does not yield them. *label_p* is a `LabelSpec`, or a bare per-token array meaning op1 keying: the probability that a line draws a label, redrawn per visit as in M1 — so the same line is labeled on one epoch and not the next, and the draws are consumed whatever the anchor weight is, which keeps every condition sharing a labeller on identical batches and label draws for a given seed. (Labellers with different keying consume the stream differently, so *those* comparisons carry corpus-draw noise.)
+    The crops are `sca.data.batches.sample_batches`, repeated here rather than wrapped because the mask needs the crop offsets and that generator does not yield them. *label_p* is a `LabelSpec`, or a bare per-token array meaning op1 keying: the probability that a line draws a label, redrawn per visit as in M1 — so the same line is labeled on one epoch and not the next, and the draws are consumed whatever the anchor weight is, which keeps every condition sharing a labeller on identical batches and label draws for a given seed. (Labellers with different keying consume the stream differently, so *those* comparisons include corpus-draw noise.)
 
-    With `lines=True` each batch carries a fourth element: the (B, T) local line index (0 .. `block_size // LINE_TOKENS + 1`, or `.. block_size // min_line_tokens + 1` when *newline_id* is given) that groups positions into lines for `pooled_anchor_term`. The draws are identical either way.
+    With `lines=True` each batch has a fourth element: the (B, T) local line index (0 .. `block_size // LINE_TOKENS + 1`, or `.. block_size // min_line_tokens + 1` when *newline_id* is given) that groups positions into lines for `pooled_anchor_term`. The draws are identical either way.
 
-    With a *crop* policy (and `lines=True`) each batch carries a fifth element: the (B, N) weight of each local line under that policy (`crop_weight`), read off the roles the window shows of it after padding. Under `knowable` a sixth follows, the (B, T) pool mask (see `pooled_anchor_term`). Neither consumes randomness, so the batches and labels are those of `crop=None` at the same seed.
+    With a *crop* policy (and `lines=True`) each batch has a fifth element: the (B, N) weight of each local line under that policy (`crop_weight`), read off the roles the window shows of it after padding. Under `knowable` a sixth follows, the (B, T) pool mask (see `pooled_anchor_term`). Neither consumes randomness, so the batches and labels are those of `crop=None` at the same seed.
 
     *newline_id* switches the line and role arithmetic from the fixed `LINE_TOKENS` periodicity every grammar
     before the in-context one had, to the general form: a line is the run between one `⏎` and the next
@@ -814,9 +814,9 @@ def _context_mask(
     absolute: np.ndarray,
 ) -> np.ndarray:
     """The pulled positions under `context` keying: a context labelled by an external per-context op array
-    (`LabelSpec.context_op`), not by any token. *line* carries the corpus-global context id at every position
+    (`LabelSpec.context_op`), not by any token. *line* holds the corpus-global context id at every position
     (`sample_anchored_batches` computes it from `⏎` positions under `newline_id`), so `context_op[line]` is the
-    op id at every position directly, and one draw per distinct context in view (via *local*) decides whether
+    op id at every position, and one draw per distinct context in view (via *local*) decides whether
     it is labelled — except under `variant="sampled"`, where `sample_prob` (already per position, constant
     over a context) is the draw's own threshold in place of the rate; only contexts of the anchored op are ever labelled. *variant* then
     narrows which of a labelled context's positions the pull covers: `whole` (every one), `latter` (role at
@@ -917,6 +917,6 @@ def alignment(
 def margin(alpha: Float[np.ndarray, "L1 C T"], weights: Float[np.ndarray, " C"]) -> Float[np.ndarray, "L1 T"]:
     """The alignment margin: label-affinity-weighted mean alignment, minus the plain mean.
 
-    How much closer a color sits to the anchor for being the kind of color the anchor pulls. Zero means the axis is indifferent to redness; *weights* are the per-color label probabilities, normalized to sum to 1.
+    How much closer a color is to the anchor for being the kind of color the anchor pulls. Zero means the axis is indifferent to redness; *weights* are the per-color label probabilities, normalized to sum to 1.
     """
     return np.einsum("c,lct->lt", weights, alpha) - alpha.mean(axis=1)

@@ -78,7 +78,7 @@ def train_spared(  # noqa: C901 — `train_anchored`'s loop, with its options
     """Train with the anchor and an anti term that leaves the *spare* contexts out, recording the anchored trajectory.
 
     *omega* above zero adds the mean-difference term (`sca.means`) at that multiple of the anchor weight; the
-    trajectory then carries its reading as `omega`. *after_token* narrows its second class to the positions after
+    trajectory then records its value as `omega`. *after_token* narrows its second class to the positions after
     that token, and *pull* scales the anchor term (zero replaces the pull with the mean-difference term). *both_after*
     takes its first class at those positions too, and *matched* pools its second class within each unlabelled line at
     the position most like the first (`make_mean_difference_train_step`).

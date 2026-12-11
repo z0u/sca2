@@ -190,7 +190,7 @@ def probe_answer_schedule(
 ) -> dict:
     """Per-channel decodability of the result at each position around the answer.
 
-    Teacher-forces ``prompt + answer`` (every example must share both lengths — use a single-form set, e.g. hex) and fits a ridge probe per (offset from the answer start, residual depth, RGB channel). Digit ``k`` of a hex answer sits at offset ``k + 1`` (offset 0 is ``#``) and is emitted *from* offset ``k``, so decodability of channel ``k`` at offsets ≤ ``k`` is computation; from ``k + 1`` on, the digit is in the context and decoding it is trivial.
+    Teacher-forces ``prompt + answer`` (every example must share both lengths — use a single-form set, e.g. hex) and fits a ridge probe per (offset from the answer start, residual depth, RGB channel). Digit ``k`` of a hex answer is at offset ``k + 1`` (offset 0 is ``#``) and is emitted *from* offset ``k``, so decodability of channel ``k`` at offsets ≤ ``k`` is computation; from ``k + 1`` on, the digit is in the context and decoding it is trivial.
 
     Returns ``offsets`` and ``r2`` with shape (len(offsets), depth + 1, 3).
     """

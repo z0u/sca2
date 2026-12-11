@@ -1,6 +1,6 @@
 """Jitted step functions for training and evaluation.
 
-This is what PyTorch Lightning used to provide; in JAX it's a handful of pure functions. The model is a pytree, so one training step is: differentiate the loss, apply the optimizer update, then let the model re-impose its weight constraint (nGPT's hypersphere projection).
+PyTorch Lightning used to provide this; in JAX it's a handful of pure functions. The model is a pytree, so one training step is: differentiate the loss, apply the optimizer update, then let the model re-impose its weight constraint (nGPT's hypersphere projection).
 """
 
 import equinox as eqx

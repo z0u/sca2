@@ -9,7 +9,7 @@ with the constant symbol ``?`` in place of the op word, then a query under the s
 Op words never appear, so the op is a latent task the model has to infer from the examples. This module
 generates that corpus and the bookkeeping an anchor needs to pull the hidden op rather than a token:
 `sample_corpus` draws contexts (`sample_context` draws one); `line_role_arrays` recovers the variable-length
-line and role of every token, since a context's length depends on its example count and on whether it carries
+line and role of every token, since a context's length depends on its example count and on whether it has
 a verification line (`pivot.md#a-verification-line`); `posterior_over_ops` and the two readings built on it
 (`bayes_ceiling`, `target_null`) are the posterior the pivot's method section computes from `answer_dist`;
 and `whole_line_mask` is the per-token pull mask for the whole-line label, keyed on the op array `op_ids`
@@ -267,7 +267,7 @@ def encode_corpus(contexts: Iterable[Context], stoi: dict[str, int]) -> np.ndarr
 
 def op_ids(contexts: Sequence[Context], op_table: Sequence[Op]) -> np.ndarray:
     """The op array beside the corpus, one entry per context: the index into *op_table* of each context's
-    hidden op. This is what a labeller reads in place of the op-word token the pivot removes
+    hidden op. A labeller reads this in place of the op-word token the pivot removes
     (`pivot.md#the-proposal`).
     """
     by_name = {o.name: i for i, o in enumerate(op_table)}
@@ -327,7 +327,7 @@ def posterior_over_ops(
     with `P` the exact-rounding probability from `sca.data.ops.answer_dist`: the corpus's own generative
     model, where a replaced example's substitute op is drawn uniformly from the *other* ops. Cube noise is
     not part of this model — the pivot's formula names only *rho* — so a context sampled with
-    ``cube_rate > 0`` is scored as if it carried none; that mismatch is the pivot's own (a labeller and a
+    ``cube_rate > 0`` is scored as if it had none; that mismatch is the pivot's own (a labeller and a
     model alike would have no way to tell a cube answer from an unlikely one under every op).
     """
     n = len(op_table)

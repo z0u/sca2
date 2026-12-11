@@ -463,7 +463,7 @@ def sample_routed_batches(
 ) -> Iterator[tuple]:
     """Yield *n_batches* of `(x, y, mask, line_id, line_w, retain_mask)` for the in-context grammar.
 
-    The first five are what `sample_anchored_batches` yields under `context` keying with `lines=True` and this
+    `sample_anchored_batches` yields the first five under `context` keying with `lines=True` and this
     *crop* (all ones for `None`), drawn the same way from *rng*, so a run here sees the batches and concept labels
     of an anchored run at the same seed. *retain* is a boolean per context (`retain_draw`), or `None` for none; the
     retain mask is 1 at every position of a context it labels, and it draws nothing from *rng*.

@@ -4,7 +4,7 @@ D2.1's named-only language (`sca.data.named_colors`) has one operation, `mix`, s
 
     c00f mix cf00 = c606
 
-Every op is a per-channel rule on the 0..15 scale whose result is snapped to the nearest grid level (`snap`), so each op answers every pair with a vocabulary color and a line can be written for any (op, pair). The infix frame of D2.1 is kept, six tokens per line, so the probe positions of `sca.compute.evaluation` and the anchoring labeller (`sca.anchoring`, which reads the operands at positions 0 and 2) work unchanged: the op word sits where `+` sat.
+Every op is a per-channel rule on the 0..15 scale whose result is snapped to the nearest grid level (`snap`), so each op answers every pair with a vocabulary color and a line can be written for any (op, pair). The infix frame of D2.1 is kept, six tokens per line, so the probe positions of `sca.compute.evaluation` and the anchoring labeller (`sca.anchoring`, which reads the operands at positions 0 and 2) work unchanged: the op word takes the place of `+`.
 
 The table is the specification ex-2.2.3 preregistered; that experiment's design module imports it from here so the report's rendered counts and the corpus code cannot disagree.
 """
@@ -73,7 +73,7 @@ def channel_dist(v: float) -> tuple[tuple[int, float], ...]:
 def answer_dist(op: Op, a: Rgb, b: Rgb) -> dict[Rgb, float]:
     """The answer distribution of a line under stochastic rounding: the product of its channel distributions.
 
-    Up to eight colors, one per corner of the box the raw value sits in; a single color with probability 1 where the op lands on the grid. Under `nearest` rounding the answer is this distribution's mode, ties aside.
+    Up to eight colors, one per corner of the box around the raw value; a single color with probability 1 where the op gives a grid value. Under `nearest` rounding the answer is this distribution's mode, ties aside.
     """
     dr, dg, db = (channel_dist(v) for v in op.raw(a, b))
     return {(r, g, b_): pr * pg * pb for r, pr in dr for g, pg in dg for b_, pb in db}
@@ -104,7 +104,7 @@ class Op:
     """One operation: the word the model sees, and the per-channel rule on the 0..15 scale.
 
     The rule is computed on the continuous scale and snapped to the nearest grid level, so every op is
-    defined on every pair and each answer is a vocabulary token. Where the rule already lands on a level
+    defined on every pair and each answer is a vocabulary token. Where the rule already gives a level
     (every pair for `add`, `lighten`, and `darken`; the on-grid fraction for the rest) no rounding happens,
     and on those pairs `mix` is D2.1's op unchanged. The five rules are the blend modes of the same names
     in Photoshop and Krita (`add` is *linear dodge* in Photoshop), on the 0..15 scale; `mix` is a normal
@@ -280,7 +280,7 @@ def lines() -> list[tuple[Rgb, Rgb]]:
 
 
 def is_on_grid(op: Op, a: Rgb, b: Rgb) -> bool:
-    """The op's rule lands on the grid for this pair without rounding."""
+    """The op's rule gives a grid value for this pair without rounding."""
     return all(v in LEVELS for v in op.raw(a, b))
 
 
@@ -329,7 +329,7 @@ def dose(a: Rgb, b: Rgb) -> float:
 class Line(NamedTuple):
     """One line of the grammar, split for completion eval and probing.
 
-    D2.1's `Example` carried a prompt string and no operation; this is the same idea with the op as a field,
+    D2.1's `Example` held a prompt string and no operation; this is the same idea with the op as a field,
     the (op, pair) key the holdout bookkeeping needs, and the words already split.
     """
 
@@ -467,7 +467,7 @@ def probe_lines(op: Op, n_probe: int, seed: int, both_slots: bool = False) -> li
     """The probe set of one op: every color as op1, in palette order, against its `probe_partners`.
 
     With *both_slots*, the same walk again with the color as op2 and its partners as op1, appended after the
-    first, so an op that reads operand order can be read by which slot the walked color sits in. The answers
+    first, so an op that reads operand order can be read by which slot holds the walked color. The answers
     are the nearest rounding; a stochastic read draws its own from `answer_dist`.
     """
     partners = probe_partners(n_probe, seed)[int(op is not MIX)]

@@ -1,8 +1,8 @@
 """Layer × landmark probe maps, cross-form transfer, and probe-subspace angles.
 
-Ex-2.1.5's measurement kit. Earlier experiments probed hand-picked positions (`probe_residual_stream`); here the probe scan covers every layer at every grammar landmark (`sca.data.mixed_vocab.LANDMARKS`), producing a map per target. Alongside each map the full-data probe (weights and bias) is kept, which is what transfers: applying one form's fitted probe unchanged to the other form's activations gives the zero-shot cross-form R² that the transfer ratio ρ is built from, and the fitted weight matrices' column spaces are what the principal-angle measure compares.
+Ex-2.1.5's measurement kit. Earlier experiments probed hand-picked positions (`probe_residual_stream`); here the probe scan covers every layer at every grammar landmark (`sca.data.mixed_vocab.LANDMARKS`), producing a map per target. Alongside each map the full-data probe (weights and bias) is kept, and that probe transfers: applying one form's fitted probe unchanged to the other form's activations gives the zero-shot cross-form R² that the transfer ratio ρ is built from, and the principal-angle measure compares the column spaces of the fitted weight matrices.
 
-Within-form R² comes in two flavours, because "recoverable here" and "geometrically organized here" are different questions and this task pulls them apart. Leave-one-*equation*-out (`ridge_probe_loo`) answers the first: a colour or a hex digit appears in both the fit and the held-out row, so an identity → value table is memorizable, which is what you want when asking whether a value is present at all. Leave-one-*value*-out (`strict_r2`) answers the second: every row carrying that value — as either operand or the answer — leaves the fit together, so the probe has to place an unseen value from the others. Holding out only where the value is *scored* would not do it, since the same hex digit sits in all three channel slots and a colour can be operand 1 in one line and operand 2 in another.
+Within-form R² comes in two flavours, because "recoverable here" and "geometrically organized here" are different questions and this task pulls them apart. Leave-one-*equation*-out (`ridge_probe_loo`) answers the first: a colour or a hex digit appears in both the fit and the held-out row, so an identity → value table is memorizable, as it should be when asking whether a value is present at all. Leave-one-*value*-out (`strict_r2`) answers the second: every row with that value — as either operand or the answer — leaves the fit together, so the probe has to place an unseen value from the others. Holding out only where the value is *scored* would not do it, since the same hex digit appears in all three channel slots and a colour can be operand 1 in one line and operand 2 in another.
 """
 
 from typing import Mapping, Sequence
@@ -59,7 +59,7 @@ def strict_r2(
 ) -> float:
     """Out-of-sample R² over (held-out rows, scored rows) folds.
 
-    One uncentered Gram matrix serves every fold and each is downdated by its own block — the group form of the rank-1 trick in ``ridge_probe_loo``, so this costs one fit plus a small solve per fold rather than a fit per fold, which makes it *cheaper* than the per-equation estimator it sits beside.
+    One uncentered Gram matrix serves every fold and each is downdated by its own block — the group form of the rank-1 trick in ``ridge_probe_loo``, so this costs one fit plus a small solve per fold rather than a fit per fold, which makes it *cheaper* than the per-equation estimator beside it.
     """
     x64, y64 = np.asarray(x, np.float64), np.asarray(y_col, np.float64)
     n, c = x64.shape
@@ -105,7 +105,7 @@ def probe_maps(
     - ``r2_strict`` / ``r2_strict_ch``: the same pair under the leave-one-value-out holdout — is the value geometrically organized here (see the module docstring);
     - ``weights``: (L+1, M, C, K) and ``bias``: (L+1, M, K) — full-data fits, for zero-shot transfer and subspace comparison.
 
-    The strict folds are built from *all* of ``targets``, so it must carry the line's every value-bearing slot (both operands and the mix) for the holdout to be airtight.
+    The strict folds are built from *all* of ``targets``, so it must include every value-bearing slot of the line (both operands and the mix) for the holdout to be airtight.
     """
     n_depth, n_ex = acts.shape[0], acts.shape[1]
     at_lm = acts[:, np.arange(n_ex)[:, None], lm]  # (L+1, N, M, C)
