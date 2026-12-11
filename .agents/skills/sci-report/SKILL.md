@@ -51,7 +51,7 @@ A bare "(H3)" means this report, and a section of another report takes that repo
 
 Other experiments are named through a `## References` section at the end, before the glossary: a definition list with one entry per experiment the report mentions. Use the short name of the experiment as the term (dt), with a link to its report. The definition (dd) should be the finding this report relies on, as one standalone sentence. It will be shown as the gloss, on paper. The renderer puts that sentence in the margin beside the first mention in each section, linked or not, so the prose can say "the recipe-compare experiment" and move on without recapping it. Write the measurements as a definition list too, for the same reason. The syntax is in `style-md`.
 
-For the register, read the `writing` skill, [references/exemplar-example-evidence.md](references/exemplar-example-evidence.md) (a whole report), and [references/exemplar-explanation.md](references/exemplar-explanation.md) (how to explain a mechanism).
+For the register, read the `writing` skill, [references/exemplar-example-evidence.md](references/exemplar-example-evidence.md) (a whole report), and [references/exemplar-explanation.md](references/exemplar-explanation.md) (how to explain a process or a mechanism, from the D2.2 post).
 
 ### The lede (tl;dr)
 
