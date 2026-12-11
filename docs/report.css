@@ -128,29 +128,28 @@ main.lit :is(h2, h3) > mark.verdict {
   }
 }
 
-/* Every table in a report is a step smaller than the prose so more columns fit, a
- * Markdown table as well as an authored one, so the two look alike side by side.
- * Headings left-align with their columns by default; annotate numeric columns (header
- * and cells) with class="num" to right-align on tabular figures. */
-.report-table,
+/* Every table in a report, Markdown or authored HTML, is styled the same way, with no
+ * class on the table: a step smaller than the prose so more columns fit. Headings
+ * left-align with their columns by default; annotate numeric columns (header and cells)
+ * with class="num" to right-align on tabular figures. */
 main.lit table {
   font-size: 0.75em;
 }
-.report-table th {
+main.lit table th {
   text-align: left;
 }
-.report-table .num {
+main.lit table .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.report-table :is(th, td):not(:first-child) {
+main.lit table :is(th, td):not(:first-child) {
   padding-left: 2ex;
 }
 
 /* A spread quoted beside the value it belongs to (±half-range over seeds), and rows that
  * are context rather than measurement — an external reference, a row of nulls. Both recede
  * so the eye lands on the measured numbers first. */
-.report-table .range {
+main.lit table .range {
   opacity: 0.6;
   font-size: 0.85em;
 }
@@ -193,19 +192,19 @@ main.lit table {
 }
 /* A direction arrow (`mini.lit` wraps each ↑ and ↓ in `.dir`) ends a right-aligned
  * header with its stem, not its side bearing, on the column edge. */
-.report-table th .dir,
 main.lit table th .dir {
   margin-right: -0.45ex;
 }
-.report-table tr.ref :is(th, td) {
+main.lit table tr.ref :is(th, td) {
   opacity: 0.65;
 }
 
-/* Wide tables (e.g. a per-seed completions grid) scroll horizontally inside their own
- * box rather than wrapping cell contents — which detaches a swatch from its word — or
- * forcing the whole page to scroll sideways. The table is its own scroll box, so a
- * report puts the class on the table and no wrapper. */
-main.lit table.report-table {
+/* A table wider than the page (e.g. a per-seed completions grid) scrolls horizontally
+ * inside its own box rather than forcing the whole page to scroll sideways. Cells wrap
+ * first, so a table of prose stays within the page; a swatch stays with its word through
+ * the no-break space that `colors.swatch` puts between them. The table is its own scroll
+ * box, so a report needs no wrapper. */
+main.lit table {
   display: block;
   overflow-x: auto;
   width: max-content;
@@ -213,7 +212,6 @@ main.lit table.report-table {
   margin-inline: auto;
   scrollbar-color: light-dark(#c1c1c1, #6b6b6b) transparent;
   scrollbar-width: thin;
-  white-space: nowrap;
 }
 
 /* Quiet details elements. mini.lit's sheet boxes them like admonitions, which are
@@ -401,25 +399,22 @@ main.lit details:not(:open) {
     text-decoration: none;
   }
 
-  /* Tables. Nothing scrolls on paper, so the screen tricks come off: the horizontal
-   * scroll box and the nowrap that fed it. The table becomes a real table again, so
-   * auto layout can wrap its cells to fit the column. A swatch stays with its word (join
-   * them with a non-breaking space). */
-  main.lit table.report-table {
+  /* Tables. Nothing scrolls on paper, so the scroll box comes off and the table becomes
+   * a real table again: auto layout wraps its cells to fit the column. */
+  main.lit table {
     display: table;
     overflow: visible;
-    white-space: normal;
     width: auto;
     max-width: 100%;
     margin-inline: auto;
   }
   /* Cell padding is the widest thing in a nine-column table once the words wrap. */
-  main.lit table.report-table :is(th, td) {
+  main.lit table :is(th, td) {
     padding-inline: 0.35em;
   }
   /* A value and its spread, `0.023 ±0.004`, each read as one number. Keep the parts
    * whole and let the break fall between them when a column is tight. */
-  main.lit table.report-table td.num .range {
+  main.lit table td.num .range {
     white-space: nowrap;
   }
 }

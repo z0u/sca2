@@ -411,7 +411,7 @@ def table_html(head: list[str], rows: list[list[str]], caption: str, *, text_col
         "<tr>" + "".join(f"<td{' class=num' if i >= text_cols else ''}>{c}</td>" for i, c in enumerate(row)) + "</tr>"
         for row in rows
     )
-    table = f'<table class="report-table dense"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(table, caption=caption, class_="report-figure")
 
 

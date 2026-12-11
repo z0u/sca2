@@ -49,7 +49,7 @@ def ladder_html() -> str:
         f"<tr><td><code>{ex.CONTROL_PLANE}</code></td><td class=num>0</td><td>none; scored on the plane</td>"
         f"<td class=num>—</td><td>the same checkpoints, a scoring pass; the ᾱ baseline for the plane</td></tr>",
     ]
-    return f'<table class="report-table dense"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
+    return f"<table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
 
 
 # --- Loading ------------------------------------------------------------------------------------
@@ -449,7 +449,7 @@ def table_html(head: list[str], rows: list[list[str]], caption: str, *, ref_rows
         + "</tr>"
         for r, row in enumerate(rows)
     )
-    table = f'<table class="report-table"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(table, caption=caption, class_="report-figure")
 
 

@@ -69,7 +69,7 @@ def table_html(head: list[str], rows: list[list[str]], caption: str, *, ref_rows
         + "</tr>"
         for r, row in enumerate(rows)
     )
-    table = f'<div class="report-table-scroll"><table class="report-table"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table></div>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(table, caption=caption, class_="report-figure")
 
 

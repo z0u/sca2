@@ -497,7 +497,7 @@ body_rows = "".join(
     + "</tr>"
     for i, ex in enumerate(named_holdout_exs)
 )
-holdout_table = f'<table class="report-table" style="font-size: 0.9em">{head_row}{body_rows}</table>'
+holdout_table = f'<table style="font-size: 0.9em">{head_row}{body_rows}</table>'
 
 figure_html(
     holdout_table,

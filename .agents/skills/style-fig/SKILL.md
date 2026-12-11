@@ -153,14 +153,16 @@ Accompany a table with at least one chart, almost always. A table gives precisio
 
 ### Classes and layout
 
-Style authored HTML tables with the shared classes in `docs/report.css`, never with inline `style=`. A change there then restyles every report.
+Every table in a report gets the same style from `docs/report.css`, Markdown or authored HTML, so the `<table>` takes no class. Never style a table with inline `style=`: a change to the stylesheet then restyles every report.
 
-- `report-table` on the `<table>`;
-- `num` on numeric `<th>`s and their `<td>`s;
-- `range` on a spread quoted beside a value;
-- a caption via `figure_html(..., class_="report-figure")`, as for a figure.
+Cells take two classes:
 
-The classes cover the content: alignment, tabular figures, and a horizontal scroll box for a very wide table. Layout needs no class. The `mini.lit` stylesheet gives every table and figure the full width of the page, and holds the caption to the reading measure.
+- `num` on numeric `<th>`s and their `<td>`s, to right-align them on tabular figures;
+- `range` on a spread quoted beside a value.
+
+Give a table a caption with a `/// caption` block, or with `figure_html(..., class_="report-figure")` for a table built in code, as for a figure.
+
+Layout needs no class. The `mini.lit` stylesheet gives every table and figure the full width of the page, and holds the caption to the reading measure. Cells wrap to fit; a table that still doesn't fit scrolls sideways in its own box.
 
 Tables print like booktabs (three horizontal rules, no cell boxes), so don't draw your own rules.
 

@@ -248,7 +248,7 @@ corpus_rows = "".join(
     for g, s in corpus_stats.items()
 )
 corpus_table = (
-    '<table class="report-table">'
+    "<table>"
     '<tr><th>grid</th><th class="num">colors</th><th class="num">closed pairs</th>'
     '<th class="num">distinct pairs in corpus</th><th class="num">held out</th>'
     '<th class="num">open pairs</th></tr>' + corpus_rows + "</table>"
@@ -464,7 +464,7 @@ open_head = (
     '<th class="num">chance</th></tr>'
 )
 open_table = figure_html(
-    f'<table class="report-table">{open_head}' + "".join(open_row(g) for g in open_grids) + "</table>",
+    f"<table>{open_head}" + "".join(open_row(g) for g in open_grids) + "</table>",
     caption="Mean distance to the true mix on open pairs, against four references.",
     class_="report-figure",
 )
@@ -683,7 +683,7 @@ completion_head = (
 completion_k = 5
 completion_tables = [
     figure_html(
-        f'<table class="report-table">{completion_head}{completion_rows(g, es, completion_k)}</table>',
+        f"<table>{completion_head}{completion_rows(g, es, completion_k)}</table>",
         caption=f"`{g}` · {es.replace('_', ' ')}: the {completion_k} widest misses (seed 0).",
         class_="report-figure",
     )

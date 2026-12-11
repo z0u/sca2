@@ -543,7 +543,7 @@ h1_rows = "".join(
     for c in CONDS
 )
 h1_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">seen EM ↑</th><th class="num">holdout EM ↑</th>
     <th class="num">holdout NLL ↓</th><th class="num"><code>open</code> dist ↓</th>
@@ -593,7 +593,7 @@ h2_repro_head = "".join(
     f"<th class='num'>{names[k]}</th><th class='num'>ex-2.1.8</th><th class='num'>Δ</th>" for k in stats
 )
 h2_repro_table = f"""
-<table class="report-table">
+<table>
   <thead><tr><th>condition</th>{h2_repro_head}</tr></thead>
   <tbody>{h2_repro_row("span-mean", "end90-hold30")}{h2_repro_row("lam0", "lam0")}</tbody>
 </table>
@@ -686,7 +686,7 @@ def h2_sweep_row(c: str) -> str:
 
 
 h2_sweep_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">m<sub>span</sub> ↑</th>
     <th class="num">− control</th><th class="num">− span-mean</th>

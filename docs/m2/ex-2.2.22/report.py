@@ -50,7 +50,7 @@ def table_html(
         + "</tr>"
         for r, row in enumerate(rows)
     )
-    table = f'<table class="report-table dense"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(table, caption=caption, class_="report-figure")
 
 

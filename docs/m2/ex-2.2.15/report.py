@@ -49,7 +49,7 @@ def conditions_html() -> str:
         f"<tr><td><code>{ex.CONTROL}</code></td><td>none: the un-anchored control from ex-2.2.11, served from the store</td><td>untied readout</td>"
         f"<td class=num>{ex.BLOCK}</td><td class=num>–</td><td class=num>{ex.CONTROL_SEEDS}</td></tr>"
     )
-    return f'<table class="report-table dense"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
+    return f"<table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
 
 
 def shares_html() -> str:
@@ -72,7 +72,7 @@ def shares_html() -> str:
         f"<td class=num>{long[(first, last)]:.1%}</td><td class=num>{short[(first, last)]:.1%}</td></tr>"
         for first, last in long
     ]
-    return f'<table class="report-table dense"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
+    return f"<table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
 
 
 LONG = ex.visit_shares(ex.BLOCK)
@@ -232,7 +232,7 @@ def table_html(head: list[str], rows: list[list[str]], caption: str, *, ref_rows
         + "</tr>"
         for r, row in enumerate(rows)
     )
-    table = f'<table class="report-table dense"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(table, caption=caption, class_="report-figure")
 
 

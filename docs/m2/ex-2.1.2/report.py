@@ -124,7 +124,7 @@ data_rows = "".join(
 open_train, open_holdout = colors.split_open_pairs(CORPUS_SEED, OPEN_HOLDOUT_FRAC)
 named_train, named_holdout = colors.split_named_pairs(CORPUS_SEED, HOLDOUT_FRAC)
 data_table = (
-    '<table class="report-table"><tr><th>condition</th>'
+    "<table><tr><th>condition</th>"
     + "".join(f'<th class="num"><code>{f}</code></th>' for f in FORMS)
     + f"</tr>{data_rows}</table>"
 )
@@ -268,7 +268,7 @@ completions_rows = "".join(
     + "</tr>"
     for i, ex in enumerate(holdout_exs)
 )
-completions_table = f'<table class="report-table">{completions_head}{completions_rows}</table>'
+completions_table = f"<table>{completions_head}{completions_rows}</table>"
 
 figure_html(
     completions_table,
@@ -521,7 +521,7 @@ gp_rows = "".join(
     for ci, cond in enumerate(CONDS)
 )
 gp_table = (
-    '<table class="report-table"><tr><th>condition</th>'
+    "<table><tr><th>condition</th>"
     + "".join(f'<th class="num">seed {s}</th>' for s in SEEDS)
     + f'<th class="num">mean</th></tr>{gp_rows}</table>'
 )

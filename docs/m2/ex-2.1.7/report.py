@@ -244,7 +244,7 @@ def condition_row(c: dict) -> str:
 
 
 conditions_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">λ<sub>a</sub></th><th>pulled positions</th>
     <th class="num">λ<sub>s̄</sub>/λ<sub>a</sub> schedule</th><th>role</th>
@@ -387,7 +387,7 @@ task_ref_rows = "".join(
     for name, r in task_refs
 )
 task_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">seen EM</th><th class="num">holdout EM</th>
     <th class="num">holdout NLL</th><th class="num"><code>open</code> dist</th>
@@ -569,7 +569,7 @@ def h3_cell(cond: str) -> str:
 
 
 factorial_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th></th><th class="num">bare</th><th class="num">+ anti-subspace</th>
     <th class="num">span effect</th>
@@ -816,7 +816,7 @@ def h4_row(cond: str) -> str:
 
 
 h4_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">ᾱ at op1</th><th>H4(a)</th>
     <th class="num">retention, per seed</th><th>H4(b)</th>
@@ -940,7 +940,7 @@ def geometry_row(cond: str) -> str:
 
 
 geometry_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th></th><th class="num">m, embedding</th><th class="num">m, last layer</th>
     <th class="num">centre · anchor</th><th class="num">extent</th>
@@ -1142,7 +1142,7 @@ def split_row(cond: str) -> str:
 
 
 split_table = f"""
-<table class="report-table">
+<table>
   <thead><tr><th>condition</th><th class="num">ᾱ, ten reddest</th>
   <th class="num">ᾱ, all 216</th><th class="num">margin</th></tr></thead>
   <tbody>{"".join(split_row(c) for c in CONDS)}</tbody>

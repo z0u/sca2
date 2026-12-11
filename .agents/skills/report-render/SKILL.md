@@ -74,7 +74,7 @@ For visibility / layout logic, drive the DOM instead of screenshotting. `mini.re
 page.goto(f"http://127.0.0.1:{port}/index.html")
 page.wait_for_selector("main.lit")
 n_figures = page.locator("main.lit figure").count()
-wide = page.evaluate("document.querySelector('main.lit table.report-table').scrollWidth")
+wide = page.evaluate("document.querySelector('main.lit table').scrollWidth")
 ```
 
 ## Why it works / gotchas
@@ -88,4 +88,4 @@ wide = page.evaluate("document.querySelector('main.lit table.report-table').scro
   ```
   A candidate for baking into the dev container if this becomes routine; on-demand is fine otherwise (one download, then cached).
 - A missing favicon/font 404 is cosmetic; the page still renders (the webfonts come from Google Fonts, so offline the fallback fonts show).
-- Shared report styles (`docs/report.css`: `.sw` swatch variants, `.report-table`, the print rules) ride along two ways: inlined into each export by the exporter, and re-inlined from source at build time by `mini.reports.set_report_styles` (so central edits restyle every report without a re-export). A raw `.mini/exports/<key>/` bundle therefore has the baked copy, so rendering it shows the styles; to preview a central edit to `report.css` without re-exporting, rebuild the site (`./go preview`) and render from `_site/<key>/` instead.
+- Shared report styles (`docs/report.css`: `.sw` swatch variants, table styles, the print rules) ride along two ways: inlined into each export by the exporter, and re-inlined from source at build time by `mini.reports.set_report_styles` (so central edits restyle every report without a re-export). A raw `.mini/exports/<key>/` bundle therefore has the baked copy, so rendering it shows the styles; to preview a central edit to `report.css` without re-exporting, rebuild the site (`./go preview`) and render from `_site/<key>/` instead.

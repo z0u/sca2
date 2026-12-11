@@ -37,7 +37,7 @@ def conditions_html() -> str:
         f"<tr><td><code>{ex.CONTROL}</code></td><td>none</td><td class=num>{ex.CONTROL_SEEDS}</td>"
         "<td>ex-2.2.11's un-anchored control, served from the store; the task reference and the alignment baseline</td></tr>",
     ]
-    return f'<table class="report-table dense"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
+    return f"<table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
 
 
 # --- Loading ------------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ def table_html(head: list[str], rows: list[list[str]], caption: str, *, ref_rows
         + "</tr>"
         for r, row in enumerate(rows)
     )
-    table = f'<table class="report-table dense"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(table, caption=caption, class_="report-figure")
 
 

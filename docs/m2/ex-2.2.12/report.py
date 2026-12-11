@@ -29,7 +29,7 @@ def conditions_html() -> str:
         f"<td class=num>{c.lam:g}</td><td class=num>{c.anti_peak:g}×</td><td class=num>{c.n_layer}</td><td>{c.subspace}</td></tr>"
         for c in ex.CONDITIONS
     ]
-    return f'<table class="report-table dense"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
+    return f"<table><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
 
 
 # --- Loading ------------------------------------------------------------------------------------
@@ -293,7 +293,7 @@ def table_html(head: list[str], rows: list[list[str]], caption: str, *, ref_rows
         + "</tr>"
         for r, row in enumerate(rows)
     )
-    table = f'<table class="report-table"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(table, caption=caption, class_="report-figure")
 
 

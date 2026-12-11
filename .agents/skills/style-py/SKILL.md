@@ -74,7 +74,7 @@ A literate script is a plain module with a `# title:` header: a top-level string
 
 - Prose is the cell boundary. A `# %%` line splits a cell where prose would not fit: two values shown back to back, or a slow loader kept apart from the fast plot beneath it so an edit to the plot re-runs the plot alone.
 - An f-string doubles every literal brace, so `\frac{a}{b}` becomes `\frac{{a}}{{b}}` once the paragraph quotes a value. Keep equations in plain (`r"""…"""`) paragraphs and quote values in the paragraph beside them.
-- A results table is a helper returning `<table class="report-table">` as the cell's last expression; no scroll wrapper, the table is its own scroll box on a narrow screen.
+- A results table is a helper returning a plain `<table>` as the cell's last expression; no class or scroll wrapper, the table is its own scroll box on a narrow screen.
 - Only a cell's last expression is displayed. A loop that builds figures ends the cell with the joined string (`"\n\n".join(...)`); a table is a helper returning HTML as the last expression. The runner refuses a displayable value anywhere else in a cell, so a stray one is an error rather than a silent gap.
 - Every top-level string is prose, so a variable docstring under a constant would weave as a paragraph. Write it as a comment (`./go lint` flags the slip).
 - One namespace, top to bottom: no `_private` cell names, and a name may be reused across cells (ty types by flow). Precompute joined lists as strings in the cell rather than in the prose field. Keep each `{…}` field in a prose f-string on one line: `ruff format` reflows a field that spans lines and mangles the paragraph, so build a table or a long expression into a named variable first.
