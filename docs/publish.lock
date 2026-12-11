@@ -79,6 +79,7 @@
  "m2/spill-timing": "3e76d2c3e35f1bfa5dff152cd6622a2d6f8d583b",
  "m2/split-anti-seeds": "9221dc70bab59f8d7e4c44960abe2288f7a60bb5",
  "m2/tau-lambda-sweep": "6131a1500253d247a1157078ff5319964a80d6e8",
+ "m2/weight-ablation": "9c571d11b36a3f2da896045cfaa7444f46cc240f",
  "m2/write-floor": "2773502a72bbfd2526ee91ed15833c35760667d9",
  "ngpt-scaling": "361ab1631fb53eb57f5f6ef467b3f3dded4ddc0f"
 }

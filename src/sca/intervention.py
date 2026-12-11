@@ -320,13 +320,16 @@ def answer_logprobs(logits: Float[np.ndarray, "N T V"], answer_pos: int) -> Floa
     return np.asarray(jax.nn.log_softmax(jnp.asarray(logits[:, answer_pos - 1]), axis=-1))
 
 
-def ablate_weights(model: NGPT, sub: Subspace) -> NGPT:
+def ablate_weights(model: NGPT, sub: Subspace, dose: float = 1.0) -> NGPT:
     """Zero the subspace in every matrix that reads from or writes to the stream, then re-normalize the weights.
+
+    A *dose* below 1 scales the subspace component of those matrices by `1 - dose` instead of zeroing it (a partial
+    ablation); re-normalizing then lengthens the rest of each shortened row.
 
     Matrices that read the stream (the embedding table, the LM head when it is a table of its own, and the qkv and MLP up-projections) lose the subspace on their input axis; matrices that write it (the attention and MLP down-projections) lose it on their output axis. `normalize_weights` runs after, since zeroing entries shortens the rows nGPT keeps at unit length; the ablation's declared order is project first, re-normalize second. No block can then read the concept or write it back, and the embedding never carries it, so the stream stays off the subspace at every slice — which is M1's permanent removal, and needs the subspace to have been cleared for it to be selective.
     """
     assert sub.orthogonal, "weight ablation removes an orthogonal subspace; an oblique eraser has no weight form"
-    P = jnp.asarray(np.eye(sub.width, dtype=np.float32) - sub.basis.T @ sub.basis)
+    P = jnp.asarray(np.eye(sub.width, dtype=np.float32) - dose * sub.basis.T @ sub.basis)
 
     tables = [model.transformer.wte] + ([] if model.transformer.lm_head is None else [model.transformer.lm_head])
 
