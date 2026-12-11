@@ -432,7 +432,8 @@ def end_table(labels: list[str], caption: str) -> str:
     return table_html(head, rows, caption)
 
 
-def edit_table(labels: list[str], caption: str, anchor50: bool = False) -> str:
+def edit_table(labels: list[str], caption: str, anchor50: bool = False, split: bool = False) -> str:
+    """The runs under the full and the quarter edit. *split* gives two narrower tables, for long run names."""
     head = [
         "run", "`diff`", "raw removal ↑", "removal ↑", "task", "task, edited", "spill ↓",
         "removal, quarter edit ↑", "spill, quarter edit ↓", "α at emb",
@@ -446,6 +447,10 @@ def edit_table(labels: list[str], caption: str, anchor50: bool = False) -> str:
         rows.append([f"anchor, 1 in 50 ({len(ANCHOR50)} runs)", *(spread(a[k] for a in ANCHOR50) for k in keys), ""])
     for lab in labels:
         rows.append([f"{run_name(lab)}", *(spread(G[lab][k]) for k in keys), num(emb_alpha(lab))])
+    if split:
+        quarter = "**The same runs under a quarter of the edit**, with the alignment of the embedding slice."
+        full = table_html(head[:7], [row[:7] for row in rows], caption)
+        return full + "\n\n" + table_html([head[0], *head[7:]], [[row[0], *row[7:]] for row in rows[1:]], quarter)
     return table_html(head, rows, caption)
 
 
@@ -520,7 +525,7 @@ rf"""
 - [Gradient routing on $e_1$, at 1 in 2 labels (E2)](#gradient-routing-on-e_1-at-1-in-2-labels-e2): the $e_1$ edit removed `difference` completely in all four runs, from the first epochs on. But it was not selective. With fixed masks it took away more than half of the other ops. A quarter of the edit already removed the whole op, at much less cost. With our schedules the edit took everything. Most likely the `=` embedding had moved onto $e_1$, so the edit erased the token. Routing moves the op onto $e_1$, and nothing in it keeps the other ops off the axis. The routed runs were also fragile to an edit along any axis. An edit along a typical other axis removed a fifth to a quarter of `difference`, against a tenth in anchored runs.
 - [A push for gradient routing (E3)](#a-push-for-gradient-routing-e3): switching off or reversing the gradient through $e_1$ on the other contexts did not make the edit selective. The hybrid combines the pull mask with the anti term of the anchor. It was selective through the middle of training, but not by the end.
 - [Fewer labels (E4)](#fewer-labels-e4): at 1 label in 10 the edit of the hybrid removed under half of `difference`. At 1 in 50 it removed nothing, with or without the anti term. At 1 in 10 the removal was still growing when training ended. In stored runs at other seeds, the anchor removes most of the op at both rates. These runs learned every op as well as the controls. At 1 in 50 the edit cost the other ops almost nothing. At 1 in 10, one run of two spilled several times as much as the anchor.
-- [The anchor with a pull mask (E5)](#the-anchor-with-a-pull-mask-e5): two comparisons at 1 label in 50. First, we added the pull term of the anchor to the hybrid of E4. Removal went from nothing to nearly all of the op on both seeds, so at this rate the pull is what places the op. Second, we trained the full anchor with and without the pull mask. The mask did no visible harm to learning or to selectivity, and both runs with it reached full removal sooner. One of the two runs without it ended lower, as some stored anchor runs do. Two seeds can't say whether the mask is the reason.
+- [The anchor with a pull mask (E5)](#the-anchor-with-a-pull-mask-e5): two comparisons at 1 label in 50. First, we added the pull term of the anchor to the hybrid of E4. Removal went from nothing to nearly all of the op on both runs, which is evidence that the pull does most of the placing at this rate. Second, we trained the full anchor with and without the pull mask. The mask did no visible harm to learning or to selectivity, and both runs with it reached full removal sooner. One of the two runs without it ended lower, as some stored anchor runs do. Two seeds can't say whether the mask is the reason.
 - [A mask on the readers (E6)](#a-mask-on-the-readers-e6): an update mask can reach the readers, which a backprop mask cannot. Take the blocks that read the pulled slices. With this mask, the task loss on a labelled context updates their input weights only where they read $e_1$. We added it to the anchor at 1 label in 50, alone or with the pull mask. It did no visible harm to learning, and all four runs ended with most of the op removed. One run with the reader mask alone spilled 0.04 onto `lighten`. That is more than any stored run of the anchor at this rate (the fixed-labels experiment, on the recipe of record). There are eight runs of the anchor at these seeds. The six with a mask of either kind ended at 0.85 or more, and one of the two without a mask ended at 0.67. That leans toward the masks, but at two seeds it is still within chance.
 
 ## Scope and method
@@ -686,7 +691,7 @@ With our schedules, a twin of the anchor, three things change:
 (b) Each labelled context focuses its routed gradient on the positions and slices whose states already lean toward $e_1$. The pull term of the anchor already has such weights: it scores each position and slice by how far the state is from $e_1$, and a softmin (a smooth version of "pick the closest") turns the scores into weights that favor the closest. Routing reuses those weights, with both temperatures fixed at 0.1.
 (c) On every other context, the gradient through $e_1$ is turned down by the weight of the anti term. Like that term, this makes it more costly for the model to use $e_1$.[^push]
 
-[^push]: Push schedule: 0.25 at first. By epoch 360 it has eased to 0.2 at the embedding and 0.03 at the last slice. A push of 0.25 leaves 75% of the gradient through $e_1$; a labelled context at full routing keeps all of it. These weights were tuned for a term in the loss. Their timing may carry over to a mask, but there is no reason their size should. E3 tries a push at full size.
+[^push]: Push schedule: 0.25 at first. By epoch 360 it has eased to 0.2 at the embedding and 0.03 at the last slice. A push of 0.25 leaves 75% of the gradient through $e_1$; a labelled context at full routing keeps all of it. These weights were tuned for a term in the loss. Their timing may suit a mask too, but there is no reason their size should. E3 tries a push at full size.
 
 {edit_curves_figure(E2, "e2")}
 
@@ -704,7 +709,7 @@ With our schedules the edit says nothing about where the op is, because it erase
 
 We can't say which of the three changes brought it on. With fixed masks, on seed 901, a token also went nearly onto the axis and then eased off. With our schedules it stayed.
 
-Why do the other ops use $e_1$ with fixed masks? These runs can't separate two explanations. One: nothing in that setup keeps other ops off the axis, and the labelled contexts send all of their gradient there, so it may simply become an axis everything uses. Two: the embedding table may be the route. On a labelled context, the only gradient the table receives is what came back through the $e_1$ component of slice 1. Each block adds its output to the state it was given, so much of that gradient passes straight back through the blocks and lands on the $e_1$ component of the embeddings. The color embeddings came to share a component there, and over the four runs spill went up with α at the embedding.
+Why do the other ops use $e_1$ with fixed masks? These runs can't separate two explanations. One: nothing in that setup keeps other ops off the axis, and the labelled contexts send all of their gradient there, so it may simply become an axis everything uses. Two: the route may be through the embedding table. On a labelled context, the only gradient the table receives is what came back through the $e_1$ component of slice 1. Each block adds its output to the state it was given, so much of that gradient passes straight back through the blocks to the $e_1$ component of the embeddings. The color embeddings came to share a component there, and over the four runs spill went up with α at the embedding.
 
 The runs learned `difference` more slowly than the controls ({_g_d}, about where SGTM ended on seed 900), and the other ops ended a little short of them ({_g_task} against {_ctl_task}).
 
@@ -762,7 +767,7 @@ rf"""
 
 *Uses: GR on $e_1$ (a backprop mask for the pull; the push as a mask, or as the anti term of the anchor). Labels at 1 in 2.*
 
-Can a push make the $e_1$ edit selective? We tried three pushes, on fixed masks with no focusing, at the same label rate. Two are masks, as in the GR paper. On every context that carries no label, the gradient through $e_1$ is either switched off (a weight of 0) or reversed (a weight of −0.75, the value in the Expand-Route-Ablate runs of that paper).
+Can a push make the $e_1$ edit selective? We tried three pushes, on fixed masks with no focusing, at the same label rate. Two are masks, as in the GR paper. On every context with no label, the gradient through $e_1$ is either switched off (a weight of 0) or reversed (a weight of −0.75, the value in the Expand-Route-Ablate runs of that paper).
 
 The third is the hybrid: the pull mask, with the anti term of the anchor in the loss on its usual schedule. Since E2 pointed at the embedding table, in all three a labelled context no longer updates it.
 
@@ -851,7 +856,7 @@ At 1 in 10, the effect of the anti term is not separated from that of the label 
 
 What we make of it. On this task the routing mask, set up as in E3, placed the op within 400 epochs only at a high label rate. The anchor places it at both lower rates. But the anchor runs are stored ones at other seeds, and they differ from the hybrid in schedule and focusing as well as in the pull.
 
-So these runs fit the idea that the pull is what places the op at the label rates the comparison will use, without isolating it. [E5](#the-anchor-with-a-pull-mask-e5) adds the pull to routing. It also asks the reverse: does a mask on the labelled contexts add anything to the full anchor?
+So these runs fit the idea that the pull does the placing at the label rates the comparison will use, without isolating it. [E5](#the-anchor-with-a-pull-mask-e5) adds the pull to routing. It also asks the reverse: does a mask on the labelled contexts add anything to the full anchor?
 """
 
 # %%
@@ -924,15 +929,15 @@ The mask did no visible harm. `difference` ended at {_e5_d} and the other ops at
 
 Both runs with the mask ended with nearly full removal: {_m5_net} net ({_m5_raw} raw). The two without it ended at {_a5_net} ({_a5_raw} raw). So one of them, on seed 901, left about a quarter of the op in place.
 
-{edit_table(E5, _e5_caption, anchor50=True)}
+{edit_table(E5, _e5_caption, anchor50=True, split=True)}
 
-The pull term is what places the op at this rate. The hybrid of E4 at 1 in 50 and the anchor with the mask differ in the pull term alone, at the same seeds. Net removal was {_h50_net} without the pull and {_m5_net} with it.
+Adding the pull term to routing made the edit work at this rate. The hybrid of E4 at 1 in 50 and the anchor with the mask differ in the pull term alone. Net removal was {_h50_net} without the pull and {_m5_net} with it. Four runs are good evidence that the pull does most of the placing here. They don't show that it is all that matters: training on this task varies a lot from run to run, even between conditions that differ in one term.
 
 The mask may speed the placing up. With the mask, `difference` under the edit fell below 0.05 and stayed there from epoch {_floor_m[0]} on seed 900 and from epoch {_floor_m[1]} on seed 901. Without the mask, that took until epoch {_floor_a[0]} on seed 900. On seed 901 it had not happened by the end, and the edited score was still falling slowly.
 
 That lower run is ordinary for the anchor when the labels are one fixed draw. The eight stored anchor runs at this rate ended at {_a50_sorted} net, so about one run in four ends this low or lower. At that rate, two runs with no mask would both end high a little more than half the time. So two high runs with the mask are weak evidence.
 
-What we make of it. On this task the mask can be added to the anchor at no visible cost. And the pull term can be added to routing to make it work at 1 label in 50. Does the mask make runs that end with little removal rarer? That is open: these runs lean that way, and two seeds can't tell it from chance.
+What we make of it. On this task the mask can be added to the anchor at no visible cost. And the pull term can be added to routing to make it work at 1 label in 50. A sweep of the mask weight against the pull weight would show how much each contributes. Does the mask make runs that end with little removal rarer? That is open: these runs lean that way, and two seeds can't tell it from chance.
 
 Two seeds also can't tell a run that ends low from one that places the op slowly. Nor can they separate the mask from the shield on the embedding table, which came with it. More seeds of both conditions, and a longer run, would bear on it.
 """
@@ -947,9 +952,9 @@ Two seeds also can't tell a run that ends low from one that places the op slowly
 r"""
 ## Why the mask leaves the readers free
 
-The low-runs report found that in the low runs of the anchor, the readers of the op take more of their evidence from off the axis. A natural hope was that routing would put pressure on those readers. In its stream form it does not, because of where the mask sits.
+The low-runs report found that in the low runs of the anchor, the readers of the op take more of their evidence from off the axis. A natural hope was that routing would put pressure on those readers. A backprop mask does not, because of where the mask is.
 
-Think of one slice of the stream as a ribbon cable between two blocks, with one wire per component of the state. The block before it writes the state onto the cable, and the block after it reads the state from the cable. The mask sits on the cable.
+Think of one slice of the stream as a ribbon cable between two blocks, with one wire per component of the state. The block before it writes the state onto the cable, and the block after it reads the state from the cable. The mask is on the cable.
 
 ![Two blocks joined by three parallel lines, the components of the state, running from a writer block to a reader block and on to the loss. A dashed box on the lines is the mask. Going forward all three lines pass through it. Going backward three lines leave the reader block and only one, the e₁ component, continues past the mask to the writer block.](public/routing-mask.svg)
 
@@ -963,9 +968,9 @@ The weights of the reader are downstream of the mask. Their gradient is built fr
 
 A block is a reader of one slice and a writer of the next, so the mask on its own output does limit what it writes. It never limits what it reads.
 
-So pressure on the readers has to come from somewhere other than a backprop mask on the state between blocks. One way is to change what the readers see, which means changing the forward pass. SGTM does this. On a context with a retain label (marked as data to keep) it switches the set-aside parts off, and the rest of the model has to learn to work without them.
+So pressure on the readers has to come from somewhere other than a backprop mask on the state between blocks. One way is to change what the readers see, which means changing the forward pass. SGTM does this. On a context with a retain label (marked as data to keep) it zeroes the outputs of the set-aside head and units in the forward pass (their weights are untouched), and the rest of the model has to learn to work without them.
 
-A stream form of the same idea would hide components of the state from the readers on some contexts. No run in this report tries that. The other way is an update mask on the weights of the reader itself, which [E6](#a-mask-on-the-readers-e6) tries.
+The same idea applied to the stream would hide components of the state from the readers on some contexts. No run in this report tries that. The other way is an update mask on the weights of the reader itself, which [E6](#a-mask-on-the-readers-e6) tries.
 
 ![A reader block drawn as two grids, the query, key and value projection of the attention and the up-projection of the MLP, each with one column per component of the state coming in from the cable. On a labelled context every column is hatched as masked except the one that reads e₁.](public/reader-mask.svg)
 
@@ -1020,15 +1025,15 @@ rf"""
 
 *Uses: The anchor (pull and anti terms) with an update mask on the readers, alone or with the backprop mask for the pull. Labels at 1 in 50.*
 
-Can a mask reach the readers? A backprop mask cannot, as the section before this one shows. An update mask can. SGTM is an update mask that routes onto a set-aside part of the model.
+Can a mask reach the readers? A backprop mask cannot, as the section before this one shows. An update mask can. SGTM uses one: its update mask routes onto a set-aside part of the model, and it also changes the forward pass on retain-labelled contexts.
 
-The reader mask is an update mask that routes onto $e_1$. With the anchor terms beside it, the condition is the anchor with an SGTM-style mask. It borrows nothing from the stream form of gradient routing.
+The reader mask is an update mask that routes onto $e_1$. The condition is the anchor with an SGTM-style mask, and no backprop mask is involved.
 
-Every block reads the state through two input matrices: the query, key, and value projection of its attention, and the up-projection of its MLP. Each has one column per component of the state. The mask acts in the blocks that read slices 1 to 3, at full strength from the first step. On a labelled context, the gradient of the task loss reaches those matrices only in the column that reads $e_1$. The forward pass is unchanged, so the reader still sees the whole state. But as far as the task on a labelled context teaches those two matrices, it is as if the block had seen $e_1$ alone.
+Every block reads the state through two input matrices: the query, key, and value projection of its attention, and the up-projection of its MLP. Each has one column per component of the stream. The mask acts in the blocks that read slices 1 to 3, at full strength from the first step. On a labelled context, the task loss updates those matrices only in the column that reads $e_1$. The forward pass is unchanged, so the reader still sees the whole state. But as far as the task on a labelled context teaches those two matrices, it is as if the block had seen $e_1$ alone. The mask is not focused: it is the same for every labelled context, at every position.
 
-Three things are left as they were. First, the pull and anti terms still update every column, on labelled contexts too. Second, the output weights of the same blocks still get the whole gradient of a labelled context, and so do the blocks upstream. Third, the model rescales each row of these matrices to unit length after every step (a row is the weights with which one unit reads the state). So a gain in the $e_1$ column takes a little from the other columns of the same row.
+Three things are left as they were. First, the mask applies to the task loss alone. The pull and anti terms are losses too, measured on the states at slices 1 to 3, and a block that reads one slice writes the next. So their gradient still updates every column of these matrices, on labelled contexts as on the others. Second, the output weights of the blocks still get the whole gradient of a labelled context, and so do the blocks upstream. Third, the model rescales each row of these matrices to unit length after every step (a row is the weights with which one unit reads the state). So a gain in the $e_1$ column takes a little from the other columns of the same row.
 
-We added the reader mask to the anchor at 1 label in 50, alone and together with the pull mask of E5, at the seeds of E5.
+We added the reader mask to the anchor at 1 label in 50, alone and together with the pull mask of E5, at the seeds of E5. With the reader mask alone the embedding table is not shielded. The runs with both masks keep the shield that comes with the pull mask.
 
 {edit_curves_figure(E6, "e6", _e6_lead)}
 
@@ -1038,7 +1043,7 @@ The one run above zero is the reader mask alone on seed 901. There the full edit
 
 With the reader mask alone, removal was {_r6_net} net ({_r6_raw} raw). With both masks it was {_b6_net} ({_b6_raw} raw). The two masks together did no better than either alone. On seed 901 the run with both was the slowest of the masked runs, and a little of the op was still left under the edit at the end.
 
-{edit_table(E5 + E6, _e6_caption, anchor50=True)}
+{edit_table(E5 + E6, _e6_caption, anchor50=True, split=True)}
 
 On speed, the four runs here add a little to E5. On seed 900, `difference` under the edit stayed below 0.05 from epoch {_floor_r[0]} with the reader mask and {_floor_b[0]} with both masks. Both are sooner than the {_floor_a[0]} of the anchor alone. On seed 901 the reader mask got there at epoch {_floor_r[1]}. The run with both masks, like the anchor alone, had not got there by the end.
 
