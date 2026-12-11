@@ -18,7 +18,7 @@ From the companion notes written during ex-2.2.21, answering questions from the 
 >
 > But an edit can only change the answer from some of these positions. The query answer comes after the answer has been predicted, so editing it can never change that answer. The example answers come before the query, and the query can attend to them, so editing them could.
 
-**One picture first.** Several questions shared one idea, so the idea comes before any of them. The picture is the mechanism in everyday words (each state predicts the next token), and everything after follows from it. A report's "Why this experiment" can open the same way.
+**One picture first.** Several questions shared one idea, so the idea comes before any of them. The picture describes the mechanism in everyday words (each state predicts the next token), and everything after follows from it. A report's "Why this experiment" can open the same way.
 
 **Small steps joined by "So".** Each sentence takes one step from the one before. The list spells out the picture for three positions, so the reader can check it, and "So the answers are the cheapest place" then follows without a leap.
 

@@ -25,7 +25,7 @@ is a feature, not a confound
 is a feature
 </corrected-example>
 
-Cleft sentences ("X is what Y", "What Y is X") split one clause into two to stress X. Say it in one clause:
+Cleft and equative sentences ("X is what Y", "What Y is X", "The A is the B") join two noun phrases with "is" where a verb would say what happens. Give the action its own verb, and in instructions, say what to do:
 
 <anti-example>
 What transfers from M1 is the shape of the schedule.
@@ -37,6 +37,12 @@ The shape of the schedule transfers from M1.
 The term is what places the op at this rate.
 </anti-example><corrected-example>
 The term places the op at this rate.
+</corrected-example>
+
+<anti-example>
+The term is the experiment's short name, linked to its report, and the definition is the finding this report relies on, as one sentence that stands on its own (it is the gloss on paper).
+</anti-example><corrected-example>
+Use the short name of the experiment as the term (dt), with a link to its report. The definition (dd) should be the finding this report relies on, as one standalone sentence. It will be shown as the gloss, on paper.
 </corrected-example>
 
 <anti-example>
@@ -82,7 +88,7 @@ These are verbal/writing tics. Some are bombastic and can be removed; others nee
 - carry (convey)
 - read [as] (interpret/understand)
 - gap (measurable difference)
-- X is what Y / What Y is X (cleft sentence)
+- X is what Y / What Y is X / the A is the B (cleft or equative sentence)
 </anti-example list>
 
 <aside>Some of the agent skills use words like "hedge", but they describe *language*, which is not what our experiments are about.</aside>
