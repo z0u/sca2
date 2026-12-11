@@ -128,10 +128,12 @@ main.lit :is(h2, h3) > mark.verdict {
   }
 }
 
-/* Authored report tables, a step smaller than the prose so more columns fit. Headings
- * left-align with their columns by default; annotate numeric columns (header and cells)
- * with class="num" to right-align on tabular figures. */
-.report-table {
+/* Every table in a report is a step smaller than the prose so more columns fit, a
+ * Markdown table as well as an authored one, so the two look alike side by side.
+ * Headings left-align with their columns by default; annotate numeric columns (header
+ * and cells) with class="num" to right-align on tabular figures. */
+.report-table,
+main.lit table {
   font-size: 0.75em;
 }
 .report-table th {
