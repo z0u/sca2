@@ -133,7 +133,7 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
         ("anchor-both-r50", 901),
     ),
     # More seeds of the reader mask alone, to count runs that end with little removal against the stored anchor runs.
-    "step7": tuple(("anchor-readers-r50", seed) for seed in range(902, 910)),
+    "step7": tuple(("anchor-readers-r50", seed) for seed in range(902, 918)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -142,7 +142,7 @@ DOSES = (0.25, 0.5, 0.75, 1.0)
 UNITS_PER_HEAD = 8
 
 BUDGET_USD = 2
-"""Per step; step 7 (about 2.5) went over by agreement."""
+"""Per step; step 7 (two batches of about 2.5) went over by agreement."""
 
 PREFIX = "reports/m2/masking-scout"
 CHECKPOINT_REF = PREFIX + "/checkpoints/{label}"
