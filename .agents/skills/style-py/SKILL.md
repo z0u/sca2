@@ -44,7 +44,7 @@ Use `T | None`, never `Optional[T]`:
 + foo: int | None = None
 ```
 
-You don't need annotations everywhere. Put one wherever inference would otherwise stall — usually the point where a value first enters the code. That single annotation then carries through everything downstream.
+You don't need annotations everywhere. Put one wherever inference would otherwise stall — usually the point where a value first enters the code. That single annotation then flows through everything downstream.
 
 A literate script's cells are ordinary top-level code in one shared namespace — there are no generated function signatures to keep in sync, so annotate the same way you would in any module: wherever inference would otherwise stall, usually where a value first enters the code. A name reused across cells is typed by flow, the same as any reassigned local.
 
@@ -68,7 +68,7 @@ Jit at module level, never inside a function or loop. JAX caches compiled code p
 
 ## Literate scripts
 
-Our experiments and reports ship code and prose together, as literate scripts (`mini.lit`): the only report form. Aim for literate programming: the Markdown should explain what the next cell does and why, so the report reads as an argument rather than a script with captions.
+Our experiments and reports ship code and prose together, as literate scripts (`mini.lit`): the only report form. Aim for literate programming: the Markdown should explain what the next cell does and why, so the report makes an argument rather than being a script with captions.
 
 A literate script is a plain module with a `# title:` header: a top-level string is prose (an f-string where it quotes a value), and the code between two prose strings is a cell. Everything is ordinary Python, so annotate as you would in a module; there are no generated signatures. The conventions that come from the form:
 
@@ -83,7 +83,7 @@ A literate script is a plain module with a `# title:` header: a top-level string
 
 ### Fast renders
 
-A report is read as Markdown far more often than it is published (`./go render <report> -o <file>.md`, then read it; the report-render skill), and every one of those reads runs the cells, so a warm render should take about two seconds. Two habits get there, and both are cheap enough to be the default rather than an optimisation:
+A report is read in Markdown far more often than it is published (`./go render <report> -o <file>.md`, then read it; the report-render skill), and every one of those reads runs the cells, so a warm render should take about two seconds. Two habits get there, and both are cheap enough to be the default rather than an optimisation:
 
 - **Batch the ref reads.** Each `get_refs`/`get_many` round trip to the bucket costs a fixed few hundred milliseconds, so resolve every ref the report needs in one `get_refs` and pull the files in one `get_many`, then read them from the temp dir (the pattern is in the mi-ni reports reference). Seven refs loaded one at a time is most of a render.
 - **`@memo` every figure and every slow computation.** `mini.lit.memo` stacks above `@themed(...)` on the plot function and pickles the result under `.mini/lit-cache/` (or `$MINI_CACHE_DIR/lit-cache/`, shared between the project's cloud threads), so a warm render serves the figure from disk. Anything that should invalidate the cache is either code the function reaches (its body, project helpers it calls, `ex.CONST` module attributes, plain module-level values, NumPy array globals) or one of its arguments, so pass the data the figure draws and the alt text as arguments. A bare `@memo` over a plot function that reads module-level arrays is safe, and the cache warns when a function reads something it cannot fingerprint (a module-level dict of arrays, a project-typed object): move that value into the argument list. Large arguments cost a fingerprint per render (a 30 MB metrics dict is about half a second), so hand a figure the slice it draws rather than the whole results object.

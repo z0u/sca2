@@ -4,7 +4,7 @@ description: |
   Write alt text for images. Defines what constitutes "good" alt text. Use when adding images to a documents. a11y is for LLMs as well as humans.
 ---
 
-Good alt text is what you'd say about the image if you were reading aloud to a blind friend: a brief, well-judged remark that lets them follow along. Consider:
+Write the alt text you'd say about the image if you were reading aloud to a blind friend: a brief, well-judged remark that lets them follow along. Consider:
 
 - Context: The same image needs different alt text depending on what it's illustrating. If the image context isn't clear from the conversation, ask about it.
 - Length: Aim for one sentence (~125 characters); two if the image is complex and the complexity matters. Longer alt text derails the article, and some TTS systems truncate or paraphrase it badly.
@@ -16,7 +16,7 @@ Good alt text is what you'd say about the image if you were reading aloud to a b
 - Diagrams/architecture: name components and relationships in reading order. High level first, then details.
 - Charts/plots: lead with the takeaway. Include specific values only if they matter.
 - Memes/reaction images: describe what's happening in a way that conveys the joke or feeling.
-- Decorative images: use `alt=""` (no alt text). Mention this if you suspect it applies.
+- Decorative images: use `alt=""` (no alt text). Mention this if you think it applies.
 - Functional images (buttons, icons): describe the function, not the appearance, unless the appearance is the point.
 
 ## Antipatterns

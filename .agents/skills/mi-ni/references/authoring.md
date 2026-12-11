@@ -15,7 +15,7 @@ experiment = Experiment(name="my-exp", main=main)
 
 `ctx.map` zips its iterables Executor-style — `train(lr, vocab)` per pair, and mismatched lengths raise — which is why a constant is repeated to length above. A single iterable passes each element as one argument, tuples included.
 
-The module exposes a top-level `experiment = Experiment(...)`. It carries no compute: the apparatus is injected when it runs, so the same file runs locally or on Modal without edits.
+The module exposes a top-level `experiment = Experiment(...)`. It holds no compute: the apparatus is injected when it runs, so the same file runs locally or on Modal without edits.
 
 ## Where experiments live
 
@@ -36,7 +36,7 @@ CI globs `docs/**/experiment.py` (`tests/mini/test_experiments_e2e.py`): every d
 
 ## Write cache-friendly experiments
 
-The memo key is the task's *identity* — `fn name + fingerprint(inputs)` — and each attempt carries *evidence* (`fingerprint(source of fn + the project fns it calls)`) that decides whether its cached result is still current; stale evidence re-runs the task in place, under the same key (full semantics in [memoization.md](./memoization.md)). To keep the "fix a bug, re-run" loop fast and correct:
+The memo key is the task's *identity* — `fn name + fingerprint(inputs)` — and each attempt records *evidence* (`fingerprint(source of fn + the project fns it calls)`) that decides whether its cached result is still current; stale evidence re-runs the task in place, under the same key (full semantics in [memoization.md](./memoization.md)). To keep the "fix a bug, re-run" loop fast and correct:
 
 - Pass each task the narrow subset of config it actually uses — the habit that pays best. `train(lr, vocab_size)` re-runs only when `lr` or `vocab_size` change; `train(whole_config)` re-runs whenever _any_ unrelated field changes.
 - Keep `main` cheap and deterministic; it re-runs every wake. Derive configs there; do heavy or random work _inside_ a task.
@@ -67,15 +67,15 @@ meta = ctx.run(prepare_data, role="cpu")          # prep on CPU
 return ctx.map(train, configs, role="gpu")        # training on GPU (fn(config) per item)
 ```
 
-Each step also picks up that apparatus's `before_each` hooks. The default role is the tick's apparatus (set by `--app` / `--workers` on the CLI). In a report, where you already hold apparatus handles, you can instead pass an instance directly: `ctx.run(fn, on=cpu_app)`.
+Each step also picks up that apparatus's `before_each` hooks. The default role is the tick's apparatus (set by `--app` / `--workers` on the CLI). In a report, where you already hold apparatus handles, you can pass an instance instead: `ctx.run(fn, on=cpu_app)`.
 
-The experiment's `roles=` table binds each label to hardware kwargs, e.g. `roles={"gpu": dict(gpu="L4", timeout=2700, watchdog=120, watchdog_grace=900)}`. Alongside the backend-native knobs, any role (local or Modal) can set `watchdog=` — seconds without *step* progress before the worker aborts itself (`FAILED` with a stack dump) instead of wedging silently until the role `timeout`. Size it past the longest legitimate gap between `emit_progress` step advances; one-off setup before the first emission (tokenization, compilation) is covered by `watchdog_grace=` instead (default: same as `watchdog`), so a slow prep phase doesn't force the watchdog loose. The grace ends at the first emission — emit once real step cadence begins, not before. Leave `watchdog` unset for steps that never emit step progress.
+The experiment's `roles=` table binds each label to hardware kwargs, e.g. `roles={"gpu": dict(gpu="L4", timeout=2700, watchdog=120, watchdog_grace=900)}`. Alongside the backend-native settings, any role (local or Modal) can set `watchdog=` — seconds without *step* progress before the worker aborts itself (`FAILED` with a stack dump) instead of wedging silently until the role `timeout`. Size it past the longest legitimate gap between `emit_progress` step advances; one-off setup before the first emission (tokenization, compilation) is covered by `watchdog_grace=` instead (default: same as `watchdog`), so a slow prep phase doesn't force the watchdog loose. The grace ends at the first emission — emit once real step cadence begins, not before. Leave `watchdog` unset for steps that never emit step progress.
 
 Spans *inside* the loop that legitimately report no steps get the same allowance on demand, via `mini.blocking_phase(label, timeout_s=…)`. `put`, `get` and `get_many` already declare their own, sized from the payload, so a step that checkpoints after its last training step needs nothing — reach for it only when your own code blocks for longer than the step cadence (a long eval, a download you drive yourself). The budget bounds the span rather than exempting it: a span that hangs is still caught, at `timeout_s`.
 
 A role can also set `env=` — environment for the worker, in place *before* the process starts (a Modal container Secret; locally, the task subprocess's env). Reach for it when a library reads its env once at init and a task setting it on itself would be too late: a Modal container is reused across a map's tasks, so whichever task ran first fixes the setting for the rest. `[tool.mini] env` in `pyproject.toml` gives every experiment a baseline (this project uses it for `XLA_FLAGS` and `MINI_COMPILE_CACHE`, so GPU results reproduce — see [eng/determinism.md](/eng/determinism.md)); a role's `env=` merges over it key by key.
 
-GPU runs reproduce through the shared compilation cache (`mini.compile_cache`): every program compiles once per card model, in whichever worker claims it first, and every other run loads it, so the autotuner's picks are the same in every container. Nothing in the task changes. Each attempt records what it took from the cache as `compile_cache` on its record (`loaded`, `waited`, `compiled`, and a `digest` over the entries; equal digests mean the same compiled programs). For an exact reproduction of a run trained before 2026-10-31, when the XLA determinism flags were the mechanism, give the role `env={"XLA_FLAGS": DETERMINISTIC_XLA_FLAGS}` from `mini.compile_cache`. A probe that needs a cold start sets `MINI_COMPILE_CACHE` to a namespace of its own, and `MINI_COMPILE_CACHE=off` turns the cache off for a role. It is *not* a credential channel — the values land on the task record; pass tokens through Modal's `secrets=`.
+GPU runs reproduce through the shared compilation cache (`mini.compile_cache`): every program compiles once per card model, in whichever worker claims it first, and every other run loads it, so the autotuner's picks are the same in every container. Nothing in the task changes. Each attempt records what it took from the cache as `compile_cache` on its record (`loaded`, `waited`, `compiled`, and a `digest` over the entries; equal digests mean the same compiled programs). To reproduce a run trained before 2026-10-31, when the XLA determinism flags were the mechanism, give the role `env={"XLA_FLAGS": DETERMINISTIC_XLA_FLAGS}` from `mini.compile_cache`. A probe that needs a cold start sets `MINI_COMPILE_CACHE` to a namespace of its own, and `MINI_COMPILE_CACHE=off` turns the cache off for a role. It is *not* a credential channel — the values land on the task record; pass tokens through Modal's `secrets=`.
 
 ## Keep GPU tasks cheap
 
