@@ -89,7 +89,7 @@ _warned_shared_state = False
 def _warn_if_profile_shares_modal_state() -> None:
     """Warn once when a storage profile is active but names no Modal Environment.
 
-    The storage pair is the profile's own, but without a ``modal-environment`` the memo records and Volume are Modal's default Environment — shared with the base configuration. A run of an experiment name that already ran there reads as memoized while its artifacts go to the profile's bucket. Saying so once is the fallback for a profile that hasn't been given an Environment yet; the fix is one key in the profile's table.
+    The storage pair is the profile's own, but without a ``modal-environment`` the memo records and Volume are Modal's default Environment — shared with the base configuration. A run of an experiment name that already ran there looks memoized while its artifacts go to the profile's bucket. Saying so once is the fallback for a profile that hasn't been given an Environment yet; the fix is one key in the profile's table.
     """
     global _warned_shared_state
     profile = active_profile()
@@ -116,7 +116,7 @@ def _modal_auth_error_message() -> str:
 def _settled_failure(fc: modal.FunctionCall) -> bool:
     """Did *fc*'s input settle in a terminal failure state (never to write its record)?
 
-    The discriminator for ``_is_task_alive``'s ambiguous branch: ``get`` re-raised something that is either a deserialized remote failure (settled — dead) or a local client/transport error (the call may be fine). The call graph reports the input's status directly, so no exception-type guessing; unknown statuses and unreachable graphs stay ``False`` (→ alive, the conservative default).
+    The discriminator for ``_is_task_alive``'s ambiguous branch: ``get`` re-raised something that is either a deserialized remote failure (settled — dead) or a local client/transport error (the call may be fine). The call graph reports the input's status itself, so no exception-type guessing; unknown statuses and unreachable graphs stay ``False`` (→ alive, the conservative default).
     """
     from modal.call_graph import InputStatus
 
@@ -256,9 +256,9 @@ class ModalRecordStore(RecordStore):
             pass
 
     def write_if(self, key: str, record: dict[str, Any], gen: str | None) -> bool:
-        """Gen-fenced write; the *first claim of a fresh key* is exact on Modal.
+        """Gen-fenced write; the *first claim of a fresh key* is atomic on Modal.
 
-        ``modal.Dict`` has no compare-and-swap, but it does have insert-if-absent (``put(..., skip_if_exists=True)``) — which is exactly the shape of the double-spawn race two tickers run when they both classify a never-run key as launchable (``gen=None``, no record). Claiming through it makes that race lose atomically. The other transitions — re-claiming a reset record (present but unclaimed) or superseding gen *x* — have no matching primitive, so they stay read-check-write with a tiny window.
+        ``modal.Dict`` has no compare-and-swap, but it does have insert-if-absent (``put(..., skip_if_exists=True)``) — which matches the shape of the double-spawn race two tickers run when they both classify a never-run key as launchable (``gen=None``, no record). Claiming through it makes that race lose atomically. The other transitions — re-claiming a reset record (present but unclaimed) or superseding gen *x* — have no matching primitive, so they stay read-check-write with a tiny window.
         """
         if gen is None and (put := getattr(self._d, "put", None)) is not None:
             if put(key, record, skip_if_exists=True):
@@ -273,11 +273,11 @@ class ModalRecordStore(RecordStore):
     def merge_if(self, key: str, fields: dict[str, Any], gen: str | None) -> bool:
         """Gen-fenced merge in one read and one write, rather than the base's three.
 
-        The inherited version reads to check the fence, then calls ``merge``, which reads *again* for something to merge onto. Locally that's free under the store lock; here each step is a network round-trip, and this is the hottest write in the system — every progress update from every worker lands through it. One read serves both purposes.
+        The inherited version reads to check the fence, then calls ``merge``, which reads *again* for something to merge onto. Locally that's free under the store lock; here each step is a network round-trip, and this is the hottest write in the system — every progress update from every worker goes through it. One read serves both purposes.
 
         The saved round-trip isn't the only gain: it also halves the gap between checking the fence and acting on it (one write, not a read plus a write), so a superseded worker has less room to land a merge it no longer owns.
 
-        Not atomic, and can't be made so here. ``put(skip_if_exists=)`` — the primitive ``write_if`` uses — arbitrates who *creates* a key, not who replaces a value; compare-and-swap on top of it means a lock, at 4+ round-trips on the hottest write in the system, and no per-key TTL to release one a dead worker still holds. For progress fields the residual race is cosmetic (the next update overwrites them); the terminal write is the one that matters, and that's better handled on the read side — see todo-eng.
+        Not atomic, and can't be made so here. ``put(skip_if_exists=)`` — the primitive ``write_if`` uses — arbitrates who *creates* a key, not who replaces a value; compare-and-swap on top of it means a lock, at 4+ round-trips on the hottest write in the system, and no per-key TTL to release one a dead worker still holds. For progress fields the residual race is cosmetic (the next update overwrites them); the terminal write matters, and that's better handled on the read side — see todo-eng.
         """
         cur = self._d.get(key)
         if (cur or {}).get("gen") != gen:
@@ -385,7 +385,7 @@ class ModalVolumeStore(Store):
 
 
 def _hf_store_secret() -> modal.Secret | None:
-    """A Modal Secret carrying the HF bucket config into the worker, if configured.
+    """A Modal Secret that passes the HF bucket config into the worker, if configured.
 
     When a bucket is configured (``[tool.mini] store-bucket`` or the env override) and a token is available, forward both into the remote container's env so the worker's ``store_for`` resolves to the shared bucket. Absent either, the worker falls back to the Volume-backed store.
     """
@@ -625,9 +625,9 @@ class ModalApparatus(Apparatus[ModalVolume]):
     def _memo_worker(self, fn: Callable) -> modal.Function:
         """Register (once per display name) and return the remote worker for *fn*.
 
-        The body is always the generic :func:`_modal_task_entry` (each spawned call carries its own cloudpickled call), but it's registered under *fn*'s display name (:func:`_worker_fn_name`) so the dashboard names the task — one registration per distinct task fn, cached. The Volume is mounted so the worker writes results to the same path the client reads back from.
+        The body is always the generic :func:`_modal_task_entry` (each spawned call holds its own cloudpickled call), but it's registered under *fn*'s display name (:func:`_worker_fn_name`) so the dashboard names the task — one registration per distinct task fn, cached. The Volume is mounted so the worker writes results to the same path the client reads back from.
 
-        A detached sweep should parallelise, so there's *no* ``max_containers`` default here — it's unbounded unless the caller sets one (``--max-containers`` / ``.w(max_containers=N)``), which now passes through to cap concurrency/cost. Only ``startup_timeout`` (a client-side knob, not a ``@function`` kwarg), ``watchdog``/``watchdog_grace`` (mini's, ride the spawn args instead) and ``name`` (we set it) are dropped.
+        A detached sweep should parallelise, so there's *no* ``max_containers`` default here — it's unbounded unless the caller sets one (``--max-containers`` / ``.w(max_containers=N)``), which now passes through to cap concurrency/cost. Only ``startup_timeout`` (a client-side setting, not a ``@function`` kwarg), ``watchdog``/``watchdog_grace`` (mini's, ride the spawn args instead) and ``name`` (we set it) are dropped.
         """
         name = _worker_fn_name(fn)
         if name not in self._memo_fns:
@@ -705,7 +705,7 @@ class ModalApparatus(Apparatus[ModalVolume]):
         - a normal return → completed; the record settles on its own → alive;
         - anything else is ambiguous — a settled remote failure re-raised from the output (arbitrary deserialized type), or a client/transport blip. Cross-check the input's status via :func:`_settled_failure` instead of guessing from exception types; when even that can't tell, stay conservative (alive): a false "dead" would mark a live GPU task FAILED, and a retry would double-spawn it.
 
-        Catch order matters: ``FunctionTimeoutError`` and ``OutputExpiredError`` both subclass ``modal.exception.TimeoutError``, so the dead arms come before the timeout arm — the pre-#20 probe caught modal's ``TimeoutError`` first, which is exactly how settled timeouts read alive forever. (Both timeout bases share one alive arm so a healthy task never pays the cross-check RPC on a routine poll.)
+        Catch order matters: ``FunctionTimeoutError`` and ``OutputExpiredError`` both subclass ``modal.exception.TimeoutError``, so the dead arms come before the timeout arm — the pre-#20 probe caught modal's ``TimeoutError`` first, and that is how settled timeouts looked alive forever. (Both timeout bases share one alive arm so a healthy task never pays the cross-check RPC on a routine poll.)
         """
         fc_id = rec.get("fc_id")
         if not fc_id:

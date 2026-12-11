@@ -1,7 +1,7 @@
 """
 Importable experiment definitions.
 
-An experiment is a ``main(ctx)`` orchestration. It carries no UI state, so the CLI and detached workers can both import it; the report is a separate script that reads durable results.
+An experiment is a ``main(ctx)`` orchestration. It holds no UI state, so the CLI and detached workers can both import it; the report is a separate script that reads durable results.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ __all__ = ["Experiment", "load_experiment"]
 class Experiment:
     """A named experiment with a memoized multi-step orchestration.
 
-    The definition carries no compute: the apparatus is injected at execution (by the CLI or a report) — ``tick(exp, apparatus)`` — so the same module runs locally or remotely without edits::
+    The definition holds no compute: the apparatus is injected at execution (by the CLI or a report) — ``tick(exp, apparatus)`` — so the same module runs locally or remotely without edits::
 
         def main(ctx):
             meta = ctx.run(prepare_data, role='prep')    # CPU prep
@@ -48,7 +48,7 @@ class Experiment:
     def resolve_roles(self, base: Apparatus) -> dict[str, Apparatus]:
         """Bind role labels to concrete apparatus variants of *base*.
 
-        A dict maps each label to ``.w()`` kwargs applied to *base* (the common case); a callable receives *base* and returns the variants directly (for per-role ``before_each`` / image / volume). ``None`` → no roles.
+        A dict maps each label to ``.w()`` kwargs applied to *base* (the common case); a callable receives *base* and returns the variants itself (for per-role ``before_each`` / image / volume). ``None`` → no roles.
         """
         if self.roles is None:
             return {}

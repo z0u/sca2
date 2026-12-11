@@ -3,7 +3,7 @@ Memoized orchestration for multi-step experiments.
 
 An experiment is a plain function ``main(ctx)`` that expresses the DAG in ordinary Python. Each ``ctx.run`` / ``ctx.map`` resolves to an identity key (fn + inputs): a record with a *current* result -> return it; otherwise launch a detached task and *suspend* the wake by raising ``Pending``. A driver re-runs ``main`` each wake; completed steps are memo hits, so only the un-run / stale / failed pieces execute — crash-recovery by re-run.
 
-"Current" is judged per record against the attempt's stored evidence (code fingerprint + ``version=``): an edit re-runs the task **in place** under the same key. A FAILED task whose code has since changed relaunches automatically — the fix is what it was waiting for; a DONE one re-runs too unless the tick is told ``keep_stale`` (the bounded sweep-hotfix lever).
+"Current" is judged per record against the attempt's stored evidence (code fingerprint + ``version=``): an edit re-runs the task **in place** under the same key. A FAILED task whose code has since changed relaunches automatically, since it was waiting for the fix; a DONE one re-runs too unless the tick is told ``keep_stale`` (the bounded sweep-hotfix lever).
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ class Pending(MemoError):
 class BudgetExpired(MemoError):
     """The run blew its wall-clock (cost) budget — in-flight tasks were cancelled.
 
-    Raised by the ``--watch`` driver when it tears a run down at its deadline, so the caller can report the teardown distinctly from a task *failure*: the run settled CANCELLED on purpose, not because anything went wrong. Carries the keys it cancelled (may be empty if the deadline passed between stages).
+    Raised by the ``--watch`` driver when it tears a run down at its deadline, so the caller can report the teardown distinctly from a task *failure*: the run settled CANCELLED on purpose, not because anything went wrong. Holds the keys it cancelled (may be empty if the deadline passed between stages).
     """
 
     def __init__(self, cancelled: list[str]):
@@ -45,9 +45,9 @@ class BudgetExpired(MemoError):
 class TaskFailed(MemoError):
     """A task settled FAILED/CANCELLED — terminal, so the DAG can't progress past it.
 
-    ``ctx.run`` raises this directly; ``ctx.map`` (without ``allow_partial``) raises an ``ExceptionGroup`` of them — one per failed cell — so a strict fan-out surfaces *every* failure at once rather than the first. ``except* TaskFailed`` handles the group ergonomically.
+    ``ctx.run`` raises this as is; ``ctx.map`` (without ``allow_partial``) raises an ``ExceptionGroup`` of them — one per failed cell — so a strict fan-out surfaces *every* failure at once rather than the first. ``except* TaskFailed`` handles the group ergonomically.
 
-    This is a *report* of a past failure, not the failure itself: the task ran in a detached worker that has already exited, so the original exception object is gone. The worker's stored traceback rides along in ``.error`` (and the message), and ``.exc_type`` carries the original exception's fully-qualified type name (a plain string, so triage works even when the driver can't import the worker's libraries) — bucket a fan-out's failures by kind without parsing tracebacks::
+    This is a *report* of a past failure, not the failure itself: the task ran in a detached worker that has already exited, so the original exception object is gone. The worker's stored traceback rides along in ``.error`` (and the message), and ``.exc_type`` holds the original exception's fully-qualified type name (a plain string, so triage works even when the driver can't import the worker's libraries) — bucket a fan-out's failures by kind without parsing tracebacks::
 
         except* TaskFailed as eg:
             oom = [e for e in eg.exceptions if 'OutOfMemory' in e.exc_type]
@@ -236,7 +236,7 @@ class Ctx:
 
         Like ``Executor.map`` / ``Apparatus.map``: the iterables are zipped and each row is passed as positional arguments — ``ctx.map(train, lrs, sizes)`` runs ``train(lr, size)`` per pair. With a single iterable each element is passed as *one* argument, never unpacked (an element that happens to be a tuple stays a tuple). The iterables are collected immediately rather than lazily. Unlike ``Executor.map``, mismatched iterable lengths raise rather than silently truncating the sweep.
 
-        Launches every missing cell in one batch, then raises ``Pending`` while any task is still in flight. By default the map is all-or-nothing: once the fan-out has *settled*, any cell that settled ``FAILED``/``CANCELLED`` raises — all of them together, as an ``ExceptionGroup`` of ``TaskFailed`` (so you see every failure, not just the first). ``tick`` won't relaunch a terminal cell, so this is the DAG giving up rather than spinning; ``retry`` heals it.
+        Launches every missing cell in one batch, then raises ``Pending`` while any task is still in flight. By default the map is all-or-nothing: once the fan-out has *settled*, any cell that settled ``FAILED``/``CANCELLED`` raises — all of them together, as an ``ExceptionGroup`` of ``TaskFailed`` (so you see every failure). ``tick`` won't relaunch a terminal cell, so this is the DAG giving up rather than spinning; ``retry`` heals it.
 
         With ``allow_partial=True`` the map still waits for in-flight tasks, but once everything has settled it returns instead of raising: the result list stays index-aligned with the inputs, with ``MISSING`` in the position of each failed/cancelled cell. This lets the pipeline's later steps run on the subset that succeeded.
         """
@@ -324,7 +324,7 @@ _warned_numerics: dict[tuple[tuple[str, tuple[str, ...], str], ...], int] = {}
 def _warn_numerics_drift(ctx: Ctx) -> None:
     """Say that this wake served results computed under since-upgraded numerics packages — once per answer, not per tick.
 
-    A memo hit is a claim that the stored result is what the current code would produce, and a library upgrade breaks that claim without touching either the key or the evidence (``eng/determinism.md``). Nothing here re-runs anything: the levers are a deliberate ``version=`` bump on the affected tasks, or publishing the numbers with the straddle stated.
+    A memo hit is a claim that the current code would produce the stored result, and a library upgrade breaks that claim without touching either the key or the evidence (``eng/determinism.md``). Nothing here re-runs anything: the levers are a deliberate ``version=`` bump on the affected tasks, or publishing the numbers with the straddle stated.
     """
     if not ctx.numerics_moved:
         return

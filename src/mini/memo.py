@@ -96,7 +96,7 @@ def _nested_codes(code: types.CodeType) -> Iterator[types.CodeType]:
 def _attr_chain_refs(fn: Callable) -> list[Any]:
     """Objects reached through attribute chains rooted at a global (``utils.helper``).
 
-    Bare names are resolved via ``co_names`` ∩ globals, but a helper called as a module attribute never appears in globals under its own name — so without this walk, ``import utils; utils.helper()`` would be *invisible* to the fingerprint and editing the helper would silently serve stale results. We scan the bytecode for ``LOAD_GLOBAL`` → ``LOAD_ATTR``… chains and resolve each step with ``getattr``, collecting any function/class the chain lands on (``pkg.mod.fn`` resolves through the intermediate modules).
+    Bare names are resolved via ``co_names`` ∩ globals, but a helper called as a module attribute never appears in globals under its own name — so without this walk, ``import utils; utils.helper()`` would be *invisible* to the fingerprint and editing the helper would silently serve stale results. We scan the bytecode for ``LOAD_GLOBAL`` → ``LOAD_ATTR``… chains and resolve each step with ``getattr``, collecting any function/class the chain resolves to (``pkg.mod.fn`` resolves through the intermediate modules).
     """
     code = getattr(fn, "__code__", None)
     g = getattr(fn, "__globals__", {})
@@ -120,7 +120,7 @@ def _attr_chain_refs(fn: Callable) -> list[Any]:
 def _module_value_refs(fn: Callable) -> list[tuple[str, Any]]:
     """Plain values reached through attribute chains rooted at a project module (``ex.GATE``), as ``(dotted name, value)``.
 
-    The chain walk in :func:`_attr_chain_refs` keeps only the code it lands on; this one keeps the values, for :func:`module_values`. Rooted at a *project* module only: a chain into the stdlib or a library (``sys.argv``, ``np.pi``) is either machine state or a constant the source fingerprint already treats as opaque.
+    The chain walk in :func:`_attr_chain_refs` keeps only the code it reaches; this one keeps the values, for :func:`module_values`. Rooted at a *project* module only: a chain into the stdlib or a library (``sys.argv``, ``np.pi``) is either machine state or a constant the source fingerprint already treats as opaque.
     """
     code = getattr(fn, "__code__", None)
     g = getattr(fn, "__globals__", {})
@@ -150,7 +150,7 @@ def reachable_values(fn: Callable, encode: Callable[[Any], str | None]) -> tuple
 
     Returns ``(tracked, untracked)``: ``{"experiment.GATE": "0.02", "arrays": "..."}`` and ``{"models": <the dict>}`` — the second keyed by the name the code uses, for the caller to warn about what matters to it. Values are bare globals, closure cells, and attribute chains rooted at a project module (``ex.GATE``).
 
-    Evidence :func:`task_key_parts` leaves out, in two ways. A constant read as a module attribute is not in the code fingerprint at all, because the chain walk was built to reach *code* (``utils.helper``); adding it to task evidence would change the fingerprint of every task that reads a sibling's constants, and a spurious re-run there is a training run. And a bare global with no stable JSON encoding — a NumPy array, a dict of them — is skipped silently, since for a task that is usually a lookup table the source already spells out. So this is a separate walk, for a cache whose spurious miss costs seconds and whose caller can encode more: ``mini.lit``'s figure cache folds the tracked values in and warns about the rest.
+    Evidence :func:`task_key_parts` leaves out, in two ways. A constant looked up as a module attribute is not in the code fingerprint at all, because the chain walk was built to reach *code* (``utils.helper``); adding it to task evidence would change the fingerprint of every task that reads a sibling's constants, and a spurious re-run there is a training run. And a bare global with no stable JSON encoding — a NumPy array, a dict of them — is skipped silently, since for a task that is usually a lookup table the source already spells out. So this is a separate walk, for a cache whose spurious miss costs seconds and whose caller can encode more: ``mini.lit``'s figure cache folds the tracked values in and warns about the rest.
     """
     tracked: dict[str, str] = {}
     untracked: dict[str, Any] = {}
@@ -224,7 +224,7 @@ def module_values(fn: Callable) -> dict[str, str]:
 def _collect_class(cls: type, seen: dict[str, str]) -> None:
     """Collect a class's source, then traverse its methods' *references*.
 
-    The class source already contains the method bodies textually (so editing a method invalidates); traversing the methods is what picks up the helpers and project bases they *call*, which the text alone doesn't reach.
+    The class source already contains the method bodies textually (so editing a method invalidates); traversing the methods picks up the helpers and project bases they *call*, which the text alone doesn't reach.
     """
     if cls.__qualname__ in seen:
         return
@@ -348,9 +348,9 @@ def _installed_roots() -> frozenset[str]:
 def _is_namespace_portion(name: str) -> bool:
     """Whether *name* is a directory on ``sys.path``.
 
-    Only asked once ``_module_file`` has already come back empty, and that pairing is what makes it an answer: a directory holding no ``__init__.py`` is a PEP 420 namespace package. Such a package has no source of its own, so finding none is its ordinary shape rather than a hole — its submodules still resolve and still join the evidence. ``_installed_roots`` covers the namespace packages that arrived in a wheel; a project-local one has no metadata to consult, and the directory is the only thing that says so.
+    Only asked once ``_module_file`` has already come back empty, and that pairing makes it an answer: a directory holding no ``__init__.py`` is a PEP 420 namespace package. Such a package has no source of its own, so finding none is its ordinary shape rather than a hole — its submodules still resolve and still join the evidence. ``_installed_roots`` covers the namespace packages that arrived in a wheel; a project-local one has no metadata to consult, and the directory is the only thing that says so.
 
-    Named on the portion itself rather than its root, so a missing submodule of a namespace package (``nspkg.gone``) still reads as the hole it is. Uncached: reached once per module name, behind a path search that already failed.
+    Named on the portion itself rather than its root, so a missing submodule of a namespace package (``nspkg.gone``) still shows up as the hole it is. Uncached: reached once per module name, behind a path search that already failed.
     """
     rel = Path(*name.split("."))
     return any((Path(entry) / rel).is_dir() for entry in sys.path if entry)
@@ -359,7 +359,7 @@ def _is_namespace_portion(name: str) -> bool:
 def _should_have_resolved(name: str) -> bool:
     """Whether finding no source for *name* is a hole rather than an exclusion.
 
-    ``_module_file`` returning ``None`` is the normal case for the stdlib and for extension modules, and the walk is right to skip those. It means something else when the name is project code: nothing about the module joins the evidence, so edits to it can't invalidate the cache. Told apart by the *root* package, which is what says whose code this is — a missing submodule of a project package counts, a missing submodule of ``numpy`` does not.
+    ``_module_file`` returning ``None`` is the normal case for the stdlib and for extension modules, and the walk is right to skip those. It means something else when the name is project code: nothing about the module joins the evidence, so edits to it can't invalidate the cache. Told apart by the *root* package, which says whose code this is — a missing submodule of a project package counts, a missing submodule of ``numpy`` does not.
     """
     if _is_namespace_portion(name):
         return False
@@ -452,7 +452,7 @@ _DOCSTRING_HOLDERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFuncti
 
 
 def _without_docstrings(source: str) -> str:
-    """*source* with every docstring blanked out, so it carries no weight in the evidence.
+    """*source* with every docstring blanked out, so it has no weight in the evidence.
 
     A docstring is the one piece of source with nothing behind it: rewording one changes what a reader learns and not what the task computes, so it should not re-stamp the fingerprint and re-run the DAG. Comments stay in. A changed comment usually rides along with changed code, so the over-invalidating bias is the right one there, and this stays a narrow carve-out rather than a general "ignore the prose" rule.
 
@@ -484,7 +484,7 @@ def _module_index(name: str) -> _ModuleIndex | None:
 
     ``None`` for anything that isn't project code — the stdlib, an installed package, ``mini`` itself, or a name that resolves to no file at all.
 
-    That last case is the one worth hearing about, so it warns: a module the driver process can't see contributes nothing to the evidence, which reads as "no dependencies" and caches forever. Cached alongside the index, so each name says it once.
+    That last case is the one worth hearing about, so it warns: a module the driver process can't see contributes nothing to the evidence, which looks like "no dependencies" and caches forever. Cached alongside the index, so each name says it once.
     """
     if (path := _module_file(name)) is None:
         if _should_have_resolved(name):
@@ -643,9 +643,9 @@ def _scan_code(
 ) -> None:
     """Fold one code object's imports and name uses into the shared maps.
 
-    ``IMPORT_NAME`` carries the module and the two values pushed before it are the relative level and the fromlist; the ``IMPORT_FROM``s that follow name what came out of it, and the ``STORE`` after each names the local it lands in. Tracking that local is what lets ``from sca.data import mixed_vocab as mv`` narrow to the ``mv.lift`` the body actually reaches, instead of taking the module whole.
+    ``IMPORT_NAME`` holds the module and the two values pushed before it are the relative level and the fromlist; the ``IMPORT_FROM``s that follow name what came out of it, and the ``STORE`` after each names the local it is stored in. Tracking that local lets ``from sca.data import mixed_vocab as mv`` narrow to the ``mv.lift`` the body actually reaches, instead of taking the module whole.
 
-    The maps are shared across a function's nested code objects because the two halves usually *are* in different ones: the import binds in the outer body while the attribute is reached from a closure or comprehension inside it. A name reused for something unrelated in a nested scope only ever reads as "used bare", which costs the whole module — the safe direction.
+    The maps are shared across a function's nested code objects because the two halves usually *are* in different ones: the import binds in the outer body while the attribute is reached from a closure or comprehension inside it. A name reused for something unrelated in a nested scope only ever counts as "used bare", which costs the whole module — the safe direction.
     """
     consts: list[Any] = []  # the last two values pushed (level, fromlist)
     module: str | None = None
@@ -765,7 +765,7 @@ def _is_path_loaded(obj: Any) -> TypeIs[types.ModuleType]:
 def _escaping_path_modules(fn: Callable) -> list[types.ModuleType]:
     """Path-loaded modules *fn* loads by name and then uses as a value, rather than as the root of an attribute chain.
 
-    ``sib.helper(x)`` needs nothing here: the chain walk in :func:`_attr_chain_refs` lands on ``helper``. But ``return _SIB`` or ``f(sib)`` hands the module itself on, and whatever reaches into it later (``P = _get(); P.helper(x)``) holds it in a local the chain walk can't follow. So the module counts whole.
+    ``sib.helper(x)`` needs nothing here: the chain walk in :func:`_attr_chain_refs` reaches ``helper``. But ``return _SIB`` or ``f(sib)`` hands the module itself on, and whatever reaches into it later (``P = _get(); P.helper(x)``) holds it in a local the chain walk can't follow. So the module counts whole.
     """
     code = getattr(fn, "__code__", None)
     if code is None:
@@ -833,7 +833,7 @@ def _code_fingerprint(fn: Callable) -> str:
 def _canonical(o: Any) -> Any:
     """Normalize *o* into a JSON-stable structure — deterministic across processes.
 
-    ``pickle.dumps`` is *not* stable run-to-run for values containing sets, and a Pydantic model carries one (``__pydantic_fields_set__``); set iteration order is hash-randomized per process, so the same config would fingerprint differently each wake and miss the cache (the same trap that ruled out cloudpickle for the *code* fingerprint). So we canonicalize first: models and dataclasses to their field dicts, sets to sorted lists, then JSON with sorted keys downstream.
+    ``pickle.dumps`` is *not* stable run-to-run for values containing sets, and a Pydantic model has one (``__pydantic_fields_set__``); set iteration order is hash-randomized per process, so the same config would fingerprint differently each wake and miss the cache (the same trap that ruled out cloudpickle for the *code* fingerprint). So we canonicalize first: models and dataclasses to their field dicts, sets to sorted lists, then JSON with sorted keys downstream.
     """
     dump = getattr(o, "model_dump", None)  # pydantic v2, duck-typed (no hard dep on pydantic)
     if callable(dump):
@@ -929,7 +929,7 @@ def task_key(fn: Callable, args: tuple) -> str:
 def task_key_parts(fn: Callable, args: tuple, version: str | None = None) -> tuple[str, dict[str, Any]]:
     """The identity key plus the validity evidence to stamp on its next attempt.
 
-    Returns ``(key, parts)``. The key hashes only the fn's module-qualified name and the input fingerprint. *parts* carries what decides staleness — the code fingerprint, ``version=``, and ``deps``: a short hash per tracked dependency (the fn itself, each project helper/class it references, each plain-value global) — so ``mini explain`` can diff two attempts down to *which* dependency moved.
+    Returns ``(key, parts)``. The key hashes only the fn's module-qualified name and the input fingerprint. *parts* holds what decides staleness — the code fingerprint, ``version=``, and ``deps``: a short hash per tracked dependency (the fn itself, each project helper/class it references, each plain-value global) — so ``mini explain`` can diff two attempts down to *which* dependency moved.
     """
     manifest = _manifest(fn)
     blob = "\n--\n".join(f"{k}:{v}" for k, v in manifest)
@@ -958,7 +958,7 @@ def _compact_attempt(rec: dict[str, Any]) -> dict[str, Any]:
 class RecordStore(ABC):
     """A small, flat ``key -> record`` store: the memo's control plane.
 
-    Records are tiny and hot (state, step, latest metrics, heartbeat), last-writer-wins. The local backend is JSON files; the Modal backend is a named ``modal.Dict`` (readable from the client with no remote function). The interface is deliberately minimal so a ``modal.Dict`` satisfies it directly.
+    Records are tiny and hot (state, step, latest metrics, heartbeat), last-writer-wins. The local backend is JSON files; the Modal backend is a named ``modal.Dict`` (readable from the client with no remote function). The interface is deliberately minimal so a ``modal.Dict`` satisfies it as is.
     """
 
     @abstractmethod
@@ -1004,7 +1004,7 @@ class RecordStore(ABC):
 class LocalRecordStore(RecordStore):
     """``RecordStore`` backed by JSON files under a directory.
 
-    All mutations serialize on one store-wide ``flock``: ``merge`` is read-modify-write, so without the lock two concurrent mergers (a worker's final DONE vs the reaper's FAILED, a heartbeat vs the tick's pid stamp) could each read the same base record and silently drop the other's fields. Reads stay lock-free — ``_atomic_write`` renames, so a reader never sees a half-written file. The lock also makes ``write_if``/``merge_if`` genuinely atomic (check and write under one critical section).
+    All mutations serialize on one store-wide ``flock``: ``merge`` is read-modify-write, so without the lock two concurrent mergers (a worker's final DONE vs the reaper's FAILED, a heartbeat vs the tick's pid stamp) could each read the same base record and silently drop the other's fields. Reads stay lock-free — ``_atomic_write`` renames, so a reader never sees a half-written file. The lock also makes ``write_if``/``merge_if`` atomic (check and write under one critical section).
     """
 
     def __init__(self, root: Path):
@@ -1158,7 +1158,7 @@ class MemoStore:
     def requested_keys(self) -> list[str] | None:
         """The keys the DAG requested on its last tick, or ``None`` if never recorded.
 
-        Records are content-keyed, so an edited fn or a removed config leaves its old record behind under a key no wake will request again. This manifest is what lets a read-only view (``status``/``ls``/``watch``) aggregate over the run's *current* records and mark the rest superseded — without re-running ``main`` (reads must never tick). ``None`` (a store written before the manifest, or a run never ticked) means "unknown": treat every record as current.
+        Records are content-keyed, so an edited fn or a removed config leaves its old record behind under a key no wake will request again. This manifest lets a read-only view (``status``/``ls``/``watch``) aggregate over the run's *current* records and mark the rest superseded — without re-running ``main`` (reads must never tick). ``None`` (a store written before the manifest, or a run never ticked) means "unknown": treat every record as current.
         """
         return self.meta().get("requested")
 
@@ -1196,7 +1196,7 @@ class MemoStore:
     def _with_history(self, key: str, rec: dict[str, Any]) -> dict[str, Any]:
         """Fold the record's prior attempt (if any ran) into *rec*'s ``history``.
 
-        Keys are identity, so a re-run replaces the record in place; compacting the outgoing attempt first is what keeps the task's story — every attempt, its evidence, its outcome — on the one record (``mini explain``).
+        Keys are identity, so a re-run replaces the record in place; compacting the outgoing attempt first keeps the task's story — every attempt, its evidence, its outcome — on the one record (``mini explain``).
         """
         prior = self.records_backend.read(key) or {}
         history: list[dict[str, Any]] = list(prior.get("history") or ())
@@ -1220,7 +1220,7 @@ class MemoStore:
 
         Called by ``Ctx`` before the apparatus spawns the worker, so a poll between stage and first heartbeat sees RUNNING rather than a stale state. *parts* is the validity evidence (``code_fp``/``version``/``deps`` from :func:`task_key_parts`) this attempt runs under; any prior attempt is compacted into ``history``, so ``mini explain`` can answer "why did this re-run" after the fact.
 
-        The claim is conditional on *expect_gen* — the ``gen`` the caller read when it classified the record (``None`` = unclaimed). If another ticker claimed the key in between, nothing is written and ``None`` returns (don't spawn — theirs is running). On success, returns the new attempt's ``gen``: the fence every write from that worker must carry.
+        The claim is conditional on *expect_gen* — the ``gen`` the caller read when it classified the record (``None`` = unclaimed). If another ticker claimed the key in between, nothing is written and ``None`` returns (don't spawn — theirs is running). On success, returns the new attempt's ``gen``: the fence every write from that worker must include.
         """
         gen = secrets.token_hex(4)
         rec = self._with_history(

@@ -34,7 +34,7 @@ __all__ = ["render", "compose", "uses_shared_glossary", "Rendered", "write_outpu
 def output_dir(doc: Path, *, live: bool = False) -> Path:
     """``.mini/lit/<key>/``, keyed the way the report's export bundle is (:func:`mini.reports.export_key`).
 
-    The live server writes to ``.mini/lit-live/<key>/`` instead: its page carries a reload script and versioned asset URLs, so it is a different artifact from a render, and keeping the trees apart means a ``render`` while the server is up never overwrites the page a browser is watching.
+    The live server writes to ``.mini/lit-live/<key>/`` instead: its page has a reload script and versioned asset URLs, so it is a different artifact from a render, and keeping the trees apart means a ``render`` while the server is up never overwrites the page a browser is watching.
     """
     return data_root() / ("lit-live" if live else "lit") / export_key(doc)
 
@@ -51,7 +51,7 @@ class Rendered:
     def write(self, *, markdown: bool = True) -> None:
         """Write ``index.html`` (and ``index.md``) under :attr:`out_dir`.
 
-        The Markdown is for reading as text, so a figure inlined as SVG (:func:`mini.vis.svg_figure`) is a link to its sidecar there (:func:`mini.reports.link_externalized`); the page keeps the inline copy, which its CSS themes.
+        The Markdown is for reading in text form, so a figure inlined as SVG (:func:`mini.vis.svg_figure`) is a link to its sidecar there (:func:`mini.reports.link_externalized`); the page keeps the inline copy, which its CSS themes.
         """
         self.out_dir.mkdir(parents=True, exist_ok=True)
         _write(self.out_dir / "index.html", self.html)
@@ -95,7 +95,7 @@ def render(
 ) -> Rendered:
     """Weave *doc* and (with *write*) put ``index.html`` and ``index.md`` under *out_dir*.
 
-    *live* is the interactive setting: asset URLs carry a content stamp so a browser shows a re-drawn figure, and a re-drawn figure may replace one of the same name. Pass the previous call's *runner* to re-run only the cells that changed, and *partial* to be handed the document as it stands before each cell that runs (see :meth:`Runner.weave`). *shared_glossary* overrides whether the shared glossary annotates the page (:func:`uses_shared_glossary`).
+    *live* is the interactive setting: asset URLs have a content stamp so a browser shows a re-drawn figure, and a re-drawn figure may replace one of the same name. Pass the previous call's *runner* to re-run only the cells that changed, and *partial* to be handed the document as it stands before each cell that runs (see :meth:`Runner.weave`). *shared_glossary* overrides whether the shared glossary annotates the page (:func:`uses_shared_glossary`).
     """
     path = Path(doc).resolve()
     out = (out_dir or output_dir(path, live=live)).resolve()

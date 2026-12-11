@@ -114,7 +114,7 @@ PROVENANCE_ASSET = "provenance.json"
 class Publisher:
     """Writes a report's heavy assets out as files beside the exported HTML, referenced by a **relative** URL.
 
-    Each blob is written under ``asset_dir`` (the report's bundle ``_assets/``) at its readable *name*. The name *is* the key, so the URL is stable across re-exports — a re-render overwrites in place rather than piling up a new content-addressed copy each time (which is what kept the bucket accumulating orphans). The name is also what a browser "Save as" suggests (it derives the filename from the URL's last segment, the bucket setting no ``Content-Disposition``). The reference is ``<link>/<name>``; because it's relative, the same HTML resolves to the local files when opened off disk and to the HF bucket when published (a single ``<base href>`` is inserted at build time — see ``scripts/build_site.py``).
+    Each blob is written under ``asset_dir`` (the report's bundle ``_assets/``) at its readable *name*. The name *is* the key, so the URL is stable across re-exports — a re-render overwrites in place rather than piling up a new content-addressed copy each time (which kept the bucket accumulating orphans). The name is also what a browser "Save as" suggests (it derives the filename from the URL's last segment, the bucket setting no ``Content-Disposition``). The reference is ``<link>/<name>``; because it's relative, the same HTML resolves to the local files when opened off disk and to the HF bucket when published (a single ``<base href>`` is inserted at build time — see ``scripts/build_site.py``).
     """
 
     asset_dir: Path
@@ -161,7 +161,7 @@ class Publisher:
 
         Pass ``serve=False`` for a blob written only so that tooling can read it off disk (see :func:`externalize_html`); the URL is still returned.
 
-        The asset is keyed by its readable *name* (carry the extension — it sets the served media type), so the URL is stable and a re-render overwrites in place. Under ``strict`` (the default, and what an export uses) two *different* blobs written under the same name is an authoring bug — give each figure a distinct ``name=`` — so it raises rather than clobber. Under ``versioned`` the URL carries a ``?v=`` stamp of the content, so a re-render is visible through a browser cache.
+        The asset is keyed by its readable *name* (include the extension — it sets the served media type), so the URL is stable and a re-render overwrites in place. Under ``strict`` (the default, and what an export uses) two *different* blobs written under the same name is an authoring bug — give each figure a distinct ``name=`` — so it raises rather than clobber. Under ``versioned`` the URL has a ``?v=`` stamp of the content, so a re-render is visible through a browser cache.
         """
         blob = bytes(data) if isinstance(data, (bytes, bytearray)) else Path(data).read_bytes()
         leaf = _safe_leaf(name)
@@ -224,11 +224,11 @@ def export_dir(report: str | Path) -> Path:
 def input_dir(report: str | Path) -> Path | None:
     """The directory whose files are this report's *local* inputs, or ``None`` if it has none.
 
-    The mirror of :func:`export_dir`: that names what a report writes, this names what it reads from the repo. A report that owns a directory (``docs/ex-2.1.8/report.py``) reads the files beside it — the ``experiment.py`` defining its tasks, a ``dopesheet.csv``, whatever else the author put there — so an edit to any of them dates the report's bundle exactly as an edit to the script does. Callers that only watch the ``.py`` see a report re-run against new results and report itself unchanged.
+    The mirror of :func:`export_dir`: that names what a report writes, this names what it reads from the repo. A report that owns a directory (``docs/ex-2.1.8/report.py``) reads the files beside it — the ``experiment.py`` defining its tasks, a ``dopesheet.csv``, whatever else the author put there — so an edit to any of them dates the report's bundle just as an edit to the script does. Callers that only watch the ``.py`` see a report re-run against new results and report itself unchanged.
 
     Scoped to the directory rather than a parsed import graph because the directory *is* the convention here (:func:`export_key` already derives a report's identity from it), and it stays right without anyone maintaining it. It's deliberately the loose end of the two: a shared module under ``src/`` is an input too. :func:`baked_sources` covers the part of that every bundle embeds verbatim; for the rest — a figure helper the script imports — the bundle's ``PROVENANCE_ASSET`` sidecar is where the question gets answered, at the cost of store access.
 
-    ``None`` for a report living directly in ``docs/`` (``docs/overview.py``): the docs root is shared site space — ``publish.lock``, ``index.md``, ``report.css`` — not one report's inputs, and reading it as such would date every root-level report on every publish.
+    ``None`` for a report at the top of ``docs/`` (``docs/overview.py``): the docs root is shared site space — ``publish.lock``, ``index.md``, ``report.css`` — not one report's inputs, and reading it as such would date every root-level report on every publish.
     """
     parent = Path(report).resolve().parent
     docs = _project_root(parent) / "docs"
@@ -253,9 +253,9 @@ _BAKED_CSS_PACKAGES = ("mini", "subline")
 
 
 def baked_sources() -> list[Path]:
-    """The files whose contents every exported bundle carries verbatim.
+    """The files whose contents every exported bundle includes verbatim.
 
-    A report's bundle is not built from the report alone: ``mini.lit`` inlines its stylesheets and wraps the document in a page shell, :func:`set_provenance` and :func:`set_lightbox` inject their own CSS and script, and every subline SVG embeds ``subline``'s theme. Edit any of those and the exported page is out of date while the report and its inputs sit still — which is what :func:`inputs_touched_at` folds these into.
+    A report's bundle is not built from the report alone: ``mini.lit`` inlines its stylesheets and wraps the document in a page shell, :func:`set_provenance` and :func:`set_lightbox` inject their own CSS and script, and every subline SVG embeds ``subline``'s theme. Edit any of those and the exported page is out of date while the report and its inputs stay unchanged, so :func:`inputs_touched_at` folds these in.
 
     Resolved against the installed packages (``mini``'s own directory, ``subline``'s via its spec) rather than the report's project root, since that is where the baked bytes actually come from. A package that isn't installed contributes nothing; a missing file is skipped by the caller.
     """
@@ -273,11 +273,11 @@ def baked_sources() -> list[Path]:
 def inputs_touched_at(report: str | Path) -> float:
     """The mtime of the most recently edited thing *report* is built from.
 
-    Three sets. The script; everything in its input directory (:func:`input_dir`) — an experiment definition, a dopesheet — since editing one of those dates any render of the report exactly as editing the script does; and the report tooling's own baked sources (:func:`baked_sources`), whose contents the exported page carries verbatim. Directories are stamped too, so deleting an input registers (a delete bumps the parent's mtime while touching no surviving file).
+    Three sets. The script; everything in its input directory (:func:`input_dir`) — an experiment definition, a dopesheet — since editing one of those dates any render of the report just as editing the script does; and the report tooling's own baked sources (:func:`baked_sources`), whose contents the exported page includes verbatim. Directories are stamped too, so deleting an input registers (a delete bumps the parent's mtime while touching no surviving file).
 
     The baked set is the broadest of the three, so it dates *every* bundle at once — a stylesheet edit re-exports the whole of ``docs/`` on the next bare ``./go preview``. That's the intended trade: the check only gates the preview path (publishing always re-exports), so over-reporting costs one local re-export, which is loud and self-correcting, while under-reporting shows a stale page and calls it a success.
 
-    Skips ``__pycache__`` and dotfiles: importing ``experiment.py`` rewrites its bytecode, which would otherwise read as an edit and re-render the report every time something imported it. The *first* such import still registers, since creating ``__pycache__/`` stamps the directory holding it — one spurious re-render per fresh checkout, which is the price of noticing deletes at all.
+    Skips ``__pycache__`` and dotfiles: importing ``experiment.py`` rewrites its bytecode, which would otherwise count as an edit and re-render the report every time something imported it. The *first* such import still registers, since creating ``__pycache__/`` stamps the directory holding it — one spurious re-render per fresh checkout, which is the price of noticing deletes at all.
     """
     script = Path(report).resolve()
     paths = [script, *baked_sources()]
@@ -417,7 +417,7 @@ def externalize_html(fragment: str, *, name: str, publish: Publisher | None = No
 
     The inline copy is the one readers see — an inlined SVG participates in the page's CSS (theming, fonts), which a referenced file can't. But an inlined fragment is a screenful of path data in the page, so tooling that reads the document as text has to wade through it. The sidecar under ``_assets/`` is the escape hatch: the same fragment as a plain file, like the PNGs ``themed`` writes. *name* keeps its extension if it has one (``.svg`` for a bare SVG element), else ``.html``. With no publisher (*publish* or the report default), this is a no-op pass-through.
 
-    The returned copy differs from *fragment* in one inert attribute: :data:`ASSET_MARKER` on the root element, naming the sidecar's URL. That is what lets :func:`link_externalized` replace a screenful of inlined SVG with a link in the Markdown rendition — the sidecar is written under a name of the caller's choosing, so without the stamp, matching an SVG in the document back to the file it came from would mean comparing content. Pass a single root element: the stamp lands on the first tag, and it is that one element the swap removes. Give it an ``aria-label`` (``figure_html``'s *aria_label*) and the link's text is that description — the same text a screen reader gets.
+    The returned copy differs from *fragment* in one inert attribute: :data:`ASSET_MARKER` on the root element, naming the sidecar's URL. That lets :func:`link_externalized` replace a screenful of inlined SVG with a link in the Markdown rendition — the sidecar is written under a name of the caller's choosing, so without the stamp, matching an SVG in the document back to the file it came from would mean comparing content. Pass a single root element: the stamp goes on the first tag, and it is that one element the swap removes. Give it an ``aria-label`` (``figure_html``'s *aria_label*) and the link's text is that description — the same text a screen reader gets.
 
     The sidecar holds the fragment as authored, without the stamp: it is the figure, not a reference to itself.
     """
@@ -465,7 +465,7 @@ def link_externalized(text: str) -> str:
 
     A report inlines some figures as SVG rather than as an ``<img>`` — subline strips, the swatch table — because inlined markup participates in the page's CSS, which a referenced file can't. That is right for the page and wrong for its Markdown rendition: on a report with eight of them the path data is more than half the document, sitting between the paragraphs a reader is there for. :func:`externalize_html` has already written each one out as a plain file beside the PNGs and stamped its URL on the element (:data:`ASSET_MARKER`), so the whole element can go and a link stand for it.
 
-    The link's text is the element's ``aria-label``, which is the description a screen reader gets and the closest thing these fragments have to alt text; failing that, the sidecar's stem, and a warning, since an undescribed figure is as opaque to a reader of the page as to a reader of this. A sidecar that is itself an image (``.svg``) is written as an image; an ``.html`` one as a plain link, which is what it is.
+    The link's text is the element's ``aria-label``, which is the description a screen reader gets and the closest thing these fragments have to alt text; failing that, the sidecar's stem, and a warning, since an undescribed figure is as opaque to a reader of the page as to a reader of this. A sidecar that is itself an image (``.svg``) is written as an image; an ``.html`` one as a plain link.
     """
     out: list[str] = []
     pos = 0
@@ -509,7 +509,7 @@ def relative_urls(html: str) -> list[str]:
 def stray_links(html: str, *, link: str = "_assets") -> list[str]:
     """Relative URLs that are *not* bundle-local — the ones a ``<base>`` would break.
 
-    Bundle-local is a store asset (under *link*) or a rendition the page declares beside itself (:func:`alternates`, ``report.pdf``): both ride the bundle sync and resolve wherever the ``<base>`` points. What remains are author-written nav/source links (``./experiment.py``) that should be absolute. Returned sorted and de-duplicated so a build can resolve or warn on them.
+    Bundle-local is a store asset (under *link*) or a rendition the page declares beside itself (:func:`alternates`, ``report.pdf``): both ride the bundle sync and resolve wherever the ``<base>`` points. That leaves author-written nav/source links (``./experiment.py``) that should be absolute. Returned sorted and de-duplicated so a build can resolve or warn on them.
     """
     prefix = f"{link}/"
     local = set(alternates(html).values())
@@ -552,7 +552,7 @@ def _decode_attr(value: str) -> str:
 class ReportFigure:
     """One figure in a report's exported HTML, with its light/dark variants folded together.
 
-    ``light`` and ``dark`` are the bundle-relative asset URLs (``_assets/<stem>-light.png``); ``dark`` is ``None`` for an unthemed image. ``alt`` is the figure's own alt text, as authored. ``width``/``height`` are the CSS-pixel display size the export stamped on the ``<img>`` (see :func:`mini.vis.figures.themed_figure_html`), or ``None`` when the tag carried none.
+    ``light`` and ``dark`` are the bundle-relative asset URLs (``_assets/<stem>-light.png``); ``dark`` is ``None`` for an unthemed image. ``alt`` is the figure's own alt text, as authored. ``width``/``height`` are the CSS-pixel display size the export stamped on the ``<img>`` (see :func:`mini.vis.figures.themed_figure_html`), or ``None`` when the tag had none.
     """
 
     stem: str
@@ -589,9 +589,9 @@ def _thumbnail_prefix(html: str) -> str | None:
 def report_figures(html: str, *, link: str = "_assets") -> list[ReportFigure]:
     """The asset-served figures in a report's exported HTML, in document order.
 
-    A ``themed`` figure lands as two sibling ``<img>`` tags — ``<stem>-light.png`` and ``<stem>-dark.png``, one hidden by CSS — which fold into a single :class:`ReportFigure` keyed by the stem; an unpaired image keeps its filename stem and no ``dark``. The first alt text seen for a stem wins (the variants carry the same one). This is how the site build draws an index page's thumbnails from the HTML it already fetched, rather than listing the bucket: the HTML also knows the *narrative* order, which a directory listing doesn't.
+    A ``themed`` figure arrives as two sibling ``<img>`` tags — ``<stem>-light.png`` and ``<stem>-dark.png``, one hidden by CSS — which fold into a single :class:`ReportFigure` keyed by the stem; an unpaired image keeps its filename stem and no ``dark``. The first alt text seen for a stem wins (the variants share it). This is how the site build draws an index page's thumbnails from the HTML it already fetched, rather than listing the bucket: the HTML also knows the *narrative* order, which a directory listing doesn't.
 
-    When the HTML carries the :data:`THUMBNAIL_META` tag, each figure's ``light_thumb``/``dark_thumb`` names the small copy under that prefix — same leaf, so the build derives the URL without listing anything.
+    When the HTML has the :data:`THUMBNAIL_META` tag, each figure's ``light_thumb``/``dark_thumb`` names the small copy under that prefix — same leaf, so the build derives the URL without listing anything.
     """
     prefix = f"{link}/"
     thumbs = _thumbnail_prefix(html)
@@ -760,7 +760,7 @@ _SLUG_STRIP = re.compile(r"[^\w\- ]", re.UNICODE)
 def github_slug(heading: str) -> str:
     """A heading's GitHub anchor: strip markup, lowercase, drop punctuation, spaces to hyphens.
 
-    The one definition of a heading anchor for this repo, shared by ``scripts/check_md_links.py`` (which validates a ``#fragment`` against it) and ``scripts/build_site.py`` (which hands it to Python-Markdown's ``toc`` so the published page carries the same id GitHub would give it). Python-Markdown's own slugify collapses a run of separators, so "Provenance & cost" would be ``provenance-cost`` there and ``provenance--cost`` here — the removed ``&`` leaves two spaces, and GitHub turns both into hyphens. A link that resolves in one place has to resolve in the other, so neither may drift.
+    The one definition of a heading anchor for this repo, shared by ``scripts/check_md_links.py`` (which validates a ``#fragment`` against it) and ``scripts/build_site.py`` (which hands it to Python-Markdown's ``toc`` so the published page gets the same id GitHub would give it). Python-Markdown's own slugify collapses a run of separators, so "Provenance & cost" would be ``provenance-cost`` there and ``provenance--cost`` here — the removed ``&`` leaves two spaces, and GitHub turns both into hyphens. A link that resolves in one place has to resolve in the other, so neither may drift.
 
     Repeats are the one case the two still number differently (``-1`` on GitHub, ``_1`` in ``toc``); ``check_md_links`` reports a duplicate heading under ``docs/`` rather than letting it render.
     """
@@ -776,7 +776,7 @@ def github_slug(heading: str) -> str:
 def rewrite_links(html: str, mapping: dict[str, str]) -> str:
     r"""Replace each relative URL in *mapping* (token → absolute target) throughout *html*.
 
-    Targets the URL only where it sits as a quoted attribute value, in both plain (``href="../a/report.py"``) and JSON-escaped (``href=\"../a/report.py\"``) form, and either quote style — the same shapes :func:`relative_urls` matches. The replacement is an absolute URL (no quotes/backslashes of its own), so it's valid in either context; anchoring on the surrounding quotes keeps a short token from matching inside an unrelated string.
+    Targets the URL only where it is a quoted attribute value, in both plain (``href="../a/report.py"``) and JSON-escaped (``href=\"../a/report.py\"``) form, and either quote style — the same shapes :func:`relative_urls` matches. The replacement is an absolute URL (no quotes/backslashes of its own), so it's valid in either context; anchoring on the surrounding quotes keeps a short token from matching inside an unrelated string.
     """
     for token, target in mapping.items():
         for q in ('"', "'"):
@@ -952,9 +952,9 @@ def lightbox_chrome() -> str:
 def set_lightbox(html: str) -> str:
     """Give a published report's figures a click-to-enlarge overlay.
 
-    A figure on the page is sized to the reading column, and the PNG behind it is often several times that wide; clicking one now opens it at full size over a dimmed page, captioned, and closes on Escape, on the backdrop, or on the button. It stays on the page throughout — no navigation — which is what lets the overlay carry a themed background, so a figure's transparent PNG reads right in dark mode as well as light.
+    A figure on the page is sized to the reading column, and the PNG behind it is often several times that wide; clicking one now opens it at full size over a dimmed page, captioned, and closes on Escape, on the backdrop, or on the button. It stays on the page throughout — no navigation — so the overlay can have a themed background, and a figure's transparent PNG looks right in dark mode as well as light.
 
-    Pairs with :func:`mark_figures`, which is what says *which* images are figures. A no-op on a page with no ``</head>``.
+    Pairs with :func:`mark_figures`, which says *which* images are figures. A no-op on a page with no ``</head>``.
     """
     return re.sub(r"(</head>)", lambda m: f"    {lightbox_chrome()}\n{m.group(1)}", html, count=1)
 
@@ -974,7 +974,7 @@ _WORDS_RE = re.compile(r'^<span class="heading-words">(.*)</span>$', re.DOTALL)
 def mark_verdicts(html: str) -> str:
     """Badge each hypothesis heading with the verdict its section reaches, so a reader meets the outcome with the question.
 
-    A preregistered report ends each hypothesis section with a verdict admonition (``/// admonition | Pass``; the title is one of :data:`VERDICTS`), a page of prose, figures and tables below the heading, so a reader on their way through cannot see the outcome when they meet the question. This finds each such admonition and writes a ``<mark class="verdict pass">`` at the end of the nearest heading above it (an ``h2`` or ``h3``, whichever is closer), the heading's own words wrapped in a ``<span class="heading-words">`` so the stylesheet can lay the two out as a row, carrying the admonition's own title, so the badge and the callout cannot disagree; when one heading has several, the last wins. Done here, on the rendered page, rather than by the report: the heading is emitted before its section's results are computed, and a rewrite at page-build time reaches reports exported before the badge existed. Idempotent, so the build may apply it to a page a render already badged. The badge's styling is ``docs/report.css``'s.
+    A preregistered report ends each hypothesis section with a verdict admonition (``/// admonition | Pass``; the title is one of :data:`VERDICTS`), a page of prose, figures and tables below the heading, so a reader on their way through cannot see the outcome when they meet the question. This finds each such admonition and writes a ``<mark class="verdict pass">`` at the end of the nearest heading above it (an ``h2`` or ``h3``, whichever is closer), the heading's own words wrapped in a ``<span class="heading-words">`` so the stylesheet can lay the two out as a row, with the admonition's own title, so the badge and the callout cannot disagree; when one heading has several, the last wins. Done here, on the rendered page, rather than by the report: the heading is emitted before its section's results are computed, and a rewrite at page-build time reaches reports exported before the badge existed. Idempotent, so the build may apply it to a page a render already badged. The badge's styling is ``docs/report.css``'s.
     """
     marks: dict[int, str] = {}  # heading match start → badge
     headings = list(_HEADING_RE.finditer(html))
@@ -1015,7 +1015,7 @@ def mark_verdicts(html: str) -> str:
 def report_styles(doc: Path | str) -> str:
     """The shared report stylesheet for *doc*'s project — ``docs/report.css`` beside the report tree — or ``""`` when there is none; for a Markdown page, its prose sheet ``docs/md-prose.css`` after it.
 
-    One lookup for everything that renders a report (``mini.lit`` for a render, the live server and the export; the site build re-inlines the current source on top), so a report page carries the same sheet however it was made.
+    One lookup for everything that renders a report (``mini.lit`` for a render, the live server and the export; the site build re-inlines the current source on top), so a report page has the same sheet however it was made.
     """
     docs = _shared_docs(doc)
     sheets = [docs / "report.css", *([docs / "md-prose.css"] if Path(doc).suffix == ".md" else [])]
@@ -1042,7 +1042,7 @@ def _shared_docs(doc: Path | str) -> Path:
 def set_report_styles(html: str, css: str) -> str:
     """Inline the shared report stylesheet (*css*) as the last thing in ``<head>``.
 
-    The reports carry the same sheet two ways. ``mini.lit`` inlines it into every page it renders (:func:`report_styles`), so it shows live under the server and ships in the exported bundle; the site build re-inlines the *current* source, landing after that baked copy — so editing ``docs/report.css`` restyles every published report with no re-export. It's inlined, not ``<link>``ed, because externalize mode inserts a ``<base href>`` at the bucket that would repoint a relative stylesheet URL (and inlining works offline too). A no-op on a page with no ``</head>`` to match, or when *css* is empty. Apply it last, so report rules win any specificity tie.
+    The reports get the same sheet two ways. ``mini.lit`` inlines it into every page it renders (:func:`report_styles`), so it shows live under the server and ships in the exported bundle; the site build re-inlines the *current* source, landing after that baked copy — so editing ``docs/report.css`` restyles every published report with no re-export. It's inlined, not ``<link>``ed, because externalize mode inserts a ``<base href>`` at the bucket that would repoint a relative stylesheet URL (and inlining works offline too). A no-op on a page with no ``</head>`` to match, or when *css* is empty. Apply it last, so report rules win any specificity tie.
     """
     if not css.strip():
         return html
@@ -1143,7 +1143,7 @@ def _provenance_entries(refs: dict[str, dict[str, Any] | None]) -> list[dict[str
 def set_provenance(html: str, refs: dict[str, dict[str, Any] | None]) -> str:
     """Give a published report a folded data-provenance footer.
 
-    *refs* is the bundle's provenance sidecar content (ref name → the producer stamped at ``set_ref`` time). Each producing experiment gets one line — name, code state, run date, the GPU models it ran on — with the resolved ref names beneath it, inside a ``<details>`` chip at the foot of the page, below the content column and lined up with it. A report whose refs carry no producer (or that read no refs at all) is left untouched. Content is derived only from the store's refs, so re-exporting unchanged data injects the same footer.
+    *refs* is the bundle's provenance sidecar content (ref name → the producer stamped at ``set_ref`` time). Each producing experiment gets one line — name, code state, run date, the GPU models it ran on — with the resolved ref names beneath it, inside a ``<details>`` chip at the foot of the page, below the content column and lined up with it. A report whose refs name no producer (or that read no refs at all) is left untouched. Content is derived only from the store's refs, so re-exporting unchanged data injects the same footer.
     """
     entries = _provenance_entries(refs)
     if not entries:

@@ -144,7 +144,7 @@ def emit_progress(step: int, total: int, message: str = ""):
 def blocking_phase(label: str, timeout_s: float) -> Generator[None]:
     """Declare a span that legitimately makes no step progress.
 
-    The worker's progress watchdog aborts a task whose ``(step, total)`` stops advancing, which is what turns a wedged worker into a fast retryable failure instead of a burnt role timeout. But some spans have no steps to report and are perfectly healthy: uploading a checkpoint after the last step, pulling a dataset before the first, a long eval between epochs. Name one, and the watchdog measures it against *timeout_s* instead of the tight step threshold::
+    The worker's progress watchdog aborts a task whose ``(step, total)`` stops advancing, which turns a wedged worker into a fast retryable failure instead of a burnt role timeout. But some spans have no steps to report and are perfectly healthy: uploading a checkpoint after the last step, pulling a dataset before the first, a long eval between epochs. Name one, and the watchdog measures it against *timeout_s* instead of the tight step threshold::
 
         with blocking_phase("upload checkpoint", timeout_s=600):
             art = put(workdir / "model", name="model")
@@ -180,7 +180,7 @@ def expect_metrics(**directions: str) -> None:
     """
     Declare which way each metric is *supposed* to move: ``"up"`` or ``"down"``.
 
-    ``expect_metrics(loss="down", accuracy="up")``. With this, ``status`` can flag a metric drifting the wrong way for several windows — a sliding accuracy reads exactly as loudly as a climbing loss.
+    ``expect_metrics(loss="down", accuracy="up")``. With this, ``status`` can flag a metric drifting the wrong way for several windows — a sliding accuracy shows as loudly as a climbing loss.
 
     The declaration lives here, in the job, because this is the only place that knows. A name is a poor proxy: ``loss_scale`` is a mixed-precision scale factor that climbs quite happily, and a domain-specific score gives nothing away at all. So the worker guesses only for a few unambiguous names (``loss``, ``val_loss``, ``nll``, ``perplexity``, …) and stays quiet about the rest — silence rather than a wrong guess. Declaring is how you opt a metric in.
 

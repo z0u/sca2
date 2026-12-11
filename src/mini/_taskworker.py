@@ -137,7 +137,7 @@ class _MemoSink:
 
         Records keep only the latest value of each metric, so "is the loss coming down?" is unanswerable from a snapshot. A per-window delta plus a count of consecutive wrong-way windows makes the trend a number a tool can check — one bad window is noise, several in a row is a run worth looking at.
 
-        The delta compares window *means*, not the two samples that happened to land on the boundaries. A per-step loss is noisy, and endpoint-to-endpoint on a plateau is a coin flip per window — three in a row would then fire on ⅛ of windows with nothing wrong, which on an hour-long run is several false alarms. Averaging what the window actually saw costs a running sum, and ``_MIN_WINDOW_SAMPLES`` is what makes the average worth having.
+        The delta compares window *means*, not the two samples that happened to land on the boundaries. A per-step loss is noisy, and endpoint-to-endpoint on a plateau is a coin flip per window — three in a row would then fire on ⅛ of windows with nothing wrong, which on an hour-long run is several false alarms. Averaging what the window actually saw costs a running sum, and ``_MIN_WINDOW_SAMPLES`` makes the average worth having.
 
         *goals* is the job's own :func:`~mini.progress.expect_metrics` declaration; a metric with no goal (declared or guessed) records its movement but is never counted as wrong-way — this layer reports, the job decides what "wrong" means.
         """
@@ -258,7 +258,7 @@ def _upstream_refs(resolved: dict[str, dict[str, Any] | None]) -> list[dict[str,
 def _attempt_already_settled(store: MemoStore, key: str, gen: str | None) -> bool:
     """Is this worker a backend re-run of an attempt that already settled?
 
-    Concretely: a watchdog abort exits the process, which Modal sees as a *container crash* and re-schedules the input regardless of ``retries=0`` — the re-run carries the same gen, so without this guard it would flip the settled FAILED back to RUNNING, wedge again, and crash-loop until the role timeout. The record already tells the story; the re-run should run nothing and return cleanly, so the input completes and the loop ends.
+    Concretely: a watchdog abort exits the process, which Modal sees as a *container crash* and re-schedules the input regardless of ``retries=0`` — the re-run has the same gen, so without this guard it would flip the settled FAILED back to RUNNING, wedge again, and crash-loop until the role timeout. The record already tells the story; the re-run should run nothing and return cleanly, so the input completes and the loop ends.
     """
     if gen is None:
         return False
@@ -293,7 +293,7 @@ def _phase_hook(
 ) -> Callable[[str, float], AbstractContextManager[None]]:
     """Back :func:`~mini.progress.blocking_phase` with the two things that read a stall.
 
-    A step-free span the task declares — a checkpoint upload, a dataset pull — has to reach both judges of "is this worker wedged?", or one of them still says yes. The *watchdog* is the one with teeth: without its phase, a post-loop upload trips the tight step threshold and a finished task is aborted and re-run from scratch. The *record* stamp is what :func:`~mini.runs.stale_progress` reads, so the monitor doesn't badge a healthy upload as a wedge for as long as it runs.
+    A step-free span the task declares — a checkpoint upload, a dataset pull — has to reach both judges of "is this worker wedged?", or one of them still says yes. The *watchdog* is the one with teeth: without its phase, a post-loop upload trips the tight step threshold and a finished task is aborted and re-run from scratch. The *record* stamp feeds :func:`~mini.runs.stale_progress`, so the monitor doesn't badge a healthy upload as a wedge for as long as it runs.
 
     The stamp is written whether or not a watchdog is armed: the badge is computed from the record either way. It is also written *inside* the watchdog's phase, so the span's budget covers the write that declares it — see the comment on ``phase`` below.
     """
@@ -306,7 +306,7 @@ def _phase_hook(
 
         Phases nest — task code can wrap a ``put`` that declares one of its own — while the record holds a single label, so an inner exit has to hand the record back to its parent rather than clear it. Keyed by the deadline rather than the budget: what the badge needs is when the outstanding allowance actually runs out.
 
-        Each transition also stamps the two things that make the *gaps* between spans legible, because a task whose body is a run of consecutive transfers spends those gaps carrying no deadline at all — and a poll landing in one would otherwise badge a healthy worker. ``heartbeat_at``, since reaching this line is the worker breathing: it ran task code and wrote to the control plane. And ``phase_at``, which :func:`~mini.runs.stale_progress` reads as evidence the task moved — crossing a span boundary is not step-shaped, but it is not a wedge either.
+        Each transition also stamps the two things that make the *gaps* between spans legible, because a task whose body is a run of consecutive transfers spends those gaps with no deadline at all — and a poll arriving in one would otherwise badge a healthy worker. ``heartbeat_at``, since reaching this line is the worker breathing: it ran task code and wrote to the control plane. And ``phase_at``, which :func:`~mini.runs.stale_progress` takes as evidence the task moved — crossing a span boundary is not step-shaped, but it is not a wedge either.
         """
         with lock:
             spans = list(open_spans.values())
@@ -389,7 +389,7 @@ def execute_task(
 ) -> None:
     """Run one memoized call and persist its result/state — backend-agnostic.
 
-    Shared by the local subprocess worker and the Modal remote worker: only how the call *arrives* (staged on disk vs passed to ``spawn``) and where state lands (``RecordStore``) differ; the run/persist core is identical.
+    Shared by the local subprocess worker and the Modal remote worker: only how the call *arrives* (staged on disk vs passed to ``spawn``) and where state is written (``RecordStore``) differ; the run/persist core is identical.
 
     *gen* is the attempt generation this worker runs under. Every record write is fenced on it, and the result/error land in gen-qualified files — so a stale worker (superseded by a relaunch, or cancelled but surviving SIGTERM) can neither merge DONE over its successor's RUNNING nor overwrite its result. A worker that finds itself already superseded at startup exits without running.
 
@@ -401,7 +401,7 @@ def execute_task(
 
     *watchdog_s* arms the progress watchdog: if the task's ``(step, total)`` hasn't advanced in that many seconds, the worker settles its own record FAILED (with an all-thread stack dump as the traceback) and hard-exits — a silent wedge becomes a fast, retryable failure instead of burning the whole role ``timeout`` (see :mod:`mini._watchdog`). It covers the task call only — result upload rides on the role timeout as before. *watchdog_grace_s* is the looser threshold that applies until the first progress emission, so one-off setup (tokenization, compilation) doesn't force the watchdog loose. Spans *inside* the call that legitimately make no step progress get the same treatment on demand, via :func:`~mini.progress.blocking_phase` — which ``mini.store``'s transfers already declare for themselves.
 
-    *compile_backend* builds the backend of the shared JAX compilation cache (:mod:`mini.compile_cache`), used when ``MINI_COMPILE_CACHE`` turns it on. What the attempt took from the cache lands on its settled record as ``compile_cache``.
+    *compile_backend* builds the backend of the shared JAX compilation cache (:mod:`mini.compile_cache`), used when ``MINI_COMPILE_CACHE`` turns it on. What the attempt took from the cache goes on its settled record as ``compile_cache``.
     """
 
     def record(**fields: Any) -> bool:

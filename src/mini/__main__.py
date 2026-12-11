@@ -225,7 +225,7 @@ def _budget_suffix(store: MemoStore) -> str:
 def _rearm_hint(store: MemoStore, path: str, args: argparse.Namespace) -> str:
     """How to get a run moving again past an expired budget, as a runnable line.
 
-    Worth spelling out because the symptom is *silence*: past the deadline a plain ``run`` launches nothing and settles what's in flight, so a run with genuinely stale work reads exactly like one with nothing left to do.
+    Worth spelling out because the symptom is *silence*: past the deadline a plain ``run`` launches nothing and settles what's in flight, so a run with stale work looks the same as one with nothing left to do.
     """
     return f"  nothing launches past an expired budget — re-arm with: {PROG} run {path} --budget {store.meta().get('budget') or '30m'}{_app_suffix(args)}"
 
@@ -233,7 +233,7 @@ def _rearm_hint(store: MemoStore, path: str, args: argparse.Namespace) -> str:
 def _dag_note(store: MemoStore, state: RunState) -> str:
     """The caveat on an all-DONE run whose ``main`` hasn't reached its end yet.
 
-    Every launched task can be DONE while the DAG still has stages to go — the last tick suspended at a ``Pending`` rather than returning. Both read "done" from the records alone, and mistaking one for the other is how a run sits finished-looking with a publish step never executed.
+    Every launched task can be DONE while the DAG still has stages to go — the last tick suspended at a ``Pending`` rather than returning. Both read "done" from the records alone, and mistaking one for the other leaves a run that looks finished with a publish step never executed.
     """
     if state != RunState.DONE or store.dag_complete() is not False:
         return ""
@@ -245,7 +245,7 @@ def _dag_note(store: MemoStore, state: RunState) -> str:
 def _numerics_moved(records: list[dict]) -> tuple[int, dict[str, tuple[tuple[str, ...], str]]]:
     """How many DONE results were computed under numerics packages that have since moved, and what moved.
 
-    Read-only and self-contained: each record carries the versions its worker ran under (:func:`mini.runs.compute_env`), so a view can answer this from the store alone — no import, no tick, no fingerprinting. Same comparison the driver makes on a memo hit; here it stays visible after the run, which is when someone is usually asking where a number came from. A package's recorded side is every version seen across the records — a sweep can straddle an upgrade — merged by :func:`mini.runs.merged_numerics_drift`.
+    Read-only and self-contained: each record holds the versions its worker ran under (:func:`mini.runs.compute_env`), so a view can answer this from the store alone — no import, no tick, no fingerprinting. Same comparison the driver makes on a memo hit; here it stays visible after the run, which is when someone is usually asking where a number came from. A package's recorded side is every version seen across the records — a sweep can straddle an upgrade — merged by :func:`mini.runs.merged_numerics_drift`.
     """
     drifts = [
         drift for rec in records if _rec_state(rec) == RunState.DONE and (drift := numerics_drift(rec.get("env")))
@@ -301,12 +301,12 @@ def _print_records(store: MemoStore, records: list[dict] | None = None) -> tuple
 
 
 def _launch_order(rec: dict) -> tuple:
-    """Sort records for display: launch order, so a sweep's stages read as stages (store order is hash order — a jumble for a human scanning 50 lines)."""
+    """Sort records for display: launch order, so a sweep's stages show as stages (store order is hash order — a jumble for a human scanning 50 lines)."""
     return (rec.get("started_at") or float("inf"), rec.get("fn") or "", rec["key"])
 
 
 def _worry(rec: dict, rates: dict[str, float]) -> str:
-    """The badge a RUNNING task's line carries, worst worry first (or nothing)."""
+    """The badge on a RUNNING task's line, worst worry first (or nothing)."""
     if stale_heartbeat(rec):
         return "  ⚠ stale — worker may be dead"
     if stale_progress(rec):  # emitting but not advancing: the wedge signature, not a dead worker
@@ -390,7 +390,7 @@ def _detected_upstreams(exp: Experiment, records: list[dict[str, Any]]) -> dict[
 def _stamp_lineage(exp: Experiment, store: MemoStore, args: argparse.Namespace) -> None:
     """Capture run-level lineage into meta at each wake (never fails a run).
 
-    The latest capture wins (edits re-run tasks, so the final code state is what produced the current results) while first-run breadcrumbs survive across wakes. Upstream experiments are the declared ones (``Experiment.deps``) plus the ones *detected* from the refs this run's tasks resolved; each is snapshotted from its own stored lineage, so a run records exactly which A its inputs came from.
+    The latest capture wins (edits re-run tasks, so the final code state produced the current results) while first-run breadcrumbs survive across wakes. Upstream experiments are the declared ones (``Experiment.deps``) plus the ones *detected* from the refs this run's tasks resolved; each is snapshotted from its own stored lineage, so a run records which A its inputs came from.
     """
     from mini.lineage import merge_run_lineage, run_lineage, upstream_snapshot
 
@@ -628,7 +628,7 @@ def _metric_trouble(rec: dict) -> str | None:
 
     Records keep the latest value of each metric plus the movement the worker measured over trailing windows, so this is a check rather than an eyeball.
 
-    Which way is *wrong* is settled at the worker, from the job's own ``expect_metrics`` declaration — nothing here matches on metric names, because a name can't tell you whether a number is meant to climb. A metric with no declared direction still reports its movement (``metrics_delta``); it just never lands here.
+    Which way is *wrong* is settled at the worker, from the job's own ``expect_metrics`` declaration — nothing here matches on metric names, because a name can't tell you whether a number is meant to climb. A metric with no declared direction still reports its movement (``metrics_delta``); it just never appears here.
     """
     if nonfinite := rec.get("metrics_nonfinite"):
         return f"{', '.join(nonfinite)} is not finite — the run has diverged"
@@ -643,7 +643,7 @@ def _metric_trouble(rec: dict) -> str | None:
 def _attention_cause(rec: dict, rates: dict[str, float] | None = None) -> str | None:
     """Why this task needs a look, or ``None`` if it looks healthy.
 
-    Doubles as the grouping label, which is what collapses a homogeneous mass failure (30 identical OOMs → one line) while keeping distinct causes apart. Ordered by how much it costs to be wrong: terminal first, then liveness, then the softer deviation-from-expected signals.
+    Doubles as the grouping label, which collapses a homogeneous mass failure (30 identical OOMs → one line) while keeping distinct causes apart. Ordered by how much it costs to be wrong: terminal first, then liveness, then the softer deviation-from-expected signals.
     """
     if _rec_state(rec) in (RunState.FAILED, RunState.CANCELLED):
         return rec.get("error") or str(_rec_state(rec))
@@ -673,7 +673,7 @@ def _needs_attention(rec: dict, rates: dict[str, float] | None = None) -> bool:
 def _attention_groups(current: list[dict]) -> list[dict[str, Any]]:
     """Attention tasks grouped by ``(fn, state, cause)``, launch-ordered by first member.
 
-    Collapsing identical failures is what keeps a wide fan-out's mass failure legible — one ``30× train_one failed`` line instead of 30 near-identical ones, the difference between noise and a diagnosis. Each group keeps its first record (``sample``) and every key, so the caller can render a one-off in full (with its key) and a mass as a counted line.
+    Collapsing identical failures keeps a wide fan-out's mass failure legible — one ``30× train_one failed`` line instead of 30 near-identical ones, the difference between noise and a diagnosis. Each group keeps its first record (``sample``) and every key, so the caller can render a one-off in full (with its key) and a mass as a counted line.
     """
     groups: dict[tuple, dict[str, Any]] = {}
     keys: dict[tuple, list[str]] = {}
@@ -730,7 +730,7 @@ def _budget_json(meta: dict[str, Any]) -> dict[str, Any] | None:
 def _brief_json(
     name: str, args: argparse.Namespace, state: RunState, store: MemoStore, current: list[dict], stale: list[dict]
 ) -> dict[str, Any]:
-    """The compact ``--brief`` twin of :func:`_status_json` (also ``watch --json``'s summary): aggregate state, counts by state, and *only* the tasks needing attention — a sweep's healthy lines carry no signal a monitor acts on, and on a big fan-out they dominate the payload. Field names are a stable contract: change additively only."""
+    """The compact ``--brief`` twin of :func:`_status_json` (also ``watch --json``'s summary): aggregate state, counts by state, and *only* the tasks needing attention — a sweep's healthy lines hold no signal a monitor acts on, and on a big fan-out they dominate the payload. Field names are a stable contract: change additively only."""
     out: dict[str, Any] = {
         "experiment": name,
         "app": _resolve_app(name, args),
@@ -929,7 +929,7 @@ def _summarized(value: list | tuple) -> str | None:
 
     This is the bulk the abbreviated view exists for, and a head of three floats out of hundreds answers almost nothing about it: not where the run ended, not whether it spiked, not what the best epoch reached. First and last, any interior extreme, and the mean and spread answer those in less width.
 
-    These numbers are rounded, which nothing else here is. The length floor is what contains that: a sequence short enough for the view to print in full still prints in full, and exact. Only one already losing most of itself to the elision trades the rest for a summary — so the choice is between three exact elements out of a hundred and a rounded account of all hundred, and it is the second that tells you what the run did. ``--full`` has the originals.
+    These numbers are rounded, which nothing else here is. The length floor limits that: a sequence short enough for the view to print in full still prints in full, unrounded. Only one already losing most of itself to the elision trades the rest for a summary — so the choice is between three unrounded elements out of a hundred and a rounded account of all hundred, and it is the second that tells you what the run did. ``--full`` has the originals.
     """
     if len(value) <= _STATS_MIN:
         return None  # short enough that a head shows most of it, and a summary would be the longer line
@@ -975,7 +975,7 @@ def _stats(value: list | tuple) -> str:
 def _abbreviated(value: Any, depth: int = 0) -> str:
     """A one-line rendering of *value* with its bulk elided — for reading, not parsing.
 
-    Containers are walked so their shape survives: a mapping keeps every key, and a sequence keeps its first few elements plus a count of the rest — or, once it is long and numeric, :func:`_summarized` statistics over the whole of it. Dataclasses walk as their fields, which is what keeps an :class:`~mini.store.Artifact` tree from printing every child. Scalars are never rounded or reformatted — an abbreviated number that read as exact would be worse than no number at all.
+    Containers are walked so their shape survives: a mapping keeps every key, and a sequence keeps its first few elements plus a count of the rest — or, once it is long and numeric, :func:`_summarized` statistics over the whole of it. Dataclasses walk as their fields, which keeps an :class:`~mini.store.Artifact` tree from printing every child. Scalars are never rounded or reformatted — an abbreviated number that looked precise would be worse than no number at all.
     """
     if depth > _MAX_DEPTH:
         return "…"
@@ -1061,7 +1061,7 @@ def _attempt_delta(prev: dict, cur: dict) -> str:
 def _exec_env_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     """Aggregate the per-task execution environments a run actually ran on.
 
-    Each settled task carries an ``env`` (see :func:`mini.runs.compute_env`); this rolls the fan-out up into the distinct GPUs / regions / clouds / hosts and the number of Modal containers, plus the summed execution wall time — the "what did this run *on*" companion to the driver-side lineage.
+    Each settled task has an ``env`` (see :func:`mini.runs.compute_env`); this rolls the fan-out up into the distinct GPUs / regions / clouds / hosts and the number of Modal containers, plus the summed execution wall time — the "what did this run *on*" companion to the driver-side lineage.
     """
     # env field -> the distinct values seen across tasks (each rolled up below).
     seen: dict[str, set[str]] = {k: set() for k in ("gpu", "region", "cloud", "host", "modal_task_id")}

@@ -142,7 +142,7 @@ class StaleWriteError(RuntimeError):
 class Artifact:
     """A small, location-free handle to immutable bytes in a :class:`Store`.
 
-    It carries enough to *resolve* the bytes (``sha256``) and to *serve* them (``name`` carries the extension; ``media_type`` overrides the guess) without carrying *where* they live — which is what lets it pickle durably into a result and fingerprint a downstream step by content rather than path.
+    It holds enough to *resolve* the bytes (``sha256``) and to *serve* them (``name`` includes the extension; ``media_type`` overrides the guess) without recording *where* they live, so it can pickle durably into a result and fingerprint a downstream step by content rather than path.
 
     ``kind='tree'`` is a manifest: ``children`` are themselves artifacts (each its own blob), so a directory of many small files dedups per-file and resolves one child without pulling the set. A tree's own ``sha256`` hashes its manifest, so two identical directories still coincide.
     """
@@ -378,7 +378,7 @@ class Store(ABC):
     def put(self, data: bytes | Path, *, name: str) -> Artifact:
         """Store *data* (bytes, a file, or a directory) and return its handle.
 
-        A directory becomes a ``tree`` artifact: each file is stored as its own blob and the returned handle carries the manifest. ``name`` is the logical name (carry the extension — it sets the served media type).
+        A directory becomes a ``tree`` artifact: each file is stored as its own blob and the returned handle holds the manifest. ``name`` is the logical name (include the extension — it sets the served media type).
 
         Declares a watchdog phase for the upload, sized from the payload, so a step that checkpoints after its last training step isn't mistaken for a wedge (see :func:`_transfer_budget_s`).
         """
@@ -418,7 +418,7 @@ class Store(ABC):
 
         For a ``file`` artifact *dest* is the destination file; for a ``tree`` it's the destination directory, and the children are prefetched in one batch (the per-op latency of a remote backend is paid once, not per child).
 
-        Declares a watchdog phase for the download, sized from the handle, so a step that pulls a large artifact mid-run isn't mistaken for a wedge. The recursive child calls land on pool threads, which don't carry the job context — so the one phase opened here covers the whole tree, which is what its ``art.size`` budget is sized for.
+        Declares a watchdog phase for the download, sized from the handle, so a step that pulls a large artifact mid-run isn't mistaken for a wedge. The recursive child calls run on pool threads, which don't have the job context, so the one phase opened here covers the whole tree; its ``art.size`` budget is sized for that.
         """
         dest = Path(dest)
         with blocking_phase(f"get {art.name}", _transfer_budget_s(art.size)):
@@ -532,9 +532,9 @@ def _spill(data: bytes) -> Generator[Path]:
 
 
 def store_root_for(data_dir: Path | str) -> Path:
-    """The project-scoped store root that sits beside an experiment's *data_dir*.
+    """The project-scoped store root beside an experiment's *data_dir*.
 
-    A volume path is ``<data_root>/<experiment>``, so its parent is the project root and ``<parent>/store`` is shared by every experiment — content-addressed, so identical bytes coincide and a named ref handed off by one experiment resolves in another. Derived from the path (not the cwd), so a detached worker under its own cwd lands on the same store.
+    A volume path is ``<data_root>/<experiment>``, so its parent is the project root and ``<parent>/store`` is shared by every experiment — content-addressed, so identical bytes coincide and a named ref handed off by one experiment resolves in another. Derived from the path (not the cwd), so a detached worker under its own cwd finds the same store.
     """
     return Path(data_dir).parent / "store"
 
@@ -637,7 +637,7 @@ def publish_repo(*, profile: str | None | types.EllipsisType = ...) -> str | Non
 def modal_environment(*, profile: str | None | types.EllipsisType = ...) -> str | None:
     """The Modal Environment the run's control plane lives in, or ``None`` for Modal's default.
 
-    A Modal Environment is a namespace inside a workspace: apps, Dicts, Volumes and Secrets looked up by name resolve within it, so an experiment run under one Environment never sees another's memo records or Volume. It is what keeps a dev run of a production experiment name from reading production's memo state while writing its artifacts to the dev bucket — the same separation the storage pair gets, for the third store a run touches (see ``eng/environments.md``).
+    A Modal Environment is a namespace inside a workspace: apps, Dicts, Volumes and Secrets looked up by name resolve within it, so an experiment run under one Environment never sees another's memo records or Volume. That keeps a dev run of a production experiment name from reading production's memo state while writing its artifacts to the dev bucket — the same separation the storage pair gets, for the third store a run touches (see ``eng/environments.md``).
 
     Resolution mirrors :func:`store_bucket`: :data:`MODAL_ENVIRONMENT_ENV` first (Modal's own variable, so a shell or a container that already names one is followed), else ``[tool.mini] modal-environment`` under the same *profile* rules — the key is one of :data:`PROFILE_KEYS`, so a profile that leaves it out gets Modal's default rather than the base configuration's Environment. The Environment must exist (``modal environment create <name>``): lookups do not create one.
     """

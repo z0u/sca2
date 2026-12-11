@@ -62,7 +62,7 @@ def _project_root(start: Path | None = None) -> Path:
 def _git(root: Path, *args: str) -> str | None:
     """Run one ``git`` command under *root*; stripped stdout, or ``None`` on any failure.
 
-    Never raises — a missing git binary, a non-repo dir, or a non-zero exit all read as "unknown", so lineage capture degrades gracefully instead of taking a run down.
+    Never raises — a missing git binary, a non-repo dir, or a non-zero exit all count as "unknown", so lineage capture degrades gracefully instead of taking a run down.
     """
     if not shutil.which("git"):
         return None
@@ -109,7 +109,7 @@ def _git_worktree(root: Path, info: dict[str, Any]) -> None:
 def git_lineage(root: Path | str | None = None) -> dict[str, Any] | None:
     """The repository state a run was launched from, or ``None`` when it's not a git repo.
 
-    Captures sha + branch + tags-at-HEAD + ``describe`` + sanitized remotes + the last commit's subject/date, and — when the tree is dirty — the tracked-file diff (capped) and the list of untracked *paths* (names only; their contents may be huge or secret). This is the "recreate it exactly" half: a clean tree pins to a sha, a dirty one carries the delta on top of it.
+    Captures sha + branch + tags-at-HEAD + ``describe`` + sanitized remotes + the last commit's subject/date, and — when the tree is dirty — the tracked-file diff (capped) and the list of untracked *paths* (names only; their contents may be huge or secret). This is the "recreate it exactly" half: a clean tree pins to a sha, a dirty one adds the delta on top of it.
     """
     root = Path(root) if root else _project_root()
     sha = _git(root, "rev-parse", "HEAD")
@@ -257,7 +257,7 @@ def run_lineage(root: Path | str | None = None) -> dict[str, Any]:
 def merge_run_lineage(prev: dict[str, Any] | None, fresh: dict[str, Any]) -> dict[str, Any]:
     """Fold a *fresh* capture over *prev*, keeping first-run breadcrumbs.
 
-    A detached run is ticked over many wakes; the meaningful code state is the *latest* one (edits re-run tasks, so the final git state is what produced the current results), but the run's *start* and how many times it woke are worth keeping. Last-writer-wins on the snapshot, first-writer-wins on the origin. Already-captured upstreams survive a wake that didn't re-resolve them.
+    A detached run is ticked over many wakes; the meaningful code state is the *latest* one (edits re-run tasks, so the final git state produced the current results), but the run's *start* and how many times it woke are worth keeping. Last-writer-wins on the snapshot, first-writer-wins on the origin. Already-captured upstreams survive a wake that didn't re-resolve them.
     """
     merged = dict(fresh)
     if prev:
@@ -278,7 +278,7 @@ def merge_run_lineage(prev: dict[str, Any] | None, fresh: dict[str, Any]) -> dic
 def upstream_snapshot(name: str, meta: dict[str, Any]) -> dict[str, Any]:
     """A compact provenance record of an upstream experiment, for embedding downstream.
 
-    Given experiment *A*'s run *meta* (its stored ``lineage`` + Modal app ids), pull just enough to trace back to it — its name, code state, when it first ran, the GPU models its tasks ran on, and the Modal apps that produced it — so a report for *B* can prove which *A* it was built on without carrying *A*'s whole record.
+    Given experiment *A*'s run *meta* (its stored ``lineage`` + Modal app ids), pull just enough to trace back to it — its name, code state, when it first ran, the GPU models its tasks ran on, and the Modal apps that produced it — so a report for *B* can prove which *A* it was built on without copying *A*'s whole record.
     """
     lineage = meta.get("lineage") or {}
     git = lineage.get("git") or {}
