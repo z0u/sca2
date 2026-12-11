@@ -171,13 +171,13 @@ In a scored table, show at a glance what counts as good:
 
 ### Values over several runs
 
-Put a value over several runs in one cell with `mini.vis.spread(values)`. It writes the median with the maximum and minimum stacked small after it: 0.89⁰·⁹¹₀.₈₃ means median 0.89, max 0.91, min 0.83.
+Put a value over several runs in one cell with `mini.vis.spread(values)`. It writes the median, then the maximum and minimum small after it, as `0.89<sup>0.91</sup><sub>0.83</sub>` for median 0.89, max 0.91, min 0.83. The tags go inside spans with the `spread` classes from `docs/report.css`, which stack the `<sup>` over the `<sub>`, so each cell takes no more height than a plain number.
 
 - The bounds are plain values, never offsets from the median.
 - They replace a "range" column, or "0.83 to 0.91" beside the value.
 - A single run in the same column goes through `spread(x)` too, so it lines up with the medians.
 - The `strong=` predicate bolds any of the three numbers that cross a threshold the claim rests on, such as a maximum spill past the criterion.
-- Explain the notation once per table in the caption with `spread_key()` ("Each value is median₍min₎⁽max⁾ over the runs.", drawn in the notation itself). `lead=` and the first argument adjust it. Don't add a sentence that describes the range.
+- Explain the notation once per table in the caption with `spread_key()` ("Each value is median, with max over min, over the runs", drawn in the same stacked notation). `lead=` and the first argument adjust it. Don't add a sentence that describes the range.
 
 Prose still quotes a range in words.
 
