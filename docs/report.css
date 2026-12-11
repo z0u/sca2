@@ -212,26 +212,6 @@ main.lit table th .dir {
     right: 0;
   }
 }
-
-/* A column of spreads lines its header up with the medians rather than with the bounds
- * box after them: the header gets the box's width (its margin plus its min-width at
- * 0.65em) as extra right padding. CSS can't select a column, so each position up to
- * twelve gets its own rule. */
-:is(
-  main.lit table:has(td:nth-child(2) .spread) tr > th:nth-child(2),
-  main.lit table:has(td:nth-child(3) .spread) tr > th:nth-child(3),
-  main.lit table:has(td:nth-child(4) .spread) tr > th:nth-child(4),
-  main.lit table:has(td:nth-child(5) .spread) tr > th:nth-child(5),
-  main.lit table:has(td:nth-child(6) .spread) tr > th:nth-child(6),
-  main.lit table:has(td:nth-child(7) .spread) tr > th:nth-child(7),
-  main.lit table:has(td:nth-child(8) .spread) tr > th:nth-child(8),
-  main.lit table:has(td:nth-child(9) .spread) tr > th:nth-child(9),
-  main.lit table:has(td:nth-child(10) .spread) tr > th:nth-child(10),
-  main.lit table:has(td:nth-child(11) .spread) tr > th:nth-child(11),
-  main.lit table:has(td:nth-child(12) .spread) tr > th:nth-child(12)
-).num {
-  padding-right: calc(var(--cell-pad-x, 0.8em) + (0.4em + 3em) * 0.65);
-}
 main.lit table tr.ref :is(th, td) {
   opacity: 0.65;
 }
@@ -449,11 +429,8 @@ main.lit details:not(:open) {
     margin-inline: auto;
   }
   /* Cell padding is the widest thing in a nine-column table once the words wrap. */
-  main.lit table {
-    --cell-pad-x: 0.35em;
-  }
   main.lit table :is(th, td) {
-    padding-inline: var(--cell-pad-x);
+    padding-inline: 0.35em;
   }
   /* The padding is narrower on paper, so the arrow hangs a little further out. */
   main.lit table th .dir {
