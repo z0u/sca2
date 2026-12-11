@@ -190,10 +190,47 @@ main.lit table .range {
   width: 0;
   direction: rtl;
 }
-/* A direction arrow (`mini.lit` wraps each ↑ and ↓ in `.dir`) ends a right-aligned
- * header with its stem, not its side bearing, on the column edge. */
+/* A direction arrow (`mini.lit` wraps each ↑ and ↓, and the space before it, in `.dir`)
+ * goes in the top-right corner of its header cell, in a light weight. It hangs into the
+ * right padding and the gap between columns, so the header's words still line up with
+ * the numbers below, and a header that wraps doesn't end its last line on an arrow.
+ * `top` matches the cell's top padding, so the arrow shares the first line. */
+main.lit table th:has(.dir) {
+  position: relative;
+}
 main.lit table th .dir {
-  margin-right: -0.45ex;
+  position: absolute;
+  top: 0.35em;
+  right: -0.35em;
+  font-weight: 200;
+  opacity: 0.8;
+}
+/* The last column has no gap after it, and on screen the table's scroll box would clip
+ * an arrow that hangs past the edge, so there the arrow stays inside the padding. */
+@media screen {
+  main.lit table th:last-child .dir {
+    right: 0;
+  }
+}
+
+/* A column of spreads lines its header up with the medians rather than with the bounds
+ * box after them: the header gets the box's width (its margin plus its min-width at
+ * 0.65em) as extra right padding. CSS can't select a column, so each position up to
+ * twelve gets its own rule. */
+:is(
+  main.lit table:has(td:nth-child(2) .spread) tr > th:nth-child(2),
+  main.lit table:has(td:nth-child(3) .spread) tr > th:nth-child(3),
+  main.lit table:has(td:nth-child(4) .spread) tr > th:nth-child(4),
+  main.lit table:has(td:nth-child(5) .spread) tr > th:nth-child(5),
+  main.lit table:has(td:nth-child(6) .spread) tr > th:nth-child(6),
+  main.lit table:has(td:nth-child(7) .spread) tr > th:nth-child(7),
+  main.lit table:has(td:nth-child(8) .spread) tr > th:nth-child(8),
+  main.lit table:has(td:nth-child(9) .spread) tr > th:nth-child(9),
+  main.lit table:has(td:nth-child(10) .spread) tr > th:nth-child(10),
+  main.lit table:has(td:nth-child(11) .spread) tr > th:nth-child(11),
+  main.lit table:has(td:nth-child(12) .spread) tr > th:nth-child(12)
+).num {
+  padding-right: calc(var(--cell-pad-x, 0.8em) + (0.4em + 3em) * 0.65);
 }
 main.lit table tr.ref :is(th, td) {
   opacity: 0.65;
@@ -412,8 +449,15 @@ main.lit details:not(:open) {
     margin-inline: auto;
   }
   /* Cell padding is the widest thing in a nine-column table once the words wrap. */
+  main.lit table {
+    --cell-pad-x: 0.35em;
+  }
   main.lit table :is(th, td) {
-    padding-inline: 0.35em;
+    padding-inline: var(--cell-pad-x);
+  }
+  /* The padding is narrower on paper, so the arrow hangs a little further out. */
+  main.lit table th .dir {
+    right: -0.6em;
   }
   /* A value and its spread, `0.023 ±0.004`, each read as one number. Keep the parts
    * whole and let the break fall between them when a column is tight. */

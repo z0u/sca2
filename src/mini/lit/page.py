@@ -167,10 +167,10 @@ _ARROW = re.compile(r"(?:(?<=[^\s>]) )?([↑↓])(?![^<]*>)")
 
 
 def hold_arrows(html: str) -> str:
-    """Join each ↑ or ↓ to the word before it with a no-break space, so a column header such as "removal ↑" never wraps with the arrow alone on its last line, and wrap the arrow in a ``dir`` span for the stylesheet. Code blocks and attribute values are left as they are."""
+    """Wrap each ↑ or ↓ in a ``dir`` span for the stylesheet, with the space before it inside the span as a no-break space. In prose the arrow then holds to the word before it, so "removal ↑" never wraps with the arrow alone; in a table header the stylesheet lifts the span, space and all, into the top-right corner of the cell. Code blocks and attribute values are left as they are."""
 
     def hold(m: re.Match[str]) -> str:
-        return ("\u00a0" if m[0][0] == " " else "") + f'<span class="dir">{m[1]}</span>'
+        return f'<span class="dir">{"\u00a0" if m[0][0] == " " else ""}{m[1]}</span>'
 
     parts = _PRE.split(html)
     return "".join(p if i % 2 else _ARROW.sub(hold, p) for i, p in enumerate(parts))
