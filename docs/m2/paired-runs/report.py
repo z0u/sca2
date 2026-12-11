@@ -512,7 +512,7 @@ def end_table() -> str:
         ])  # fmt: skip
     ths = "".join(f"<th{' class=num' if i > 1 else ''}>{h}</th>" for i, h in enumerate(head))
     body = "".join("<tr>" + "".join(f"<td{' class=num' if i > 1 else ''}>{c}</td>" for i, c in enumerate(r)) + "</tr>" for r in rows)  # fmt: skip
-    table = f'<table class="report-table dense"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(
         table,
         caption="""

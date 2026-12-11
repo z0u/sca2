@@ -1,43 +1,31 @@
 # Exemplar: an explanation
 
-From the companion notes written during ex-2.2.21, answering questions from the margins of a preview draft. It is a reply to a reader and not a report, so it has no verdicts or figures.
+From the D2.2 post, [Anchoring and removing an inferred concept in a transformer](../../../../references/d2.2-anchoring-and-removing-inferred-concept.md) (LessWrong, 2026-11-30). Two passages: a picture of how the training terms work together over time, and an argument from what we saw to the circuit behind it.
 
-## The text
+## A picture of a process
 
-> **A picture to start from**
+> Picture it like this: Before the network has learned anything, everything is pushed away from the anchor dimension $e_1$. As it starts to organize the concepts for itself, some (labeled) concepts are softly pulled toward $e_1$. As they strengthen, the pull is sharpened to focus on only the most relevant positions. The push that kept the axis clear is gradually reduced, especially in the later slices where the anchored concept forms, so it doesn't work against the pull as training settles.
+
+**One picture, in time order.** The section before it gives each schedule with its numbers. This paragraph retells them as one story with a beginning, middle and end ("Before the network has learned anything", "As it starts", "As they strengthen"), so a reader who skimmed the numbers still knows what the schedules are for.
+
+**Plain verbs for what each term does.** Pushed away, softly pulled, sharpened, gradually reduced. No symbols, and no names of statistics. Each sentence says what changes and when.
+
+**The reason comes last, and briefly.** "so it doesn't work against the pull as training settles" gives the one reason a reader needs, in the sentence it belongs to.
+
+## From an observation to a mechanism
+
+> The progression between "fits difference" and "doesn't fit" is there in both models, as an arc on the hypersphere.So something that correlates with the op is strongly present at the answer positions by default, and the *anchor* and *anti-subspace* terms accentuate it by stretching the arc.
 >
-> Most of the questions on the preview page come back to one idea, so here it is first.
+> We had thought we were anchoring "an operation". **But this can't be the op**: if it was, it should be used by the example equations to compute *their* answers, and they showed no alignment upstream of their answer-predictors (`=`). Instead, we think the anchor found the *evidence for* the op. The circuit seems to be: **1.** Early blocks tag the example answers as matching `difference` (or not); **2.** Later blocks read that tag when calculating the answer to the query equation. We tested this by specifically inhibiting the reader of this feature at the query `=` in later blocks, and confirmed that it accounts for most of the erasure. There was some variation: the key reader block was always after block 1, but it can be any of block 2, 3, or 4. The circuit was always there, in that general shape.
 >
-> The model reads a context left to right. At each position it holds a *state*, and the only job of that state, as far as training is concerned, is to predict the next token. So:
->
-> - the state at the query `=` predicts the query answer, a color;
-> - the state at the query answer predicts the line break, which is always next and so costs nothing to get right;
-> - the state at an example answer predicts the comma, which is just as easy.
->
-> The anchor asks a labelled context to put the op on e₁ somewhere along the context, and lets the context choose where. A state whose prediction is trivial has lots of room to spare, and the answer positions are also where the examples have shown the most evidence about the op. So the answers are the cheapest place to put it. I think that is why the pull settled there.
->
-> The catch is what an edit can reach. The query answer comes after the answer has been predicted, so editing it can never change that answer. The example answers come before the query, and the query can attend to them, so editing them could.
+> Assuming that later blocks read evidence for the op from the example answers $y$, then the edit should only affect the parts of the network that logically depend on that information, proportional to the strength of the evidence. And indeed, on `difference` prompts the edit only increased the surprisal at the answer-predictors `=`, more so for later equations and especially in the query, where the context contains the most evidence. Operands and symbols were barely affected. From the second example on, the edited model moved most of the way to a model trained without `difference` (like *retrained* above). But at the answer-predictor in the first example, there is no evidence yet; there, the edited model kept its prior guess (no increase in surprisal).
 
-**One picture first.** Several questions shared one idea, so the idea comes before any of them. The picture is the mechanism in everyday words (each state predicts the next token), and everything after follows from it. A report's "Why this experiment" can open the same way.
+**The observation first, then what it means.** The first paragraph says what both models show (an arc) and what the anchor added (it stretched the arc). Only then does the text interpret it.
 
-**Small steps joined by "So".** Each sentence takes one step from the one before. The list spells out the picture for three positions, so the reader can check it, and "So the answers are the cheapest place" then follows without a leap.
+**A belief corrected in the open.** "We had thought we were anchoring 'an operation'" tells the reader what we expected, and the next sentence gives the reason it can't be so: if the anchored feature were the op, the examples would use it too, and they don't. The reader sees the argument, so they can check it.
 
-**Interpretation, with how sure we are.** "I think that is why the pull settled there" offers a reading and says how firmly it is held. That is calibrated interpretation, and a report may do it.
+**How sure we are, stated once.** "We think the anchor found the evidence for the op" and "The circuit seems to be" mark this as an interpretation, and the next sentence says what was done to test it. The variation between runs is reported plainly ("can be any of block 2, 3, or 4") and then put in proportion ("always there, in that general shape").
 
-**What follows for the edit.** The last paragraph turns the picture into a consequence for the thing we care about (what an edit can change), as a statement about what is possible ("so editing them could"). It stops short of saying what we will do about it.
+**A prediction, then the data.** The last paragraph says what the mechanism implies ("the edit should only affect the parts of the network that logically depend on that information") before saying what was measured ("And indeed..."). The one place the data departs from a naive reading (the first example, where there is no evidence yet) gets its own sentence, with the reason.
 
-> "Wouldn't it be weird if `=` encoded the op, when what it predicts is a color?" Not weird, but it depends on depth, and I think your hunch about the query attending back is right.
->
-> To predict the color, the state at the query `=` needs the operands and the op. It gets them by attending to earlier positions, block by block. So partway up the stack it plausibly holds the op in *some* direction, and by the last block it has turned into "which color", which is what it is graded on. What we measured is narrower: whether the op sits on e₁ at the query `=`. On the whole-line arm it never does, at any slice (at most 0.07).
->
-> [...] On the whole-line arm the example answers build up to about 0.5 by block 2 and fade a little after, while the query answer keeps climbing to 0.91. So the op is on e₁ at the example answers in the middle of the stack, where the query can read it.
->
-> The suppression pass fits that story without proving it. An edit at the query `=` does nothing on the whole-line arm, while an edit at every position takes off a third of the way to the null. Something other than the query `=` carries the op to the answer, and the example answers are the obvious suspect.
-
-**The answer first, then the reasons.** "Not weird, but it depends on depth" answers the question in its first words, and the paragraphs after it are the reasons.
-
-**The story kept apart from the measurement.** "What we measured is narrower" marks the line between what the model plausibly does and what the experiment checked. A reader can then tell which sentences rest on data.
-
-**Few numbers, each doing a job.** A number appears where the argument turns on it (0.07 says "never"; 0.5 and 0.91 show the two positions going different ways) and in parentheses when it only backs up a word.
-
-**"Fits without proving."** The last paragraph says how far the evidence goes before saying what it suggests. That is the confidence level a discussion section should state for each reading.
+**Short numbered steps for a circuit.** Inline bold markers (**1.**, **2.**) keep a two-step circuit in one sentence. The bold on "But this can't be the op" and "evidence for" suits a blog post; reports leave emphasis out (see the `writing` skill).

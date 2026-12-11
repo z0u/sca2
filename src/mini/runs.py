@@ -59,7 +59,7 @@ def data_root() -> Path:
 def experiments_root() -> Path:
     """Where local experiment state lives for the active storage profile: one ``<name>/`` per experiment.
 
-    That is :func:`data_root` under the base configuration, and ``<data_root>/profiles/<profile>/`` under ``MINI_PROFILE``. A local run keeps its memo records in its experiment directory, so without the split a run made under one profile would read as already done under another: every task skips, nothing reaches that profile's bucket, and the report then finds nothing published. Modal keeps the two apart with the profile's Environment; this is the local counterpart. The local fallback store (``store/``) sits beside the experiments (:func:`~mini.store.store_root_for`), so it splits the same way.
+    That is :func:`data_root` under the base configuration, and ``<data_root>/profiles/<profile>/`` under ``MINI_PROFILE``. A local run keeps its memo records in its experiment directory, so without the split a run made under one profile would look already done under another: every task skips, nothing reaches that profile's bucket, and the report then finds nothing published. Modal keeps the two apart with the profile's Environment; this is the local counterpart. The local fallback store (``store/``) is beside the experiments (:func:`~mini.store.store_root_for`), so it splits the same way.
     """
     from mini.store import active_profile
 
@@ -186,7 +186,7 @@ def numerics_drift(
 ) -> dict[str, tuple[str, str]]:
     """Numerics packages that have moved since *env* was recorded: ``{name: (recorded, current)}``.
 
-    Detection only, and deliberately not evidence: folding versions into the memo key would invalidate every record in the project on an upgrade, to reproduce numbers we already have (`eng/determinism.md`). What this answers instead is the question a memo hit can't ask for itself — "was this result computed under the libraries I have now?" — so a run that straddles an upgrade can be said out loud rather than found later.
+    Detection only, and deliberately not evidence: folding versions into the memo key would invalidate every record in the project on an upgrade, to reproduce numbers we already have (`eng/determinism.md`). This answers instead the question a memo hit can't ask for itself — "was this result computed under the libraries I have now?" — so a run that straddles an upgrade can be said out loud rather than found later.
 
     *current* defaults to this process's own installed set, which on Modal is the driver's rather than the container's; the image is frozen from the same lock, so they agree unless something has been pinned apart deliberately. A package missing from either side is skipped: a record written before the version was captured, or a driver without the package installed, is an absence of evidence rather than evidence of a change.
     """
@@ -288,9 +288,9 @@ def in_declared_phase(rec: dict, now: float | None = None) -> bool:
 def stale_heartbeat(rec: dict, now: float | None = None) -> bool:
     """Is this RUNNING task's heartbeat suspiciously old — worker possibly dead?
 
-    Backend-agnostic and *display-only*: badges in ``status``/``watch`` use it to keep the human/agent-visible signal honest even where a backend liveness probe has a blind spot (#20). Settling stays with ``reap_dead``/ ``enforce_budget``; a queued record's heartbeat is just its launch stamp, so queued tasks are never stale (they get the ``⧖`` treatment instead).
+    Backend-agnostic and *display-only*: badges in ``status``/``watch`` use it to keep the human/agent-visible signal accurate even where a backend liveness probe has a blind spot (#20). Settling stays with ``reap_dead``/ ``enforce_budget``; a queued record's heartbeat is just its launch stamp, so queued tasks are never stale (they get the ``⧖`` treatment instead).
 
-    A task inside a declared blocking phase (:func:`in_declared_phase`) is never stale. Heartbeats ride on progress emissions, so a task whose whole body is store transfers — a publish step downloading its inputs and uploading one result — emits nothing for its entire run, and its heartbeat sits at ``started_at`` while everything is healthy. The span is what tells the two apart.
+    A task inside a declared blocking phase (:func:`in_declared_phase`) is never stale. Heartbeats ride on progress emissions, so a task whose whole body is store transfers — a publish step downloading its inputs and uploading one result — emits nothing for its entire run, and its heartbeat stays at ``started_at`` while everything is healthy. The span tells the two apart.
     """
     if rec.get("state") != RunState.RUNNING or is_queued(rec):
         return False
@@ -319,7 +319,7 @@ def stale_progress(rec: dict, now: float | None = None) -> bool:
 
     A task inside a declared blocking phase (:func:`in_declared_phase` — a checkpoint upload, a large pull) is not stale until that budget runs out. Same reasoning as the grace: the span has no steps to report and is healthy anyway.
 
-    A *recently closed* span counts too, via ``phase_at``. A task whose body is a run of consecutive transfers holds no deadline in the moments between them, so without this a poll landing in a gap sees a step frozen since ``started_at`` and calls a healthy worker wedged. Crossing a span boundary is evidence the task moved — not step-shaped, but movement — so it is measured against the same threshold as a step. It buys no more blindness than a step emission would: a task that closes a span and *then* wedges still trips once the threshold passes.
+    A *recently closed* span counts too, via ``phase_at``. A task whose body is a run of consecutive transfers holds no deadline in the moments between them, so without this a poll landing in a gap sees a step frozen since ``started_at`` and calls a healthy worker wedged. Crossing a span boundary is evidence the task moved — not step-shaped, but movement — so it is measured against the same threshold as a step. It adds no more blindness than a step emission would: a task that closes a span and *then* wedges still trips once the threshold passes.
     """
     age = progress_age(rec, now)
     if age is None:

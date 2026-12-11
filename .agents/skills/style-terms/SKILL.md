@@ -81,7 +81,7 @@ From the smallest unit to the largest. The in-context grammar (the [D2.2 pivot](
 
 - replacement op noise
 
-  Showing, in some examples, the answer another op would give in place of the answer under the true op, at a *replacement rate*. It spreads the posterior over ops, so it is what grades the stimulus. Distinguish it from a wrong answer drawn at random, which no op produces, and from *label noise*, which is the labeller's error and leaves the corpus as it is.
+  Showing, in some examples, the answer another op would give in place of the answer under the true op, at a *replacement rate*. It spreads the posterior over ops, so it grades the stimulus. Distinguish it from a wrong answer drawn at random, which no op produces, and from *label noise*, which is the labeller's error and leaves the corpus as it is.
 
 - window
 
@@ -127,9 +127,9 @@ From the smallest unit to the largest. The in-context grammar (the [D2.2 pivot](
 
 - s₂ (surprise-surprise)
 
-  A **per-token** statistic: a token's surprisal minus the entropy of the distribution that predicted it, over $\log |V|$ — how much more surprised the model was than it expected to be. Pooling is a separate choice made afterwards, and the statistic is linear in both parts, so the order doesn't matter (`sca.compute.evaluation.answer_calibration` means over the answer characters). What it buys over bare surprisal is that it nets out the surprise the model itself anticipated, so a genuinely unpredictable position doesn't count against a model that knew it was unpredictable.
+  A **per-token** statistic: a token's surprisal minus the entropy of the distribution that predicted it, over $\log |V|$ — how much more surprised the model was than it expected to be. Pooling is a separate choice made afterwards, and the statistic is linear in both parts, so the order doesn't matter (`sca.compute.evaluation.answer_calibration` means over the answer characters). Unlike bare surprisal, it nets out the surprise the model itself anticipated, so a truly unpredictable position doesn't count against a model that knew it was unpredictable.
 
-  It is zero in expectation under the model's _own_ distribution, which is what makes it a calibration statistic and not an accuracy one — a uniform model reads exactly 0 at every token, since its surprisal and its entropy are both $\log |V|$ whatever comes next. So s₂ alone says nothing about whether the model is any good; pair it with accuracy or surprisal unless competence is already established elsewhere.
+  It is zero in expectation under the model's _own_ distribution, so it measures calibration and not accuracy. A uniform model scores 0 at every token, since its surprisal and its entropy are both $\log |V|$ whatever comes next. So s₂ alone says nothing about whether the model is any good; pair it with accuracy or surprisal unless competence is already established elsewhere.
 
   Read the sign, and expect an asymmetric scale. Positive is confidently wrong and unbounded (surprisal has no ceiling); negative is a hedge the outcome didn't need, and is bounded by $-h/\log|V|$, so it stays shallow while the model is mostly confident. Measured over ex-2.1.1's captured rows: 80% of positions are negative but the median is −0.001, only 2% fall below −0.15, and the floor is −0.28 against a maximum of +6.2. Those deep-negative positions are overwhelmingly the first character of a word, where the model is unsure _which_ word but the character is shared across its candidates (`black + ` → `b`).
 

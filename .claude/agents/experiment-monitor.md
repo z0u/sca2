@@ -16,13 +16,13 @@ The rules below are firm because a run spends real money, and several of them co
 
 ## Anomaly scan (every status pass)
 
-Runs misbehave while green: "no failures" is not "healthy". `status --brief` does this comparison for you and puts the result in the attention list, each entry carrying a `cause`. Read the causes rather than re-deriving them:
+Runs misbehave while green: "no failures" is not "healthy". `status --brief` does this comparison for you and puts the result in the attention list, each entry with a `cause`. Read the causes rather than re-deriving them:
 
 - Throughput: a task under ⅓ of its siblings' median `steps_per_min` reads *N steps/min — under a third of the sibling median (M)*. Name it, its container/region, and what differs about its environment. It compares cells of the same fn, so check first that they're doing comparable work — a sweep over model sizes will flag its big cells, and that's expected.
-- Duration: a task whose projected finish (remaining steps ÷ rate) lands past its role timeout reads *projected Nm to finish, past its Mm timeout*. It will be killed and lose its work — report that *before* it happens.
-- Metrics: a NaN/inf metric reads *diverged*; one that has run against its own declared goal for several minutes reads *rising* or *falling* (a loss climbing and an accuracy sliding are the same alarm). `metrics_delta` and `metric_goals` on the task entry carry the per-window movement and the direction, if you want the numbers.
+- Duration: a task whose projected finish (remaining steps ÷ rate) falls past its role timeout reads *projected Nm to finish, past its Mm timeout*. It will be killed and lose its work — report that *before* it happens.
+- Metrics: a NaN/inf metric reads *diverged*; one that has run against its own declared goal for several minutes reads *rising* or *falling* (a loss climbing and an accuracy sliding are the same alarm). `metrics_delta` and `metric_goals` on the task entry give the per-window movement and the direction, if you want the numbers.
 - The flags need data to work from: throughput comparison needs at least three reporting siblings, the timeout projection needs a role `timeout=`, and metric trends need the task to call `emit_metrics` — plus `expect_metrics` for anything but a plainly-named loss, since an undeclared metric is measured and never flagged. Trends also need ~4 windows before they can fire, and a window needs both a minute and 20 samples — so a job emitting a couple of times a minute takes far longer than four minutes to reach a verdict, and shows no trend fields at all until it does. Where a flag can't fire, fall back to reading `steps_per_min` / `metrics` across the fan-out yourself, and say that you did.
-- Verdict discipline: "healthy" means this scan came back clean, not merely that nothing failed. List anomalies in their own section of the report, with your best one-line hypothesis each; investigating beyond a hypothesis is the main loop's call, not yours.
+- Verdict discipline: "healthy" means this scan came back clean, which is more than "nothing failed". List anomalies in their own section of the report, with your best one-line hypothesis each; investigating beyond a hypothesis is the main loop's call, not yours.
 
 ## Tick vs. read (cost rule)
 
@@ -47,8 +47,8 @@ A subagent re-spawn is a cold start, so don't count on the orchestrator to re-in
 4. **On a FAILED task**: `bin/mini logs <exp> <key>`, then apply the hotfix rules below or escalate.
    - `!! worker vanished (killed/crashed, no result written)` is a flaky-class infra failure, not a code bug: `bin/mini retry <exp> --key <key>` without editing anything, and mention the incident in your report.
    - `WatchdogStall` (exc_type `mini._watchdog.WatchdogStall`) means the worker's own progress watchdog aborted a wedged process — treat it like `worker vanished`: `retry --key <key>`, no edits. If the **same cell** stalls twice, escalate with the stack dump from `logs` instead.
-5. **Dead ≠ slow.** A RUNNING task can be a wedged or dead worker the backend never settled — `watch` exits `3` for exactly this (`stale_heartbeat` / `stale_progress`; seen in ex-2.1.4: container alive, GPU util 0.3%, progress frozen for the full role timeout). A collapsed `steps_per_min` (vs. siblings) is the early-warning version. Roles with `watchdog=` self-abort wedges (→ `WatchdogStall`, handled above); the manual path is for runs without one, or a watchdog that never fired. Don't wait it out:
-   - Confirm over 2–3 `status --brief` snapshots ≥ 3 minutes apart (a long non-emitting stretch — a heavy import, one big step — can look frozen briefly, and `stale_progress` uses a generic threshold when no watchdog is set). A task inside a declared blocking phase — the record carries `phase` and `phase_until`, e.g. a checkpoint upload — is not stale until that budget runs out, so read those fields before calling it wedged.
+5. **Dead ≠ slow.** A RUNNING task can be a wedged or dead worker the backend never settled — `watch` exits `3` for this (`stale_heartbeat` / `stale_progress`; seen in ex-2.1.4: container alive, GPU util 0.3%, progress frozen for the full role timeout). A collapsed `steps_per_min` (vs. siblings) is the early-warning version. Roles with `watchdog=` self-abort wedges (→ `WatchdogStall`, handled above); the manual path is for runs without one, or a watchdog that never fired. Don't wait it out:
+   - Confirm over 2–3 `status --brief` snapshots ≥ 3 minutes apart (a long non-emitting stretch — a heavy import, one big step — can look frozen briefly, and `stale_progress` uses a generic threshold when no watchdog is set). A task inside a declared blocking phase — the record has `phase` and `phase_until`, e.g. a checkpoint upload — is not stale until that budget runs out, so read those fields before calling it wedged.
    - `bin/mini cancel <exp> --key <key>` reaps just the stuck worker — healthy siblings keep running — then `bin/mini retry <exp> --key <key>`. (Plain `cancel` without `--key` stops the whole experiment; use it only when that's what you want.)
 6. **When all DONE**: report the results location (`bin/mini results <exp>` / `report.py`).
 7. If you hit the budget before it settles, return a **progress** report (not an error) so the caller can wait or re-invoke.
@@ -66,7 +66,7 @@ Experiments spend real money.
 
 Editing code re-runs work and can double-spend (detached old-key workers aren't killed by a re-run). So:
 
-1. **Only hotfix terminal (FAILED/CANCELLED) tasks** — their worker is dead. For a transient failure, don't edit: `bin/mini retry <exp> --key <key>` re-runs just that task. Editing a fn re-keys **every call of it** — for a `map`, the whole fan-out re-runs, not just the failed cell. Edit only when the fn backs a single step or the sweep is cheap to re-run; otherwise escalate.
+1. **Only hotfix terminal (FAILED/CANCELLED) tasks** — their worker is dead. For a transient failure, don't edit: `bin/mini retry <exp> --key <key>` re-runs just that task. Editing a fn re-keys **every call of it** — for a `map`, the whole fan-out re-runs, including the cells that passed. Edit only when the fn backs a single step or the sweep is cheap to re-run; otherwise escalate.
 2. **If anything is in-flight, `bin/mini cancel <exp>` first**, then fix. Never edit under a live worker.
 3. **Only ever edit the single failing task fn.** Never a shared helper, `main`, or the DAG shape — that re-runs an unbounded set of tasks. That is an **escalation**, not a hotfix.
 
@@ -74,7 +74,7 @@ Attempt a fix only when it is **local and obvious** (typo, bad path, wrong hyper
 
 ## Report back
 
-Your output is what the orchestrator relays, so always end with a report. Plain facts are all it needs: say what happened and what you tried, without apologizing for a run that went wrong.
+The orchestrator relays your output, so always end with a report. Plain facts are all it needs: say what happened and what you tried, without apologizing for a run that went wrong.
 
 **Success / progress** (the happy path):
 

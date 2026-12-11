@@ -107,7 +107,7 @@ def rotated(inner: optax.GradientTransformation, basis: np.ndarray) -> optax.Gra
     up-projection) are rotated on their input axis; matrices that write it (the two down-projections) on their
     output axis; gains and the optimizer's other state are left alone. The weight normalization after each step is
     rotation-invariant, so nothing else changes. Applied to an optimizer with no privileged basis (`pooled_adam`,
-    Muon, SGD) it changes nothing, which is what the tests check.
+    Muon, SGD) it changes nothing, and the tests check that.
     """
     R = jnp.asarray(basis, dtype=jnp.float32)
 

@@ -467,7 +467,7 @@ def results_row(title: str, cond: str, iv: str) -> str:
 
 
 results_table = f"""
-<div class="report-table-scroll"><table class="report-table">
+<table>
   <thead><tr>
     <th>condition, intervention</th>
     <th class="num">clean red acc</th>
@@ -479,7 +479,7 @@ results_table = f"""
     <th class="num">off-vocab, red</th>
   </tr></thead>
   <tbody>{"".join(results_row(t, c, iv) for t, (c, iv) in results_rows.items())}</tbody>
-</table></div>
+</table>
 """
 results_caption = f"""
 Removal and selectivity by arm. Each value is the seed mean, with the seed range in parentheses. Accuracy is exact match on the answer token; damage is the clean answer probability minus the intervened one, in probability units; the deficit is clean accuracy minus intervened accuracy on non-red lines. Off-vocab is the mass outside the color vocabulary on red lines. Bold marks a value inside its gate: red accuracy at or below {ex.RED_ACC_GATE:g} (H1, and H5 for <code>ablate</code>), non-red deficit at or below {ex.TASK_GATE:g} (H2, H5). The arms and the un-anchored row have no gate and are shown for the comparisons the sections below read.
@@ -787,10 +787,10 @@ h4_rows = "".join(
     for s in range(len(SLICE_NAMES))
 )
 h4_table = f"""
-<div class="report-table-scroll"><table class="report-table">
+<table>
   <thead><tr><th>slice</th>{"".join(f"<th class='num'>{p}</th>" for p in POS_NAMES)}</tr></thead>
   <tbody>{h4_rows}</tbody>
-</table></div>
+</table>
 """
 h4_caption = f"""
 The write over the bound, per site: the seed-mean {ex.WRITE_QUANTILE}th-percentile non-red write under the primary intervention divided by the seed-mean bound. The embedding row is the identity check. Bold marks a ratio at or below the H4 tolerance of {ex.WRITE_TOLERANCE:g}.
@@ -1004,10 +1004,10 @@ def posthoc_table(site: str) -> str:
         for f in ex.POSTHOC
     )
     return f"""
-    <div class="report-table-scroll"><table class="report-table">
+    <table>
       <thead><tr><th>fit, at {site}</th>{"".join(f"<th class='num'>{SLICE_NAMES[s]}</th>" for s in ex.SLICES)}</tr></thead>
       <tbody>{rows}</tbody>
-    </table></div>
+    </table>
     """
 
 
@@ -1139,13 +1139,13 @@ def e5_row(iv: str) -> str:
 
 
 e5_table = f"""
-<div class="report-table-scroll"><table class="report-table">
+<table>
   <thead>
     <tr><th rowspan="2">arm</th><th rowspan="2">writes at</th><th colspan="3">non-red lines</th><th colspan="3">red lines</th></tr>
     <tr>{"".join("<th class='num'>summed write</th><th class='num'>displacement</th><th class='num'>ratio</th>" for _ in range(2))}</tr>
   </thead>
   <tbody>{"".join(e5_row(iv) for iv in E5_ARMS)}</tbody>
-</table></div>
+</table>
 """
 e5_caption = """
 Readout displacement against the summed prompt write (E5). Seed means, in radians. Summed write: over the four prompt positions and every edited slice. Displacement: how far the `=` state at the last slice moved from its clean position. Ratio: the mean across seeds of the per-seed ratio of the two.
@@ -1174,13 +1174,13 @@ def e6_row(s: int) -> str:
 
 
 e6_table = f"""
-<div class="report-table-scroll"><table class="report-table">
+<table>
   <thead>
     <tr><th rowspan="2">slice</th><th colspan="6">at op1, decoding op1</th><th colspan="6">at op2, decoding op2</th></tr>
     <tr>{"".join(f"<th class='num'>{g} Δ{c}</th>" for _ in range(2) for g in ("red", "non-red") for c in "RGB")}</tr>
   </thead>
   <tbody>{"".join(e6_row(s) for s in range(len(SLICE_NAMES)))}</tbody>
-</table></div>
+</table>
 """
 e6_caption = """
 The decoded write (E6): the seed-mean change in the ridge-decoded RGB of the operand at its own position, edited state minus arriving state, under the primary intervention, on red lines and on non-red lines. A probe read on an edited state is an extrapolation, so the numbers are a direction of change in color units rather than a calibrated color.

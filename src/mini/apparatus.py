@@ -141,7 +141,7 @@ class Apparatus(ABC, Generic[V]):
     def w(self, **kwargs: Any) -> Apparatus:
         """Return a variant with backend-native options applied (e.g. ``gpu='L4'``).
 
-        Role resolution calls this to specialise one base apparatus per role. The default ignores all options and returns ``self``: a local backend has no extra knobs, so a role table written for Modal still loads locally. ``ModalApparatus`` overrides this to merge ``@function`` kwargs.
+        Role resolution calls this to specialise one base apparatus per role. The default ignores all options and returns ``self``: a local backend has no extra settings, so a role table written for Modal still loads locally. ``ModalApparatus`` overrides this to merge ``@function`` kwargs.
         """
         return self
 
@@ -161,7 +161,7 @@ class Apparatus(ABC, Generic[V]):
     def store(self) -> Store:
         """Return the content-addressed artifact :class:`~mini.store.Store` for this backend.
 
-        Distinct from :meth:`memo_store` (the per-experiment control plane): the artifact store is **project-scoped**, so blobs and named refs are shared across experiments — content-addressed, so identical bytes coincide. The default sits a ``store/`` beside the experiment's volume (the project root); ``ModalApparatus`` overrides it to read blobs back off the Volume. Both the apparatus (here, for reports) and the worker enter this around a step, so ``mini.store.put`` / ``get`` resolve against the same store.
+        Distinct from :meth:`memo_store` (the per-experiment control plane): the artifact store is **project-scoped**, so blobs and named refs are shared across experiments — content-addressed, so identical bytes coincide. The default puts a ``store/`` beside the experiment's volume (the project root); ``ModalApparatus`` overrides it to read blobs back off the Volume. Both the apparatus (here, for reports) and the worker enter this around a step, so ``mini.store.put`` / ``get`` resolve against the same store.
         """
         from mini.store import store_for, store_root_for
 

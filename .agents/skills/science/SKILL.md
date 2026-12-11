@@ -48,7 +48,7 @@ flowchart TD
 
 **Preregistration**, only when the shape calls for it (a survey takes this branch too). The inception review has already checked the assumptions, so the skeleton goes to the style review and then to the human on paper. If they ask for changes, the update goes back through the assumptions review. Their OK freezes the hypotheses.
 
-**Execution.** Run the experiment (the `mi-ni` skill), then write the report into the same file. Each round is a claims review and a style review, and when the rounds converge, a readability pass by an outside model (below), and then the human reviews the report on paper; their marks start another round until they're happy. The interpretation (the index under the lede, and the discussion) is the part the human most wants a hand in, and the part most likely to claim too much. So in a preregistered report, write the result sections first and send them for a paper round before writing the discussion. An exploratory report can be drafted whole in the first pass, though split it the same way if the results surprise you. Then finalize: resolve every `Open decision` box, publish (the `mi-ni` skill), and merge.
+**Execution.** Run the experiment (the `mi-ni` skill), then write the report into the same file. Each round is a claims review and a style review, and when the rounds converge, a readability pass by an outside model (below), and then the human reviews the report on paper; their marks start another round until they're happy. The human most wants a hand in the interpretation (the index under the lede, and the discussion), and it is the part most likely to claim too much. So in a preregistered report, write the result sections first and send them for a paper round before writing the discussion. An exploratory report can be drafted whole in the first pass, though split it the same way if the results surprise you. Then finalize: resolve every `Open decision` box, publish (the `mi-ni` skill), and merge.
 
 ## Choosing a shape
 
@@ -65,7 +65,7 @@ Most of our questions are best answered by a short exploratory report. It is qui
 
 Propose a preregistration if you think it is more appropriate. It suits a claim that has to stand without the reader trusting how we chose to look at the data: a result a deliverable will rest on, an operating point to confirm at fresh seeds before it is quoted, or a costly run where a frozen plan keeps us from reading the results to suit. A survey is the preregistered shape for choosing an operating point in a space too large to give every point a hypothesis.
 
-An exploratory result is as solid as its data, and the report says how sure we are. What it lacks is a prediction made in advance, so if a later design leans on it heavily, a preregistered confirmation settles it.
+An exploratory result is as solid as its data, and the report says how sure we are. It lacks a prediction made in advance, so if a later design leans on it heavily, a preregistered confirmation settles it.
 
 An exploratory report may still set a bar before the runs, such as what counts as doing about as well as the recipe. Write each part of it down with the number it reads and when: a mean or the whole interval, and a count at the end or at any checkpoint. Otherwise a pass can turn on the reading, as `level 0.17` did in the flat-anti experiment. A condition added after the first results have been read is scored against the same bar, and the report says it was chosen afterwards, on the same seeds, and how close its pass was.
 
@@ -91,7 +91,7 @@ A reviewer starts with an empty context, so it reads the report the way a reader
 
 - The path to the report, and a fresh Markdown render of it (`./go render docs/<key>/report.py -o .mini/lit/<key>/index.md`). Reviews read the render, where a cell that failed to render shows up and the source markup doesn't get in the way. The render re-runs the cells, but memoized work comes from the shared cache, so only what the draft changed is slow.
 - Which sections are in scope, since a report gets written a section at a time and a `TODO` whose turn hasn't come isn't a finding.
-- A line on what the last round changed, so it doesn't redo that work blind. Leave out the reasoning and verdict of the last round, so its judgment stays independent. The reasoning it may see is what earlier rounds wrote into the report as `REVIEW` notes.
+- A line on what the last round changed, so it doesn't redo that work blind. Leave out the reasoning and verdict of the last round, so its judgment stays independent. It may see only the reasoning that earlier rounds wrote into the report as `REVIEW` notes.
 - Anything the human asked to focus on, and whether the numbers have already been checked against the code.
 - A friendly line on what the report is for and who it helps, such as the deliverable it feeds. Leave out your own view of the results, so the reviewer's judgment stays independent.
 
@@ -119,7 +119,7 @@ Then read the diff for two things no script finds: a qualifier that went quiet (
 
 Before each paper round, `./go revise docs/<key>/report.py` asks GLM 5.4, on a Modal endpoint, to revise the report for readability: the whole report in the first round, and then only the sections that changed (`--section E2`, by a part of the heading). A model from another family reads with different blind spots from ours, and its pass makes the human's round easier. A section costs a cent or two and takes a few seconds; a whole report, a few cents and a minute or two.
 
-It writes a revised Markdown text and a list of its changes to `.mini/revise/<key>/`. It read the render, so carry the edits you agree with into the source by hand, keeping the template expressions, and check each against the data: it sometimes glosses a term wrongly or states a claim more simply than the results allow. It is told to keep every claim, and its notes say what it held back. Changes to wording need no `REVIEW` note; one that changes a claim goes through the usual proposal path. Then commit, and print for the paper round as usual. `--critique` lists the places a reader would slow down instead, for when you would rather make the edits yourself.
+It writes a revised Markdown text and a list of its changes to `.mini/revise/<key>/`. It read the render, so copy the edits you agree with into the source by hand, keeping the template expressions, and check each against the data: it sometimes glosses a term wrongly or states a claim more simply than the results allow. It is told to keep every claim, and its notes say what it held back. Changes to wording need no `REVIEW` note; one that changes a claim goes through the usual proposal path. Then commit, and print for the paper round as usual. `--critique` lists the places a reader would slow down instead, for when you would rather make the edits yourself.
 
 It tries the Modal environment `dev`, then `main`. When neither serves (exit code 3: no endpoint, no access, or no credits), skip the pass, go on to the paper round, and tell the human in the thread that it was skipped and why. A response that hits the output cap (exit code 4) is incomplete: revise by section instead.
 
@@ -131,7 +131,7 @@ The human reviews on a reMarkable. Commit, then print:
 ./go render docs/<key>/report.py -o .mini/prints/<name>.pdf --since <commit>
 ```
 
-Name the PDF for the report, so it needs no renaming on the tablet. From the second round on, `--since` names the commit the last print came from, and the PDF bars every line that changed. When the marked-up PDF comes back, the `pdf-annotations` skill turns the ink into a transcript. In a project thread, print under `/mnt/project-files/prints/` and attach the PDF to your reply, since that folder is the one the human can open.
+Name the PDF for the report, so it needs no renaming on the tablet. From the second round on, `--since` names the commit the last print came from, and the PDF bars every line that changed. When the marked-up PDF comes back, the `pdf-annotations` skill turns the ink into a transcript. In a project thread, print under `/mnt/project-files/prints/` and attach the PDF to your reply, since the human can open that folder.
 
 A Markdown page goes the same way, and its print is the review copy by default: a design doc, a pivot, or a plan is sent as a PDF, the same as a report, rather than as a link or the raw file.
 

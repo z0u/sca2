@@ -2,7 +2,7 @@
 
 Exact-match accuracy and distance-to-the-true-mix both need something to be measured against. On a small vocabulary the obvious references are too easy to clear, so they can make a model look better than it is.
 
-Uniform-random choice ("chance") ignores that mixes are midpoints, and so cluster toward the center of the cube. A model that ignores the prompt entirely and always answers one middling name beats chance by a wide margin. Exact match ignores how few names sit near the answer: on the 27-color grid the true mix has only four to six one-step neighbors, so a model that knows the right neighborhood but no more still lands on the exact name about a fifth of the time.
+Uniform-random choice ("chance") ignores that mixes are midpoints, and so cluster toward the center of the cube. A model that ignores the prompt entirely and always answers one middling name beats chance by a wide margin. Exact match ignores how few names are near the answer: on the 27-color grid the true mix has only four to six one-step neighbors, so a model that knows the right neighborhood but no more still picks the exact name about a fifth of the time.
 
 Closure has a similar effect on operands. A closed pair either agrees in a channel or holds both end levels, so each operand is one grid level from the mix in every channel where the operands differ. That usually puts both operands inside the one-step shell, which makes "the model answered with an operand" nearly free.
 
@@ -48,7 +48,7 @@ def blind_stats(dists: np.ndarray, index: int) -> dict[str, float]:
 def shell_mask(levels: Sequence[int], vocab_rgb: np.ndarray, targets: Iterable[Rgb]) -> np.ndarray:
     """(N, V) bool: vocabulary colors one grid level from each target, in exactly one channel.
 
-    `levels` is the ascending sub-grid (e.g. `(0, 8, 15)`); both `vocab_rgb` and `targets` are raw 0..15 values. What counts is distance in level *index*, not in RGB. The 27-color grid's steps are uneven (0 to 8 is 8, 8 to 15 is 7), and both are one step.
+    `levels` is the ascending sub-grid (e.g. `(0, 8, 15)`); both `vocab_rgb` and `targets` are raw 0..15 values. Distance counts in level *index*, not in RGB. The 27-color grid's steps are uneven (0 to 8 is 8, 8 to 15 is 7), and both are one step.
     """
     lv = np.asarray(levels)
     v = np.searchsorted(lv, np.asarray(vocab_rgb, dtype=int))
@@ -65,7 +65,7 @@ def neighborhood_exact_null(shell: np.ndarray) -> float:
 
 
 def operand_shell_null(shell: np.ndarray, vocab_rgb: np.ndarray, pairs: Iterable[tuple[Rgb, Rgb]]) -> float:
-    """Rate at which a shell-uniform guesser lands on one of the prompt's operands.
+    """Rate at which a shell-uniform guesser picks one of the prompt's operands.
 
     Operands outside the shell (pairs differing in more than one channel) contribute nothing, which makes this null conservative.
     """
@@ -109,7 +109,7 @@ def precision_limited_acc(
 
     The reference for "the geometry is there, the resolution isn't": isotropic Gaussian error of per-channel scale *sigma* on the true mix, then nearest candidate. All arrays are unit-cube; `true_idx` indexes `vocab_rgb`.
 
-    One free parameter, so it is a description rather than a mechanism — the model does not literally snap. What it buys is comparability: a *sigma* fitted on one palette predicts accuracy on another, which separates "reads colors less precisely" from "was asked a finer question".
+    One free parameter, so it is a description rather than a mechanism — the model does not literally snap. It makes palettes comparable: a *sigma* fitted on one palette predicts accuracy on another, which separates "reads colors less precisely" from "was asked a finer question".
 
     The nearest candidate comes from expanding |v - x|^2 = |v|^2 - 2 v.x + |x|^2 and dropping the |x|^2 term, which is constant across candidates. That leaves one (N, V) matmul per draw rather than materializing the (N, V, 3) difference and taking its norm — same winner, ~20x less work, and the draws are untouched, so the result is bit-identical to the literal form.
     """

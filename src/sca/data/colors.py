@@ -4,13 +4,13 @@ A color is a point on a 16-level RGB grid, written either as CSS-style short hex
 
     mix(a, b) = (a + b + 1) // 2        # per channel, closed on 0..15
 
-which is commutative and idempotent, so the ground truth for every equation is exact integer arithmetic — no perceptual judgement calls. Conveniently, the palette lands on familiar values: ``red + blue = purple``, ``white + black = gray``, ``red + lime = olive`` (averaging *darkens*; this is pigment-free light-averaging, not paint).
+which is commutative and idempotent, so the ground truth for every equation is exact integer arithmetic — no perceptual judgement calls. Conveniently, the palette gives familiar values: ``red + blue = purple``, ``white + black = gray``, ``red + lime = olive`` (averaging *darkens*; this is pigment-free light-averaging, not paint).
 
 Sentences come in six forms, one per line:
 
     named      ``red + blue = purple``   only pairs whose mix is itself named hex        ``#e26 + #48a = #958``    any pair on the full grid cross      ``red + #08f = #848``     a hex operand forces a hex result alias      ``red = #f00``            the name → value dictionary alias_rev  ``#f00 = red``            the dictionary, reversed open       ``red + navy = #804``     named operands, off-palette mix ⇒ hex
 
-The result's surface form is deterministic given the operand *values* (hex unless both operands are named and the mix lands on the palette), so greedy completion has a single correct answer — the exact-match accuracy in D2.1.x is well-defined. In the base grammar (``FORM_WEIGHTS``) the form is determined by the operands' surface forms alone, because named equations draw only closed pairs; the ``open`` form (an ex-2.1.2 intervention, off by default) makes the rule genuinely value-dependent — the model must compute the mix to know whether the answer is a name or a hex code. ``alias_rev`` (same experiment) supervises the hex → name direction the base grammar leaves untrained.
+The result's surface form is deterministic given the operand *values* (hex unless both operands are named and the mix is on the palette), so greedy completion has a single correct answer — the exact-match accuracy in D2.1.x is well-defined. In the base grammar (``FORM_WEIGHTS``) the form is determined by the operands' surface forms alone, because named equations draw only closed pairs; the ``open`` form (an ex-2.1.2 intervention, off by default) makes the rule value-dependent — the model must compute the mix to know whether the answer is a name or a hex code. ``alias_rev`` (same experiment) supervises the hex → name direction the base grammar leaves untrained.
 
 ``redness`` ports M1's graded concept label (the anchor's noisy supervision signal) to this grid, so the anchoring experiments can label sequences the same way the autoencoder experiments labeled samples.
 """

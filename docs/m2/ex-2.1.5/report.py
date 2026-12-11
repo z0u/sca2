@@ -237,7 +237,7 @@ corpus_thead = (
 )
 
 figure_html(
-    '<table class="report-table">' + corpus_thead + "".join(corpus_stats_row(k) for k in sorted(stats)) + "</table>",
+    "<table>" + corpus_thead + "".join(corpus_stats_row(k) for k in sorted(stats)) + "</table>",
     caption="""
         Corpus statistics, one row per corpus (conditions that share names × hex × bridge share a corpus). The numbers from the design study held up: answer perplexity is 86 over 140 names with every name reachable as an answer (the 250-name palette reaches 248), and the longest line is 85 characters, inside the block size of 128. Line counts are the 100,000 lines of the training corpus split by form.
     """,
@@ -314,7 +314,7 @@ The sweep ran in about 2.5 hours of wall time on five L4 containers. It would ha
 ///
 """
 
-figure_html('<table class="report-table">' + params_thead + params_rows + "</table>")
+figure_html("<table>" + params_thead + params_rows + "</table>")
 
 r"""
 ## Training
@@ -380,7 +380,7 @@ accuracy_thead = (
 )
 
 figure_html(
-    '<table class="report-table">'
+    "<table>"
     + accuracy_thead
     + "".join(accuracy_row(s) for s in ("named_seen", "named_holdout", "hex_seen", "hex_holdout"))
     + "</table>",
@@ -448,7 +448,7 @@ density_rows = "".join(
 )
 
 figure_html(
-    '<table class="report-table">' + density_thead + density_rows + "</table>",
+    "<table>" + density_thead + density_rows + "</table>",
     caption="""
         The density arms, both far above their nulls. Hex accuracy is insensitive to the operand-subset size, as expected. At 250 names the mean named held-out accuracy drops to 0.564, in the predicted direction — the answer perplexity is 153 against 86 — though the three seeds span 0.47 to 0.66, so the effect is soft. The hex-dense mean of 0.582 looked at first like an unpredicted dip under denser hex operands, but it rests on one seed (0.39 against 0.67 and 0.69); the other two match the center condition, so there is little evidence of a real hex-density effect on named accuracy. Three seeds is thin for a difference this size.
     """,
@@ -623,7 +623,7 @@ for f_, t_, lmk_, ch_, desc_ in h2_sites:
     )
 
 figure_html(
-    '<table class="report-table">' + h2_sites_thead + h2_sites_rows + "</table>",
+    "<table>" + h2_sites_thead + h2_sites_rows + "</table>",
     caption="""
         Sites where the two holdouts disagree, at the last layer except at the embedding. The difference column is how much of a reading was identity recovery: near zero means the site holds a value the probe can place without having seen it, and a large negative gap means the probe was looking the value up. Either estimator decides the H2 site the same way, so adopting the stricter one changes no conclusion.
     """,
@@ -740,7 +740,7 @@ alignment_rows = alignment_row(
 closest_angle = float(np.mean([arrays[f"center-s{s}/angles/mix"][4, lm_index["pre"]] for s in SEEDS], axis=0).min())
 
 figure_html(
-    '<table class="report-table">' + alignment_thead + alignment_rows + "</table>",
+    "<table>" + alignment_thead + alignment_rows + "</table>",
     caption=rf"""
         The mix probe at two sites, seed-averaged; within-form readings use the strict holdout. The preregistered per-equation ratios give the same reading: {rho_at("hex2name", "named", stored_site["depth"], stored_site["landmark"], "r2")} and {rho_at("name2hex", "hex", stored_site["depth"], stored_site["landmark"], "r2")} at the preregistered site, {rho_at("hex2name", "named", 4, "pre", "r2")} and {rho_at("name2hex", "hex", 4, "pre", "r2")} at the pre-answer site.
     """,
@@ -939,7 +939,7 @@ width_cols = (
 width_thead = "<tr><th>condition</th>" + "".join(f'<th class="num">{h}</th>' for h in width_cols) + "</tr>"
 
 figure_html(
-    '<table class="report-table">' + width_thead + "".join(width_row(a) for a in width_order) + "</table>",
+    "<table>" + width_thead + "".join(width_row(a) for a in width_order) + "</table>",
     caption="""
         The width arms, seed-averaged. The two ρ columns are at the preregistered site (the depth × landmark where the within-form $R^2$ of the weaker form is highest, chosen without reference to ρ), and read "—" where the within-form score of that form falls under the 0.5 guard on ρ. "ρ best" is the largest ρ anywhere in the scan for that condition, over both directions and all three targets. The last three columns are the first principal angle between the two mix decoders at the pre-answer position, and the two references the figure plots.
     """,
@@ -1013,7 +1013,7 @@ bridge_cols = (
 bridge_thead = "<tr><th>condition</th>" + "".join(f'<th class="num">{h}</th>' for h in bridge_cols) + "</tr>"
 
 figure_html(
-    '<table class="report-table">' + bridge_thead + bridge_row("center") + bridge_row("bridge") + "</table>",
+    "<table>" + bridge_thead + bridge_row("center") + bridge_row("bridge") + "</table>",
     caption="""
         The bridge condition beside the center condition, both d64-L4, seed-averaged. The columns after the accuracies are the same measures as the H4 table. Adding cross-form equations leaves every alignment measure where it was, and costs the two single-form tasks nothing worth reading.
     """,

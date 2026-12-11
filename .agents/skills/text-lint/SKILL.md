@@ -7,7 +7,7 @@ argument-hint: <document> [section] [line range]
 
 We're doing science, so we need rigor, but we also need to move fast: a little imprecision is an acceptable price for speed.
 
-This is the quick, inline pass: run it as you write, or when asked to lint a document, with whatever context you already have. In a report's style review it runs after the `prose-simplifier` and `report-restructure` agents (see the `sci-review-style` agent), and the `report-restructure` agent spec carries the rules this lint borrows from.
+This is the quick, inline pass: run it as you write, or when asked to lint a document, with whatever context you already have. In a report's style review it runs after the `prose-simplifier` and `report-restructure` agents (see the `sci-review-style` agent), and the `report-restructure` agent spec has the rules this lint borrows from.
 
 By default, our docs and reports contain a lot of text that could be described as "fluff". Examples below, with bad text between `anti-example` tags, and better text (if any) between `corrected-example` tags. Rule of thumb: just say it straight.
 
@@ -25,10 +25,24 @@ is a feature, not a confound
 is a feature
 </corrected-example>
 
+Cleft and equative sentences ("X is what Y", "What Y is X", "The A is the B") join two noun phrases with "is" where a verb would say what happens. Give the action its own verb, and in instructions, say what to do:
+
 <anti-example>
 What transfers from M1 is the shape of the schedule.
 </anti-example><corrected-example>
 The shape of the schedule transfers from M1.
+</corrected-example>
+
+<anti-example>
+The term is what places the op at this rate.
+</anti-example><corrected-example>
+The term places the op at this rate.
+</corrected-example>
+
+<anti-example>
+The term is the experiment's short name, linked to its report, and the definition is the finding this report relies on, as one sentence that stands on its own (it is the gloss on paper).
+</anti-example><corrected-example>
+Use the short name of the experiment as the term (dt), with a link to its report. The definition (dd) should be the finding this report relies on, as one standalone sentence. It will be shown as the gloss, on paper.
 </corrected-example>
 
 <anti-example>
@@ -55,7 +69,7 @@ This is navel-gazing, and can be cut without replacement:
 - We ask two questions:
 </anti-example list>
 
-These are verbal/writing tics. Some are bombastic can just be removed; others need replacement:
+These are verbal/writing tics. Some are bombastic and can be removed; others need replacement:
 
 <anti-example list>
 - hedge
@@ -74,9 +88,12 @@ These are verbal/writing tics. Some are bombastic can just be removed; others ne
 - carry (convey)
 - read [as] (interpret/understand)
 - gap (measurable difference)
+- X is what Y / What Y is X / the A is the B (cleft or equative sentence)
 </anti-example list>
 
 <aside>Some of the agent skills use words like "hedge", but they describe *language*, which is not what our experiments are about.</aside>
+
+`scripts/tics.py` checks added prose for the tics that a regex can find reliably: an edit hook names them as they are written, and the pre-push hook and CI fail on them. Quoted text, `<anti-example>` blocks, and lines marked `tic-ok` are skipped. When this list changes, update the patterns there too.
 
 No body metaphors; swap these for something else:
 
@@ -126,7 +143,7 @@ Keep qualifiers that narrow scope ("at the scoring rung", "on seen pairs") to av
 
 Keep indicators of certainty: "would start to matter" is a weaker claim than "matters". Don't strengthen a claim while shortening it.
 
-Keep signposts. A sentence that changes how the reader weights a number ("The margin and retention rows are what make it a result") is information; a sentence that narrates the document ("Capacity is worth a sentence") is not.
+Keep signposts. A sentence that changes how the reader weights a number ("The margin and retention rows make it a result") is information; a sentence that narrates the document ("Capacity is worth a sentence") is not.
 
 Keep first-use definitions of terms, trimmed, and move them to the glossary (or a footnote, for a term used once).
 

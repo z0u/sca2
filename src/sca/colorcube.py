@@ -1,7 +1,7 @@
 """
 The tiny color-autoencoder testbed shared by experiments ex-2.9.1–2.9.4.
 
-Ported from ex-preppy (M1): an RGB autoencoder trained with Sparse Concept Anchoring so that *red* lands on axis 0 of a unit-normalized 5D bottleneck. This module holds what the ex-2.9.x experiments share — the data grids, the model, the raw loss terms, the weight-level interventions on the anchored axis, and the scoring and report helpers. Each experiment composes these with its own loss weighting, schedule, and training loop, which stay in the experiment's own file.
+Ported from ex-preppy (M1): an RGB autoencoder trained with Sparse Concept Anchoring so that *red* is on axis 0 of a unit-normalized 5D bottleneck. This module holds what the ex-2.9.x experiments share — the data grids, the model, the raw loss terms, the weight-level interventions on the anchored axis, and the scoring and report helpers. Each experiment composes these with its own loss weighting, schedule, and training loop, which stay in the experiment's own file.
 
 Edits here are memoization *evidence* for every experiment that imports the edited definition (mi-ni tracks project source transitively), so a change re-runs the affected tasks on their next invocation.
 """
@@ -64,7 +64,7 @@ def _grid(coords: np.ndarray) -> np.ndarray:
 def redness(rgb: np.ndarray) -> np.ndarray:
     """M1's label affinity: 1 for pure red, falling off as green or blue is added.
 
-    The batched form, over unit-cube coordinates. `sca.data.colors.redness` is the same formula for a single color in 16-level integer coordinates, which is what the M2 corpora are written in.
+    The batched form, over unit-cube coordinates. `sca.data.colors.redness` is the same formula for a single color in 16-level integer coordinates, the ones the M2 corpora are written in.
     """
     r, g, b = rgb.T
     return r * (1 - g / 2 - b / 2)

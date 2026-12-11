@@ -81,7 +81,7 @@ class LocalApparatus(Apparatus[LocalVolume]):
 
     @override
     def w(self, **kwargs: Any) -> LocalApparatus:
-        """Honor the backend-agnostic ``watchdog=`` (seconds without step progress before the worker aborts itself), ``watchdog_grace=`` (the looser threshold until the first emission) and ``env=`` (environment for the task worker, merged key by key); every other option is a backend-native knob this apparatus has no use for, ignored as before — so a role table written for Modal still loads locally.
+        """Honor the backend-agnostic ``watchdog=`` (seconds without step progress before the worker aborts itself), ``watchdog_grace=`` (the looser threshold until the first emission) and ``env=`` (environment for the task worker, merged key by key); every other option is a backend-native setting this apparatus has no use for, ignored as before — so a role table written for Modal still loads locally.
 
         ``env`` reaches the *memoized* path only, where each task is its own subprocess. The interactive ``map``/``arun`` path runs threads in the caller's process, which has one shared environment and, for anything that reads env at init, has usually already read it.
         """
@@ -236,7 +236,7 @@ _SHM = Path("/dev/shm")
 def _state_dir(store: MemoStore) -> Path:
     """Where this run's queued launch specs wait, outside the project and preferably in memory.
 
-    A spec holds a task's env overlay, which could carry a credential if a role passes one through. Out of the project tree, it stays away from tooling that reads the checkout (search, agents, the site build); in memory (tmpfs), it never reaches a disk or a backup. The first of these that is usable wins:
+    A spec holds a task's env overlay, which could hold a credential if a role passes one through. Out of the project tree, it stays away from tooling that reads the checkout (search, agents, the site build); in memory (tmpfs), it never reaches a disk or a backup. The first of these that is usable wins:
 
     - ``$XDG_RUNTIME_DIR/mini/launch``: the user's own tmpfs, cleared at logout or reboot.
     - ``/dev/shm/mini-<uid>/launch``: shared memory, used only if ``mini-<uid>`` is a directory this user owns and nobody else can read. ``/dev/shm`` is shared by all users, so someone else could have created that name first.

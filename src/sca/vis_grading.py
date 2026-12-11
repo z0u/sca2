@@ -9,7 +9,7 @@ interpolation, and a dense stratified sample of the cube is binned to pixels. Ea
 pixel takes one *measured* grid color, chosen uniformly among the samples landing in
 it — a dither, so no averaging invents colors the data never produced — and, at
 `dpr` > 1, a supersampled box filter turns subpixel coverage into opacity, so sparse
-regions of the cloud read as translucent rather than grainy.
+regions of the cloud look translucent rather than grainy.
 
 Draw with :class:`GradingCloud`, an artist that rasters itself at the axes' device
 size at draw time, so the dither maps 1:1 onto output pixels at any figure size and
@@ -80,7 +80,7 @@ class _Geometry(NamedTuple):
 
 @lru_cache(maxsize=4)
 def _geometry(kk: int, seed: int) -> _Geometry:
-    """The sample set for one lattice size, shared by every cloud that lands on it.
+    """The sample set for one lattice size, shared by every cloud that uses it.
 
     An entry is tens of MB at panel sizes (`W` dominates), hence the small cache;
     like-sized panels and both themes of a `@themed` render all hit one entry.
@@ -162,7 +162,7 @@ def quantile_stack(values: np.ndarray, color: np.ndarray, q: int = 17) -> np.nda
     neighbouring grid colors, which is the natural interpolation between 1-D
     distributions and keeps two bands as two bands rather than a mean between them.
     The cloud's vertical extent is the spread, and a color measured on few samples
-    reads as a band interpolated between them.
+    looks like a band interpolated between them.
 
     Every grid color needs at least one sample.
     """
@@ -178,7 +178,7 @@ class GradingCloud(AxesImage):
     """A grading cloud that rasters itself at the axes' device size, at draw time.
 
     A raster sized up front gets nearest-neighbor-rescaled to wherever the axes
-    actually lands — figure size, layout, and savefig dpi all move it — and any
+    actually ends up — figure size, layout, and savefig dpi all move it — and any
     non-integer ratio duplicates some dither rows and drops others: moiré. By draw
     time the transforms are final, so this artist measures its extent in device
     pixels, re-rasters at that size when it changed, and hands a 1:1 image to the
@@ -186,7 +186,7 @@ class GradingCloud(AxesImage):
     Exports come out clean at any dpi, since matplotlib applies the export dpi
     before drawing.
 
-    `k` sets the look — how much of the cloud reads as solid versus translucent —
+    `k` sets the look — how much of the cloud looks solid versus translucent —
     and is size-invariant: the sample count follows the device size to hold
     samples-per-pixel (:func:`_lattice_k`), with the geometry cached per lattice
     size, so like-sized panels share it and a redraw costs one sparse matvec and a
@@ -209,7 +209,7 @@ class GradingCloud(AxesImage):
     summary cloud, where fading the palette instead would misstate the sample
     colors. Remaining kwargs are Artist properties — ``alpha``, ``clip_on``,
     ``zorder``. The zorder defaults to 1.5, between matplotlib's own defaults for
-    patches (1) and lines (2), so a cloud draws over the fill it sits on and under
+    patches (1) and lines (2), so a cloud draws over the fill under it and under
     any overlay; the image default of 0 would put it under both.
 
     *span* compresses redness into ``(x0, x1)`` in data coordinates, placing the

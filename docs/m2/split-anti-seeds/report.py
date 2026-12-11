@@ -125,7 +125,7 @@ def table_html(head: list[str], rows: list[list[str]], caption: str) -> str:
     body = "".join(
         "<tr>" + "".join(f"<td{' class=num' if i else ''}>{c}</td>" for i, c in enumerate(r)) + "</tr>" for r in rows
     )
-    table = f'<table class="report-table dense"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>'
+    table = f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>"
     return figure_html(table, caption=caption, class_="report-figure")
 
 
@@ -217,7 +217,7 @@ r"""
 
 Every arm pulls `difference` toward e₁ at slices 2 to 4, pooled over the positions of each labeled context, so that most of the pull lands on the example answers. The anti-subspace term acts on every slice (the `deep` pull of the late-pull experiment). The anchor weight $\lambda_a$ (0.1), the pooling temperature $\tau_p$ (0.1), the label, the corpus and the schedules are the recipe values, at 400 epochs. The anti weight $\lambda_{\bar s}$ starts at 0.25 on every slice and anneals to its *hold* by epoch 360, as in the slice-terms experiment. The arms differ only in that hold:
 
-<figure class="report-figure"><table class="report-table dense"><thead><tr><th>arm</th><th class=num>emb</th><th class=num>1</th><th class=num>2</th><th class=num>3</th><th class=num>4</th></tr></thead><tbody>
+<figure class="report-figure"><table><thead><tr><th>arm</th><th class=num>emb</th><th class=num>1</th><th class=num>2</th><th class=num>3</th><th class=num>4</th></tr></thead><tbody>
 <tr><td><code>deep, hold 0.2</code></td><td class=num>0.2</td><td class=num>0.2</td><td class=num>0.2</td><td class=num>0.2</td><td class=num>0.2</td></tr>
 <tr><td><code>deep, hold 0.1</code></td><td class=num>0.1</td><td class=num>0.1</td><td class=num>0.1</td><td class=num>0.1</td><td class=num>0.1</td></tr>
 <tr><td><code>split-anti</code></td><td class=num>0.2</td><td class=num>0.2</td><td class=num>0.03</td><td class=num>0.03</td><td class=num>0.03</td></tr>

@@ -15,17 +15,17 @@ def extract(cfg) -> dict:
     return {"cfg": cfg.id, "activations": art}
 ```
 
-`put`/`get` resolve an _ambient store_ the worker enters around the step, the same pattern as `get_data_dir()`. They work inside any step with no plumbing; outside a step (a report), get the store from the apparatus: `store = LocalApparatus(NAME).store()` and call `store.get(...)` directly.
+`put`/`get` resolve an _ambient store_ the worker enters around the step, the same pattern as `get_data_dir()`. They work inside any step with no plumbing; outside a step (a report), get the store from the apparatus: `store = LocalApparatus(NAME).store()` and call `store.get(...)`.
 
 ## Why a handle, not a path
 
-- Durable results. A handle carries no location, so the result pickles durably and resolves from anywhere that can reach the store.
+- Durable results. A handle has no location, so the result pickles durably and resolves from anywhere that can reach the store.
 - Stable downstream keys. Passing a `Path` into the next step fingerprints it by location; passing an `Artifact` fingerprints it by *content*, so a consumer's memo key only moves when the bytes actually change.
 - Dedup for free. Blobs are keyed by content (`cas/<sha256>`), so identical bytes coincide and `put` is idempotent (hash first, skip if present).
 
 ## Files and trees
 
-`put(bytes | Path, name=...)`. A directory becomes a _tree_ artifact: each file is its own blob (so a directory of many small shards dedups per-file and resolves one shard without pulling the set), and the handle carries the manifest. `name` is the logical name; carry the extension, since it sets the served media type.
+`put(bytes | Path, name=...)`. A directory becomes a _tree_ artifact: each file is its own blob (so a directory of many small shards dedups per-file and resolves one shard without pulling the set), and the handle holds the manifest. `name` is the logical name; keep the extension, since it sets the served media type.
 
 `get(art, dest)` materializes a file to `dest`, or a tree into the directory `dest` (children pull in one batched request). Reach for a tree when random access or partial dedup matters; otherwise a single file is fine.
 
@@ -38,7 +38,7 @@ paths = store.get_many([(a, dest / a.name) for a in ...])  # one batched pull
 
 ## The store is project-scoped (sharing across experiments)
 
-Unlike the memo store and volume (one per experiment), the artifact store is one per project: it sits a `store/` beside the experiment volumes. So an artifact one experiment produces is visible to every experiment in the project, content-addressed.
+Unlike the memo store and volume (one per experiment), the artifact store is one per project: it is a `store/` beside the experiment volumes. So an artifact one experiment produces is visible to every experiment in the project, content-addressed.
 
 A small mutable _ref_ layer names views over the immutable blobs (the git objects-and-refs split). That's how one experiment hands an asset to another by a stable name, without the consumer knowing the producer's memo key:
 
@@ -53,7 +53,7 @@ local = get(art, get_data_dir() / "acts-in")
 
 See `docs/acts` (producer) and `docs/probe` (consumer) for a runnable pair.
 
-Refs carry _provenance_ automatically. A `set_ref` inside a step stamps the writer's identity into the payload (experiment, task key, git sha/describe/dirty, run time), and a `get_ref` inside a step records the resolution on the task's record. Two things fall out with no code in the experiment: the reading run records that producer as an upstream in its lineage ([running.md](./running.md#provenance--cost)), and a report that resolves refs gets a provenance footer citing the producing runs ([reports.md](./reports.md)).
+Refs record _provenance_ automatically. A `set_ref` inside a step stamps the writer's identity into the payload (experiment, task key, git sha/describe/dirty, run time), and a `get_ref` inside a step records the resolution on the task's record. Two things fall out with no code in the experiment: the reading run records that producer as an upstream in its lineage ([running.md](./running.md#provenance--cost)), and a report that resolves refs gets a provenance footer citing the producing runs ([reports.md](./reports.md)).
 
 Refs written *outside* a task worker (a report using the interactive `Apparatus`, a driver-side `set_ref` in `main`) are unstamped — consumers still resolve them fine, they just can't be attributed.
 
@@ -106,7 +106,7 @@ publish-repo = "your-namespace/your-publish-repo"   # public, versioned dataset 
 
 With `publish-repo` set, `publish`/report-exports route to that dataset repo (a citation can pin to `…/resolve/<commit-sha>/…`); `put`/`get`/refs stay in the bucket. It costs no extra storage — Xet dedups chunks account-wide — so publishing is a commit, not a byte re-transfer. See [`eng/publishing.md`](/eng/publishing.md) and issue #38 for the design.
 
-Reports don't call `publish` directly; they go through the report's bundle (the runner's publisher and its `asset_url`, and the publish/build split): [reports.md](./reports.md).
+Reports don't call `publish` themselves; they go through the report's bundle (the runner's publisher and its `asset_url`, and the publish/build split): [reports.md](./reports.md).
 
 ## Profiles: a dev pair beside production
 
@@ -129,19 +129,19 @@ Under a profile, the three profile keys (the two storage names and `modal-enviro
 
 `MINI_STORE_BUCKET`, `MINI_PUBLISH_REPO` and `MODAL_ENVIRONMENT` still override everything. `mini.local.toml` overlays a profile table the way it overlays the base keys. `mini run --app modal` forwards `MINI_PROFILE` along with the resolved names, so a worker follows its driver. A profile name that no file defines warns once and yields no pair. `./go auth --check` prints the active profile beside the bucket.
 
-Local experiment state is kept apart the same way. Under a profile, a local run keeps its memo records and volume under `.mini/profiles/<profile>/<name>/` rather than `.mini/<name>/`, and the local fallback store sits beside them. So `mini ls`, `mini status` and `mini gc` see only the active profile, and an experiment first run under `dev` starts from nothing on production rather than reading as done.
+Local experiment state is kept apart the same way. Under a profile, a local run keeps its memo records and volume under `.mini/profiles/<profile>/<name>/` rather than `.mini/<name>/`, and the local fallback store is beside them. So `mini ls`, `mini status` and `mini gc` see only the active profile, and an experiment first run under `dev` starts from nothing on production rather than looking done.
 
 Under a profile, `./go publish` writes its pins to a gitignored `.mini/publish.<profile>.lock` rather than to `publish.lock`. That leaves `publish.lock` as the production record that the site and CI read. `./go preview` reads the lock of the active profile. Nothing in a profile is meant to reach production, so there is no promotion step: a dev pair starts empty and can be emptied.
 
-The profile picks the names; the token decides what can be written. An environment set aside for engineering work carries a token with write access on the dev pair only, so a session that forgets `MINI_PROFILE` fails on its first write instead of succeeding quietly. Where a token spans both pairs, the profile is the only boundary. `./go auth --check` prints the active profile, the pair it resolves to, and which pairs the token can write. The reasoning behind all of this is in [`eng/environments.md`](/eng/environments.md).
+The profile picks the names; the token decides what can be written. An environment set aside for engineering work has a token with write access on the dev pair only, so a session that forgets `MINI_PROFILE` fails on its first write instead of succeeding quietly. Where a token spans both pairs, the profile is the only boundary. `./go auth --check` prints the active profile, the pair it resolves to, and which pairs the token can write. The reasoning behind all of this is in [`eng/environments.md`](/eng/environments.md).
 
 ### Which pair a run uses
 
 The line is publishing. Whatever a published report reads is on production: the experiment it reports, the reference arms it reads from siblings, the addendum arms added later. Prototyping can use either pair. A science experiment can be developed under `MINI_PROFILE=dev` while its code is in flux, with `MINI_PROFILE=dev ./go preview` reading the same runs, and the dev pair also holds the work *on* mini (storage, publishing, gc, the apparatus, the `hf`-marked integration tests). Before the freeze, the experiment runs on production and the report is published from there. There is no promotion step and the dev pair can be wiped, so a run there is a rehearsal rather than a result.
 
-A report reaches its data through `project_store()` (`mini.store`), which resolves whichever pair is configured, and names no bucket of its own. That is what lets the same report preview under dev and publish from production without an edit. A bucket name written into a file under `docs/` is a bug whichever bucket it is: the production name hardcodes what configuration already knows, and the dev name leaves a published report resolving its figures against a sandbox that can be wiped. `tests/test_docs_store_access.py` checks this.
+A report reaches its data through `project_store()` (`mini.store`), which resolves whichever pair is configured, and names no bucket of its own. That lets the same report preview under dev and publish from production without an edit. A bucket name written into a file under `docs/` is a bug whichever bucket it is: the production name hardcodes what configuration already knows, and the dev name leaves a published report resolving its figures against a sandbox that can be wiped. `tests/test_docs_store_access.py` checks this.
 
-An experiment's name is its directory name (`tests/mini/test_experiments_e2e.py` enforces it), so a report's refs live under the name its directory carries, on production. Renaming a report means re-running it, or migrating its refs, there. `./go auth --check` names the active profile, which is the quickest way to tell where a session is pointed before a long run starts.
+An experiment's name is its directory name (`tests/mini/test_experiments_e2e.py` enforces it), so a report's refs live under the name of its directory, on production. Renaming a report means re-running it, or migrating its refs, there. `./go auth --check` names the active profile, which is the quickest way to tell where a session is pointed before a long run starts.
 
 ### The Modal Environment is the third name
 

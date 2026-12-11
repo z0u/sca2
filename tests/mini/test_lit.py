@@ -883,6 +883,14 @@ class TestMarkdownPage:
         assert doc.segments == (Prose("# Heading\n\nBody.\n", 5),)
         assert doc.title == "A paper" and doc.shared_glossary is False
 
+    def test_front_matter_block_scalar(self, tmp_path):
+        """A YAML block scalar (a skill's ``description: |``) is metadata too, joined onto one line."""
+        md = tmp_path / "SKILL.md"
+        md.write_text("---\nname: style-md\ndescription: |\n  Syntax conventions.\n  Read first.\n---\nBody.\n")
+        doc = parse(md)
+        assert doc.meta == {"name": "style-md", "description": "Syntax conventions. Read first."}
+        assert doc.segments == (Prose("Body.\n", 7),)
+
     def test_an_opening_rule_is_not_front_matter(self, tmp_path):
         """A ``---`` pair around ordinary prose is two rules, not front matter."""
         md = tmp_path / "page.md"

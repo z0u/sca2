@@ -8,7 +8,7 @@ Two outputs, sized to where they live:
 - **Rows**, one per ``interval_s``, appended to a JSONL file beside the attempt's result (``MemoStore.sysmetrics_path``). Appended as they're taken, so a worker that dies mid-run still leaves its trace up to the last row.
 - **A summary** (means and peaks over the rows) on the task record as ``sys``, refreshed every few rows and at the end, so ``status`` can show it while the task runs.
 
-GPU utilization is the driver's own figure: the share of the last ~1 s in which any kernel was running. ``nvidia-smi`` reports it every second, and each row carries the mean and peak of those reports since the previous row. Memory is what the driver sees allocated, so under JAX's default preallocation it reads ~75% of the card whatever the model needs; a task that wants its true peak asks the framework.
+GPU utilization is the driver's own figure: the share of the last ~1 s in which any kernel was running. ``nvidia-smi`` reports it every second, and each row holds the mean and peak of those reports since the previous row. Memory is the amount the driver sees allocated, so under JAX's default preallocation it reads ~75% of the card whatever the model needs; a task that wants its true peak asks the framework.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ class _GpuStream:
     def take(self) -> dict[str, float]:
         """GPU fields for one row, from the reports since the last call; ``{}`` without any.
 
-        Several cards fold into one row: utilization is averaged over them and memory summed, which is what "how busy is this task's hardware" means for a task that owns them all.
+        Several cards fold into one row: utilization is averaged over them and memory summed, which answers "how busy is this task's hardware" for a task that owns them all.
         """
         with self._lock:
             acc, self._acc = self._acc, {}
@@ -187,7 +187,7 @@ def _rss_gb() -> float | None:
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Means and peaks over *rows*: the ``sys`` field on a record.
 
-    Means for the rates (utilization, CPU, power), peaks for the levels (memory); a field no row carries is left out.
+    Means for the rates (utilization, CPU, power), peaks for the levels (memory); a field no row has is left out.
     """
 
     def vals(name: str) -> list[float]:

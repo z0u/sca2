@@ -13,11 +13,13 @@
 # Safe to run repeatedly; the container state is cached after it completes, so
 # subsequent sessions skip the slow paths.
 #
-# A web session that clones more than one repository puts them side by side under
-# a working directory with no .claude/settings.json of its own, so this hook is never
-# registered there: CLAUDE_PROJECT_DIR is unset, and none of the below happens. The
-# tell is `./go` refusing with "uv ... is too old" (the image's uv then also picks a
-# pre-release Python for the venv). The remedy is to run it by hand from the repo:
+# A cloud thread in a Claude Code project runs none of the repo's settings.json
+# hooks, so this hook only runs there if the environment's setup script has copied
+# them into user settings (see install-user-hooks.py). The tell that it didn't is a
+# missing Orientation block, or `./go` refusing with "uv ... is too old" (the image's
+# uv then also picks a pre-release Python for the venv). The remedy is
+# `python3 -I .claude/hooks/install-user-hooks.py` (for the other hooks), then
+# running this one by hand from the repo:
 #
 #     CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR=$PWD .claude/hooks/session-start.sh
 #

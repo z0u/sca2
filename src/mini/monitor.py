@@ -94,7 +94,7 @@ _PULSE_S = 0.1
 class _Bars:
     """One live bar per task key, and the judgment of when to repaint them.
 
-    Rich normally drives a ``Progress`` from a thread that repaints ten times a second whether or not anything moved, and each repaint erases every row from the bottom upward before rewriting them top down. Every row is therefore blank for a moment on each frame, and the further down a row sits the longer that moment lasts — which is why the top row looks settled while the ones below it flicker.
+    Rich normally drives a ``Progress`` from a thread that repaints ten times a second whether or not anything moved, and each repaint erases every row from the bottom upward before rewriting them top down. Every row is therefore blank for a moment on each frame, and the further down a row is, the longer that moment lasts — which is why the top row looks settled while the ones below it flicker.
 
     Nothing here changes faster than the poll that feeds it, so most of those frames redraw a picture identical to the one already showing. This drives the repaint instead, and only when a reader would see a difference: when a bar's own state moves, once a second while a clock is still counting, and at Rich's own cadence while a bar with no known span is pulsing. A display whose tasks have all settled repaints not at all.
     """

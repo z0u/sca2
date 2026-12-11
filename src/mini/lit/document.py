@@ -7,7 +7,7 @@ Cells run top to bottom in one shared namespace, and the prose between them is r
 
 Only two things here are not plain Python or plain Markdown: a cell's last expression is displayed (a ``str`` is Markdown, an object with ``_repr_html_`` is HTML, a matplotlib figure is saved and shown), and :func:`stop` ends execution early — the rest of the prose still renders, with every unresolved name shown as a *pending* mark, so a preregistration reads whole before its results exist.
 
-A figure can be plain Markdown too: an image, then a ``/// caption`` block, which wraps the image in a ``<figure>`` with the caption under it (:mod:`mini.lit.page`). An image the Markdown links by a path on disk, relative to the script or absolute, is written out through the publisher like any other figure and linked there (:meth:`Runner._publish_images`), so the page carries it wherever it is read::
+A figure can be plain Markdown too: an image, then a ``/// caption`` block, which wraps the image in a ``<figure>`` with the caption under it (:mod:`mini.lit.page`). An image the Markdown links by a path on disk, relative to the script or absolute, is written out through the publisher like any other figure and linked there (:meth:`Runner._publish_images`), so the page includes it wherever it is read::
 
     ![A training batch drawn as a cube.](public/pooling.svg)
 
@@ -98,7 +98,7 @@ class Document:
     def shared_glossary(self) -> bool | None:
         """What the document says about the project's shared glossary: ``shared-glossary: on`` or ``off``, or ``None`` when it leaves that to where it lives (:func:`mini.lit.render.uses_shared_glossary`).
 
-        A page whose terms are not ours to define (a third-party paper) turns it off, and then carries its own definitions only.
+        A page whose terms are not ours to define (a third-party paper) turns it off, and then has its own definitions only.
         """
         match self.meta.get("shared-glossary"):
             case None:
@@ -114,11 +114,11 @@ class Document:
 def parse(path: Path | str, text: str | None = None) -> Document:
     """Split a script into prose and cells, with its metadata.
 
-    Metadata is the run of ``# key: value`` comment lines before the first code. A top-level expression statement that is a string literal is prose, dedented, and the code between prose statements is a cell (comments alone are not one); a ``# %%`` line splits a cell in two where prose would not fit. A string anywhere else (a docstring in a function, a value) is code, so a *variable* docstring hung under a constant reads as prose here — write it as a comment.
+    Metadata is the run of ``# key: value`` comment lines before the first code. A top-level expression statement that is a string literal is prose, dedented, and the code between prose statements is a cell (comments alone are not one); a ``# %%`` line splits a cell in two where prose would not fit. A string anywhere else (a docstring in a function, a value) is code, so a *variable* docstring hung under a constant counts as prose here — write it as a comment.
 
     A Markdown page (``.md``) is one piece of static prose, so it goes through the same weave and page as a script: a design doc prints the way a report does. Its metadata is its front matter, if it opens with one (:func:`_md_front_matter`), which the prose leaves out.
 
-    An f-string at the top level is prose too, evaluated field by field when woven (see :meth:`Runner._prose`): its text here carries each field as a ``{expr}`` placeholder, which is also how a field renders past a :func:`stop`.
+    An f-string at the top level is prose too, evaluated field by field when woven (see :meth:`Runner._prose`): its text here holds each field as a ``{expr}`` placeholder, which is also how a field renders past a :func:`stop`.
     """
     path = Path(path)
     text = path.read_text() if text is None else text
@@ -142,18 +142,23 @@ def parse(path: Path | str, text: str | None = None) -> Document:
 def _md_front_matter(text: str) -> tuple[dict[str, str], str, int]:
     """A Markdown page's metadata, its text past the front matter, and the line that text starts on.
 
-    Front matter is a block of ``key: value`` lines fenced by ``---`` lines at the very top. A page whose opening ``---`` fences anything else (a rule, then prose) has none.
+    Front matter is a block of ``key: value`` lines fenced by ``---`` lines at the very top. An indented line continues the value above it, as in a YAML block scalar (``description: |``, then indented text), and joins it with a space. A page whose opening ``---`` fences anything else (a rule, then prose) has none.
     """
     m = _FRONT_MATTER_RE.match(text)
     if m is None:
         return {}, text, 1
     meta: dict[str, str] = {}
+    key = None
     for line in m.group(1).splitlines():
         if not line.strip():
             continue
+        if key is not None and line[0] in " \t":
+            meta[key] = f"{meta[key]} {line.strip()}".strip()
+            continue
         if (kv := _FRONT_MATTER_LINE_RE.match(line)) is None:
             return {}, text, 1
-        meta[kv.group(1)] = kv.group(2)
+        key = kv.group(1)
+        meta[key] = "" if kv.group(2) in ("|", ">", "|-", ">-") else kv.group(2)
     return meta, text[m.end() :], text.count("\n", 0, m.end()) + 1
 
 
@@ -569,7 +574,7 @@ class Runner:
     def _publish_images(self, text: str) -> str:
         """*text* with each Markdown image that names a file on disk written out through the publisher and linked there.
 
-        A path is read relative to the script, or as an absolute path; the asset takes the file's name, so ``public/pooling.svg`` lands at ``_assets/pooling.svg``. A URL, or a path that names no file, is left as written, and so is everything with no publisher (a site build of a Markdown page, which resolves its images to the site).
+        A path is read relative to the script, or as an absolute path; the asset takes the file's name, so ``public/pooling.svg`` becomes ``_assets/pooling.svg``. A URL, or a path that names no file, is left as written, and so is everything with no publisher (a site build of a Markdown page, which resolves its images to the site).
         """
         if self.publish is None:
             return text

@@ -4,8 +4,8 @@ The pull places the fitting end of the evidence on e₁ and leaves the other end
 e₁ edit removes, the difference between the mean state of a fitting example and of a non-fitting one, lies partly
 off the axis in every run (the fixed-draw report). This module adds one term that asks for that difference itself to
 lie on e₁: Ω = 1 − cos(e₁, z_c − z_¬c), with z_c the pooled state of each labelled line, averaged over the labelled
-lines of the batch, and z_¬c the mean state over the live positions of the unlabelled lines, which is what the anti
-term already treats as "not c". It needs no role labels. Under a sparse draw most batches carry no labelled line and
+lines of the batch, and z_¬c the mean state over the live positions of the unlabelled lines, which the anti
+term already treats as "not c". It needs no role labels. Under a sparse draw most batches have no labelled line and
 contribute nothing, as the pull does now.
 
 It is a separate module so that the anchored and spared steps, and every result they have trained, stay as they are.

@@ -316,7 +316,7 @@ def prefetch_remote(
 def print_page(page: Any, out: Path, *, settle: float = 3.0, fit: bool = True) -> Path:
     """Print an already-loaded Playwright *page* to *out* and normalize the file.
 
-    Same engine as Chrome's print dialog: the size and margins come from the stylesheet's ``@page`` rule, and there is no header or footer. Light scheme, since the reader is paper or e-ink. Figures the site build deferred have no pixels until scrolled to (the site's ``beforeprint`` handler does the same, but headless printing may not fire it), so they are made eager and given *settle* seconds to arrive; an export bundle carries no such deferral and pays only the wait.
+    Same engine as Chrome's print dialog: the size and margins come from the stylesheet's ``@page`` rule, and there is no header or footer. Light scheme, since the reader is paper or e-ink. Figures the site build deferred have no pixels until scrolled to (the site's ``beforeprint`` handler does the same, but headless printing may not fire it), so they are made eager and given *settle* seconds to arrive; an export bundle has no such deferral and pays only the wait.
 
     With *fit* (the default), a page that the stylesheet sizes in absolute units is printed tall enough that no section breaks across pages, and each page is then clipped to its content (see the module docstring). A page with no ``@page`` size, or a named one (``A4``), prints as the stylesheet says.
     """
@@ -397,7 +397,7 @@ def _page_size_mm(page: Any) -> tuple[float, float] | None:
 def _print_fitting_sections(page: Any, out: Path, size: tuple[float, float]) -> None:
     """Print *page* on a sheet tall enough that each section is one page.
 
-    A section is what a ``break-before: page`` starts (the report stylesheet puts one on each H2), so a document with *n* breaks fits when it prints to *n* + 1 pages. Starting at twice the stylesheet's height and doubling from there, capped at :data:`MAX_PAGE_MM`; the clip afterwards means the slack costs nothing.
+    A ``break-before: page`` starts a section (the report stylesheet puts one on each H2), so a document with *n* breaks fits when it prints to *n* + 1 pages. Starting at twice the stylesheet's height and doubling from there, capped at :data:`MAX_PAGE_MM`; the clip afterwards means the slack costs nothing.
     """
     import pikepdf
 

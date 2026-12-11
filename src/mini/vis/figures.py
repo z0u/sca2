@@ -1,7 +1,7 @@
 """
 Utilities for rendering themed matplotlib figures as HTML.
 
-A report's figures are heavy (a themed plot is *two* PNGs, light and dark). Inlined as ``data:`` URIs they bloat the exported HTML — the bytes Git LFS used to carry. A :class:`~mini.reports.Publisher` instead writes each blob out as a file (keyed by its readable name) and references it by a **relative** URL, so the HTML stays light. ``mini.lit.render`` installs one per report, so every ``@themed`` figure externalizes with no per-figure ceremony::
+A report's figures are heavy (a themed plot is *two* PNGs, light and dark). Inlined as ``data:`` URIs they bloat the exported HTML — the bytes Git LFS used to hold. A :class:`~mini.reports.Publisher` instead writes each blob out as a file (keyed by its readable name) and references it by a **relative** URL, so the HTML stays light. ``mini.lit.render`` installs one per report, so every ``@themed`` figure externalizes with no per-figure ceremony::
 
     # in a cell of the literate script
     @themed(alt_text='…')
@@ -87,7 +87,7 @@ def themed(
 
     Inside each call, :func:`~mini.vis.plt.use_theme` sets an active theme so the plot can use :func:`~mini.vis.plt.light_dark` to pick theme-dependent values.
 
-    Can be used as a plain decorator, a decorator factory, or called directly::
+    Can be used as a plain decorator, a decorator factory, or called as a function::
 
         @themed
         def plot(): ...
@@ -161,7 +161,7 @@ def figure_html(
 
     A :func:`themed` figure is already a ``<figure>``, so wrap it here only to make sub-figures — several themed figures under one caption (``figure_html(a + b, caption=...)``, which the stylesheet lays side by side). A single themed figure's caption goes to :func:`themed` itself; wrapping one here nests a figure in a figure for nothing.
 
-    *aria_label* gives the figure an accessible name for when the body is a group of marks that reads as one picture with no text of its own — e.g. a strip of inline SVGs. It is a plain ``aria-label`` (not ``role="img"``): a figure takes its name from the label without becoming atomic, so any sub-figures and their captions stay navigable. (``role="img"`` would make the subtree presentational and hide them — the reason to avoid it for a captioned group.)
+    *aria_label* gives the figure an accessible name for when the body is a group of marks that forms one picture with no text of its own — e.g. a strip of inline SVGs. It is a plain ``aria-label`` (not ``role="img"``): a figure takes its name from the label without becoming atomic, so any sub-figures and their captions stay navigable. (``role="img"`` would make the subtree presentational and hide them — the reason to avoid it for a captioned group.)
     """
     import html
 
@@ -183,11 +183,11 @@ _STYLE_BLOCK = re.compile(r"<style\b[^>]*>.*?</style>", re.S)
 def _collapse_repeated_styles(markup: str) -> str:
     """Drop each ``<style>`` block that an identical one earlier in *markup* already covers.
 
-    A strip is several SVGs from one generator, so each arrives carrying the same theme.
+    A strip is several SVGs from one generator, so each arrives with the same theme.
     Inside an HTML page an inline SVG's ``<style>`` is not scoped to its own SVG — it
     joins the document's stylesheets and reaches every element on the page — so the
     copies after the first change nothing and only add bytes (about 1 KB each; a
-    four-subline strip carries four). The first copy stays, which is what keeps the
+    four-subline strip has four). The first copy stays, which keeps the
     externalized sidecar self-contained. Blocks that differ are all kept: a caller that
     themes two SVGs apart means it.
     """
@@ -213,7 +213,7 @@ def svg_figure(
 ) -> str:
     """A figure whose body is inline SVG (a subline strip, a swatch table), externalized the way :func:`themed` externalizes a plot.
 
-    *body* is one SVG string or several, shown in order inside one ``<figure>``; a ``<style>`` block repeated across them is kept once (:func:`_collapse_repeated_styles`). The markup stays inline in the page, where the stylesheet themes it, and the same fragment is written to ``_assets/<name>.html`` through the report's :class:`~mini.reports.Publisher` (or *publish*) so that the Markdown rendition can link it instead of carrying the path data (:func:`~mini.reports.link_externalized`). *alt_text* is the figure's accessible name and that link's text. With no publisher, the figure is returned as it is.
+    *body* is one SVG string or several, shown in order inside one ``<figure>``; a ``<style>`` block repeated across them is kept once (:func:`_collapse_repeated_styles`). The markup stays inline in the page, where the stylesheet themes it, and the same fragment is written to ``_assets/<name>.html`` through the report's :class:`~mini.reports.Publisher` (or *publish*) so that the Markdown rendition can link it instead of embedding the path data (:func:`~mini.reports.link_externalized`). *alt_text* is the figure's accessible name and that link's text. With no publisher, the figure is returned as it is.
     """
     strip = _collapse_repeated_styles(body if isinstance(body, str) else "".join(body))
     figure = figure_html(strip, caption=caption, aria_label=alt_text, class_=class_)
@@ -238,7 +238,7 @@ def themed_figure_html(
 
     *caption* is an HTML fragment (not Markdown — this seam is renderer-agnostic) placed in a ``<figcaption>`` inside the ``<figure>``. The :func:`themed` decorator renders its Markdown ``caption`` here for you.
 
-    Each ``<img>`` carries explicit ``width``/``height`` attributes: the figure's *physical* size (PNG pixels × 96 CSS px/in ÷ save dpi), not its pixel count. Without them the browser displays 1 image px per CSS px, so the render dpi would leak into layout — a 192 dpi figure would paint at twice its figsize, and text sized to match the page would not. Pinning the CSS size makes the extra pixels crispness on high-dpr screens instead of extra inches, and lets the browser reserve the right space before the image loads.
+    Each ``<img>`` has explicit ``width``/``height`` attributes: the figure's *physical* size (PNG pixels × 96 CSS px/in ÷ save dpi), not its pixel count. Without them the browser displays 1 image px per CSS px, so the render dpi would leak into layout — a 192 dpi figure would paint at twice its figsize, and text sized to match the page would not. Pinning the CSS size makes the extra pixels crispness on high-dpr screens instead of extra inches, and lets the browser reserve the right space before the image loads.
     """
     import base64
     import html

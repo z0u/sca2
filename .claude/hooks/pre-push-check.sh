@@ -83,6 +83,23 @@ if [[ -n "$base" && -x .venv/bin/python ]] \
     exit 2
 fi
 
+# Writing tics in the prose this branch added (scripts/tics.py). The edit hook names
+# them as they are written; this catches the ones that were left, before CI does.
+found=""
+if [[ -n "$base" && -x .venv/bin/python ]]; then
+    found="$(.venv/bin/python scripts/tics.py "$base" 2>/dev/null || true)"
+fi
+if [[ -n "$found" ]]; then
+    {
+        echo 'Writing tics in the prose this branch added (see the text-lint skill):'
+        sed 's/^/  - /' <<< "$found"
+        echo
+        echo 'Rephrase them, or mark a deliberate use with `tic-ok` on the line. To push anyway,'
+        echo 'use `git push --no-verify` and add the `skip-tics-check` label to the PR.'
+    } >&2
+    exit 2
+fi
+
 if [[ -n "$base" && -x .venv/bin/python ]] \
     && stale="$(.venv/bin/python scripts/unpublished_reports.py "$base" 2>/dev/null)" \
     && [[ -n "$stale" ]]; then

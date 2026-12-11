@@ -134,7 +134,7 @@ def delta_table(summary: dict, arms: list[str], ref: str = "ref") -> str:
     )
     head = "".join(f"<th class='num'>{a}</th>" for a in arms)
     return f"""
-    <table class="report-table">
+    <table>
     <thead><tr><th>statistic</th><th class="num">{ref}</th><th class="num">band</th>{head}</tr></thead>
     <tbody>{"".join(rows)}</tbody>
     </table>
@@ -287,7 +287,7 @@ noise_rows_ = "".join(
     for k, v in per_run.items()
 )
 noise_table_ = f"""
-<table class="report-table">
+<table>
 <thead><tr><th>statistic</th><th class="num">mean</th><th class="num">per-run σ</th>
 <th class="num">frozen σ</th><th class="num">band (3 v 3)</th></tr></thead>
 <tbody>{noise_rows_}</tbody>
@@ -555,7 +555,7 @@ latch_body_ = "".join(
     for la, deep, syn in latch_rows_
 )
 latch_table_ = f"""
-<table class="report-table">
+<table>
 <thead><tr><th>run (cond-seed)</th><th class="num">op1</th><th class="num">+</th><th class="num">op2</th>
 <th class="num">=</th><th class="num">max syntax ↓</th></tr></thead>
 <tbody>{latch_body_}</tbody>
@@ -627,7 +627,7 @@ for c_ in ex.ABLATION_CONDITIONS:
         f"<td class='num'>{fmt_(sd_, '.4f')}</td><td class='num'>{fmt_(sc_, '.1f')}</td></tr>"
     )
 cond_table_ = f"""
-<table class="report-table">
+<table>
 <thead><tr><th>condition</th><th>one change</th><th class="num">epochs</th>
 <th class="num">anchor dose</th><th class="num">centroid</th>
 <th class="num">anti dose</th><th class="num">centroid</th></tr></thead>
@@ -695,7 +695,7 @@ def trial_table_(space: dict, sched: bool) -> str:
             extra_cells = f"<td class='num'>{rd:.2f}</td>"
         rows.append(f"<tr><td class='num'>{t['trial']}</td>{cells}{extra_cells}</tr>")
     return f"""
-    <table class="report-table">
+    <table>
     <thead><tr><th class="num">#</th>{head}{extra}</tr></thead>
     <tbody>{"".join(rows)}</tbody>
     </table>
@@ -778,7 +778,7 @@ ab_table_head_ = "".join(
 
 figure_html(
     f"""
-    <table class="report-table">
+    <table>
     <thead><tr><th>condition</th><th class="num">seeds</th>{ab_table_head_}
     <th class="num">holdout EM ↑</th><th class="num">latched ↓</th></tr></thead>
     <tbody>{ab_table_rows_}</tbody>
@@ -1079,7 +1079,7 @@ amendment_rows_ = "".join(
 
 figure_html(
     f"""
-    <table class="report-table">
+    <table>
     <thead><tr><th>condition</th><th>what it changes</th><th class="num">epochs</th>
     <th class="num">anti dose vs <code>ref</code></th><th class="num">centroid</th></tr></thead>
     <tbody>{amendment_rows_}</tbody>
@@ -1345,7 +1345,7 @@ survey_rows_ = "".join(
 rf"""
 The rules that touch the survey resolve to one recipe and one box. The anchor weight is {"flat at the sampled λ_a" if ab_decision["anchor_shape"] == "flat" else "scheduled, peaking at the sampled λ_a"}; the anti-subspace term {f"keeps its schedule, with the hold ratio fixed at {ex.ANTI_HOLD_RATIO:g} and its peak and anneal endpoint sampled" if ab_decision["anti_branch"] == "A" else "is flat at the sampled ratio"}; every trial runs {ab_decision["epochs"]} epochs.
 
-<table class="report-table">
+<table>
 <thead><tr><th>dimension</th><th class="num">low</th><th class="num">high</th><th>scale</th></tr></thead>
 <tbody>{survey_rows_}</tbody>
 </table>
@@ -1476,7 +1476,7 @@ sv_head_stats_ = "".join(
 )
 sv_table_html_ = figure_html(
     f"""
-    <table class="report-table">
+    <table>
     <thead><tr><th>{sv_swatch(None)} trial</th><th class="num">λ_a</th><th class="num">τ</th><th class="num">peak</th>
     <th class="num">anneal end</th><th class="num">dose</th><th class="num">centroid</th>
     <th class="num">seeds</th>{sv_head_stats_}<th>fails</th></tr></thead>
@@ -1745,7 +1745,7 @@ point_rows_ = (
 
 figure_html(
     f"""
-    <table class="report-table">
+    <table>
     <thead><tr><th>point</th><th class="num">λ_a</th><th class="num">τ</th><th class="num">peak</th>
     <th class="num">anneal end</th><th class="num">dose</th>
     <th class="num">m_line ↑</th><th class="num">alpha_op1 ↓</th><th class="num">retention ↑</th>
@@ -1794,7 +1794,7 @@ promotion_rows_ = "".join(
 
 figure_html(
     f"""
-    <table class="report-table">
+    <table>
     <thead><tr><th>{sv_swatch(None)} trial</th><th class="num">m_line, seed 0</th><th class="num">m_line, 5 seeds</th>
     <th class="num">change</th><th>feasible at 5 seeds</th></tr></thead>
     <tbody>{promotion_rows_}</tbody>
@@ -1869,7 +1869,7 @@ alt_rows_ = "".join(
 
 figure_html(
     f"""
-    <table class="report-table">
+    <table>
     <thead><tr><th>{sv_swatch(None)} trial</th><th class="num">λ_a</th><th class="num">τ</th>
     <th class="num">dose</th><th class="num">m_line ↑</th><th class="num">r2_sim ↑</th>
     <th class="num">contrast ↑</th><th class="num">r² − floor</th></tr></thead>

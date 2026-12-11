@@ -4,7 +4,7 @@
 The post-hoc comparison needs more on both sides. Its fit set is far larger than memory allows at every slice and
 position, so the fits here are made from moments accumulated over it (`Moments`): counts, sums, and sums of products,
 from which the difference in means, the ridge probe, LEACE, and the iterated probe (INLP) all follow in closed form.
-Its fitted directions differ from slice to slice, so the edit here (`SliceEdit`) carries one subspace per slice, as
+Its fitted directions differ from slice to slice, so the edit here (`SliceEdit`) holds one subspace per slice, as
 stacked arrays, with the dose as an array too: every configuration of one rank then runs through one compiled
 program. And it fits one direction by gradient descent against the scoring itself (`optimize_directions`), as a
 ceiling for what any single direction could do.

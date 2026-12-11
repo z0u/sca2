@@ -27,6 +27,6 @@ Two places hide findings: `.vulture-allowlist.py` names them one at a time, and 
 - Stale allowlist entries: run vulture without the allowlist (`uv run vulture src/ tests/ docs/`) and compare. An allowlisted name that no longer appears in that report is protecting nothing, so remove it. Also fix any `file:line` comments that have drifted.
 - Broad patterns: for each glob in `ignore_names` (`visit_*`, `do_*`) and each decorator, check that something in the code still needs it. A pattern can quietly hide real dead code; `@property` hides every unused property, for example. If it is cheap to see what a pattern hides (comment it out and rerun), do that and look at the difference. Narrow or drop a pattern when the code it hides is mostly unused.
 
-## What a run produces
+## Output of a run
 
 A PR when there is something to remove or allowlist, prefixed `[TD]`, with a short list of what you removed and what you allowlisted and why. Run `./go check` before pushing. No PR when the report is clean.

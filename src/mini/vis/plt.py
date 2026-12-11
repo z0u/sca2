@@ -77,7 +77,7 @@ def _step_path(x: np.ndarray, y: np.ndarray, half_widths: np.ndarray, breaks: se
 def _fillet_run(d: float, r: float, psi: float, rooms: tuple[float, float], inset: float) -> tuple[float, float, float]:
     """The straight run's span and the two hand-over insets, for arcs of radius *r* turning through *psi*.
 
-    Each arc leaves its plateau ``r·sin ψ`` before its hand-over, which sits ``e·r`` inside the shoulder line, so it reaches ``r·(sin ψ − e)`` into the plateau. The inset *e* is the design value where the plateau has room for that, and grows just enough to keep the arc within its half of the plateau where it hasn't: with no plateau at all the arc curls to horizontal exactly at the shoulder. The run covers what the insets leave of the span *d*.
+    Each arc leaves its plateau ``r·sin ψ`` before its hand-over, which is ``e·r`` inside the shoulder line, so it reaches ``r·(sin ψ − e)`` into the plateau. The inset *e* is the design value where the plateau has room for that, and grows just enough to keep the arc within its half of the plateau where it hasn't: with no plateau at all the arc curls to horizontal right at the shoulder. The run covers what the insets leave of the span *d*.
     """
     e = tuple(max(inset, math.sin(psi) - room / r) for room in rooms)
     return d - (e[0] + e[1]) * r, e[0], e[1]
@@ -88,7 +88,7 @@ def _fillet_solve(
 ) -> tuple[float, float, float] | None:
     """``(ψ, e_a, e_b)`` for a filleted riser of shoulder span *d* and rise *dy* with arcs of radius *r*, or None if they don't fit.
 
-    Each arc turns through ψ from its plateau and hands over to the straight run ``r·(1 − cos ψ)`` above (or below) it; the run then covers the remaining rise over its span: ``run(ψ)·tan ψ + 2r·(1 − cos ψ) = dy``. The rise is increasing in ψ (its derivative is ``run·sec²ψ`` plus a non-negative term), so ψ is found by bisection over the angles whose run is non-negative. Where the run closes before the rise is met the arcs would have to cross, and the radius is too large for this riser; where it closes exactly at ψ = π/2 the run is vertical and covers any rise.
+    Each arc turns through ψ from its plateau and hands over to the straight run ``r·(1 − cos ψ)`` above (or below) it; the run then covers the remaining rise over its span: ``run(ψ)·tan ψ + 2r·(1 − cos ψ) = dy``. The rise is increasing in ψ (its derivative is ``run·sec²ψ`` plus a non-negative term), so ψ is found by bisection over the angles whose run is non-negative. Where the run closes before the rise is met the arcs would have to cross, and the radius is too large for this riser; where it closes at ψ = π/2 the run is vertical and covers any rise.
     """
     if _fillet_run(d, r, math.pi / 2, rooms, inset)[0] >= 0:
         psi_max = math.pi / 2
@@ -124,7 +124,7 @@ def _fillet_path(
 ) -> MplPath:
     """Step path whose risers are straight lines eased into the plateaus by circular arcs of *radius*.
 
-    Everything here is in one uniform coordinate system (display space, in practice), which is what makes the arcs circles. *a[i]* and *b[i]* are riser *i*'s shoulders and *ends* the path's extremities. Each arc hands over to the straight run ``inset·r`` inside its shoulder line and leaves its plateau ``r·sin ψ`` before that, so a vertical riser gets a quarter-circle and a shallow one a sliver, with the run spanning the same horizontal distance whatever the steepness (see :func:`_fillet_run`). An arc never reaches past the midpoint of its plateau: where the plateau is too short, the hand-over moves inward instead, and with no plateau at all (``ramp=1``) the arc curls to horizontal at the shared sample point, so a peak is rounded by the two arcs meeting there. The radius is capped per riser where even that leaves the run no room; a riser with no span (``ramp=0``) stays sharp.
+    Everything here is in one uniform coordinate system (display space, in practice), which makes the arcs circles. *a[i]* and *b[i]* are riser *i*'s shoulders and *ends* the path's extremities. Each arc hands over to the straight run ``inset·r`` inside its shoulder line and leaves its plateau ``r·sin ψ`` before that, so a vertical riser gets a quarter-circle and a shallow one a sliver, with the run spanning the same horizontal distance whatever the steepness (see :func:`_fillet_run`). An arc never reaches past the midpoint of its plateau: where the plateau is too short, the hand-over moves inward instead, and with no plateau at all (``ramp=1``) the arc curls to horizontal at the shared sample point, so a peak is rounded by the two arcs meeting there. The radius is capped per riser where even that leaves the run no room; a riser with no span (``ramp=0``) stays sharp.
     """
     xa, xb, x0, x1 = a[:, 0], b[:, 0], ends[0, 0], ends[1, 0]
     left_room = np.abs(xa - np.concatenate([[x0], xb[:-1]])) / 2  # half the plateau before each riser
@@ -197,7 +197,7 @@ Legend.update_default_handler_map({_StepLine: _HandlerStepLine()})
 class _FilletStepPatch(PathPatch):
     """A filleted step line or band, laid out in display space each time it is drawn.
 
-    A circle in data coordinates is an ellipse on the page unless the axes happen to be isotropic, so the fillets are built from the data transform's *current* output — after layout, resizing, and any change of limits — and the patch itself carries the identity transform. *ys* holds one series for a line, or (upper, lower) for a band.
+    A circle in data coordinates is an ellipse on the page unless the axes happen to be isotropic, so the fillets are built from the data transform's *current* output — after layout, resizing, and any change of limits — and the patch itself has the identity transform. *ys* holds one series for a line, or (upper, lower) for a band.
     """
 
     def __init__(self, ax: "Axes", x, ys, half_widths, breaks, radius_pt, transform, **kwargs):
@@ -280,7 +280,7 @@ def smooth_step_band(
 ) -> PathPatch:
     """Fill the ribbon between two :func:`smooth_step` curves.
 
-    Both edges are stepped the same way, so the band keeps the plateau-and-riser shape of the lines it belongs to and never disagrees with them about where a value starts and stops. Use it for a spread the reader should take in as a thickness rather than read off — a min–max over seeds, a quantile range — behind the series it belongs to. Pass a scalar *lower* for the common case of an area down to a baseline. Pass the same *ramp* and *fillet* (a corner radius in points; see :func:`smooth_step`) as the line it sits behind.
+    Both edges are stepped the same way, so the band keeps the plateau-and-riser shape of the lines it belongs to and never disagrees with them about where a value starts and stops. Use it for a spread the reader should take in as a thickness rather than read off — a min–max over seeds, a quantile range — behind the series it belongs to. Pass a scalar *lower* for the common case of an area down to a baseline. Pass the same *ramp* and *fillet* (a corner radius in points; see :func:`smooth_step`) as the line it is drawn behind.
     """
     x = np.asarray(x, float)
     if len(x) < 2:
@@ -302,7 +302,7 @@ def smooth_step_area(
 ) -> PathPatch:
     """Fill between a :func:`smooth_step` curve and *baseline* — :func:`smooth_step_band` with a flat floor.
 
-    Use it for a summary the reader should be able to take in without tracing anything — the total, the mean of the series drawn over it — in a neutral fill, so it reads as ground rather than as one more series.
+    Use it for a summary the reader should be able to take in without tracing anything — the total, the mean of the series drawn over it — in a neutral fill, so it looks like ground rather than one more series.
     """
     return smooth_step_band(ax, x, baseline, y, **kwargs)
 
@@ -321,19 +321,19 @@ def smooth_step(
 ) -> PathPatch:
     """Draw a step plot whose risers are S-curves rather than vertical jumps.
 
-    Each riser is a cubic whose control points both sit at its midpoint, level with their respective endpoints. That gives horizontal tangents at every sample, long flat shoulders, and the steepest slope at the crossover — twice the straight-line slope — so the curve reads as flowing while each value still gets a moment of rest. Because the control points never leave the [y_i, y_{i+1}] band, the curve is monotone between samples: no spline overshoot. By default each riser spans the whole gap between samples; *ramp* < 1 narrows it to that fraction of the gap, inserting flat plateaus like a classic step plot. Compare ``ax.step``, whose vertical risers carry no rate information and pile up exactly on top of each other where two series agree.
+    Each riser is a cubic whose control points both sit at its midpoint, level with their respective endpoints. That gives horizontal tangents at every sample, long flat shoulders, and the steepest slope at the crossover — twice the straight-line slope — so the curve flows while each value still gets a moment of rest. Because the control points never leave the [y_i, y_{i+1}] band, the curve is monotone between samples: no spline overshoot. By default each riser spans the whole gap between samples; *ramp* < 1 narrows it to that fraction of the gap, inserting flat plateaus like a classic step plot. Compare ``ax.step``, whose vertical risers show no rate and pile up on top of each other where two series agree.
 
     Use it for point measurements along a sequence — token or character positions — where a straight line between samples would wrongly suggest the value passes through the intermediate values. *x* must be evenly spaced. Keep it to the token axis: on any other axis (training steps, layer depths, slices, conditions), join the points with straight segments or leave them as markers, so a smooth step always means a sequence.
 
-    *ramp* may be a scalar or one value per riser (length ``len(x) - 1``), so individual transitions flatten or square off independently: 1 is a pure ramp with no rest, 0 is a vertical step. Use a per-riser ramp when neighbours differ in kind — draw the jump across a run of unsampled positions as a smooth slide (→1) while keeping genuine neighbours as discrete plateaus (< 1). Any two adjacent ramps must sum to ≤ 2, which holds for values in [0, 1].
+    *ramp* may be a scalar or one value per riser (length ``len(x) - 1``), so individual transitions flatten or square off independently: 1 is a pure ramp with no rest, 0 is a vertical step. Use a per-riser ramp when neighbours differ in kind — draw the jump across a run of unsampled positions as a smooth slide (→1) while keeping true neighbours as discrete plateaus (< 1). Any two adjacent ramps must sum to ≤ 2, which holds for values in [0, 1].
 
-    *fillet* swaps the S for a straight riser whose two corners are rounded by circular arcs of that radius, in points — the corner-radius idea from vector editors. The straight run makes the slope constant across most of the transition, so the rate a reader estimates from the line is the chord slope, where the S peaks at twice it; prefer it when the risers carry rate information the reader will compare, and the S when the transitions are just connective. The arcs are circles on the page, whatever the axes' aspect, because the path is laid out in display space at draw time (so the returned patch carries the identity transform, and a *transform* keyword is applied to the data instead). The straight run spans the footprint set by *ramp* less a fixed fraction of the radius at each end, and the arcs curl out from there, so risers of different steepness read as covering the same horizontal distance and a vertical one stays inside its footprint. Where a plateau is too short for the arcs to reach into it (at *ramp* = 1 there are none), each arc curls to horizontal at the plateau's midpoint instead, so neighbouring risers meet with level tangents and a peak is rounded; a radius too large for its riser is capped so the run never inverts.
+    *fillet* swaps the S for a straight riser whose two corners are rounded by circular arcs of that radius, in points — the corner-radius idea from vector editors. The straight run makes the slope constant across most of the transition, so the rate a reader estimates from the line is the chord slope, where the S peaks at twice it; prefer it when the risers show a rate the reader will compare, and the S when the transitions are just connective. The arcs are circles on the page, whatever the axes' aspect, because the path is laid out in display space at draw time (so the returned patch has the identity transform, and a *transform* keyword is applied to the data instead). The straight run spans the footprint set by *ramp* less a fixed fraction of the radius at each end, and the arcs curl out from there, so risers of different steepness appear to cover the same horizontal distance and a vertical one stays inside its footprint. Where a plateau is too short for the arcs to reach into it (at *ramp* = 1 there are none), each arc curls to horizontal at the plateau's midpoint instead, so neighbouring risers meet with level tangents and a peak is rounded; a radius too large for its riser is capped so the run never inverts.
 
     *breaks* holds indices *i* after which to leave a gap instead of a riser: sample *i*'s plateau ends at its right shoulder and sample *i+1*'s begins at its left one, with nothing between. Use it where consecutive samples are the same underlying point (e.g. two ordinal slots that alias onto one character) so the connecting riser would span zero real distance. The gap is the riser's footprint, so it's widest when the plateaus are narrow — pair breaks with *ramp* < 1 to keep a visible flat on each side.
 
-    *elide* holds indices *i* whose riser spans ground the samples never covered — a run of unmeasured positions between two measured ones. Those risers are drawn at *fade* times the line's opacity, so interpolated stretches carry visibly less ink than the measurements they join, and the eye stops reading them as another step. The faded riser is a second, lighter artist beneath the returned one (which is broken at those gaps), so the effect is real transparency: it needs no opaque mask matched to the background, and survives a transparent figure over any page color. Where *breaks* and *elide* name the same riser, the break wins and nothing is drawn.
+    *elide* holds indices *i* whose riser spans ground the samples never covered — a run of unmeasured positions between two measured ones. Those risers are drawn at *fade* times the line's opacity, so interpolated stretches get visibly less ink than the measurements they join, and the eye stops reading them as another step. The faded riser is a second, lighter artist beneath the returned one (which is broken at those gaps), so the effect is real transparency: it needs no opaque mask matched to the background, and survives a transparent figure over any page color. Where *breaks* and *elide* name the same riser, the break wins and nothing is drawn.
 
-    Pass *fade* as a color instead to draw those risers opaque in that color — see :func:`~mini.vis.mix` for computing one. Worth it where elided risers from several lines land on top of each other: translucent copies accumulate into something darker than any of them, which reads as emphasis where the data only agreed.
+    Pass *fade* as a color instead to draw those risers opaque in that color — see :func:`~mini.vis.mix` for computing one. Worth it where elided risers from several lines land on top of each other: translucent copies accumulate into something darker than any of them, which looks like emphasis where the data only agreed.
     """
     x, y = np.asarray(x, float), np.asarray(y, float)
     if len(x) < 2:
@@ -361,11 +361,11 @@ def smooth_step_marks(
     riser_alpha: float = 0.5,
     **kwargs,
 ) -> PathPatch:
-    """A :func:`smooth_step` whose weight sits on the plateaus, with the risers drawn faint.
+    """A :func:`smooth_step` with the weight on the plateaus and the risers drawn faint.
 
-    Two strokes: the full path at *riser_weight* times the line width and *riser_alpha* times its opacity, and over it the same line at full weight broken at every riser. A row then reads as a run of level marks with a hint of the path between them, rather than as a curve that happens to be flat in places. Use it where the x axis is a handful of discrete sites and the measurements are the plateaus; where a riser can span unprobed ground the reader has to judge, keep :func:`smooth_step`'s solid risers (or *elide* those stretches).
+    Two strokes: the full path at *riser_weight* times the line width and *riser_alpha* times its opacity, and over it the same line at full weight broken at every riser. A row then looks like a run of level marks with a hint of the path between them, rather than as a curve that happens to be flat in places. Use it where the x axis is a handful of discrete sites and the measurements are the plateaus; where a riser can span unprobed ground the reader has to judge, keep :func:`smooth_step`'s solid risers (or *elide* those stretches).
 
-    *breaks* and the other keywords pass through to both strokes, except *label*, which only the marks carry so a legend lists the series once. Returns the marks' patch.
+    *breaks* and the other keywords pass through to both strokes, except *label*, which only the marks get, so a legend lists the series once. Returns the marks' patch.
     """
     x = np.asarray(x, float)
     lw = kwargs.pop("lw", kwargs.pop("linewidth", 1.0))

@@ -5,7 +5,11 @@ description: |
   before editing text in .md files, literate-script reports, and GitHub issues.
 ---
 
-Wrapping: keep each paragraph on one line — very wide — and let the editor soft-wrap it; don't hard-wrap at a fixed column. Exceptions below. For paragraphs that contain landmarks, like inline lists, put the landmarks after a single newline:
+## Wrapping
+
+Keep each paragraph on one line, however wide, and let the editor soft-wrap it. Don't hard-wrap at a fixed column. The exceptions are below.
+
+When a paragraph holds landmarks, such as an inline list, start each landmark on a new line (a single newline):
 
 > This is a paragraph with an inline list:
 > (a) Foo,
@@ -13,21 +17,28 @@ Wrapping: keep each paragraph on one line — very wide — and let the editor s
 
 ## Links
 
-A target starting with `/` resolves from the **repository** root, not the filesystem or domain root — GitHub rewrites it to the current ref, and VS Code resolves it against the workspace root. Prefer that form whenever a link leaves its own directory: `/eng/determinism.md` says where it lands, where `../../../../eng/determinism.md` only says how far to climb. Keep `./sibling.md` for a file alongside, and `../` where the relationship is the point — a `references/` doc pointing at the `SKILL.md` that owns it, or one backlog set pointing at another.
+Link from the repository root when a link leaves its own directory. A target that starts with `/` resolves from the **repository** root, not the filesystem or domain root: GitHub rewrites it to the current ref, and VS Code resolves it against the workspace root. `/eng/determinism.md` says where the link goes, while `../../../../eng/determinism.md` only says how far to climb.
 
-An `#anchor` into a heading works in both places, since GitHub and the published site slug a heading the same way. Add an explicit `<span id="user-content-..."></span>` to a heading only when the link has to survive the heading being reworded — a link from a published post, say.
+- Keep `./sibling.md` for a file in the same directory.
+- Keep `../` where the relationship is the point: a `references/` doc that points at the `SKILL.md` that owns it, or one backlog set that points at another.
 
-`./go links` reports a target whose file is missing, an `#anchor` that no longer matches a heading. It's part of `./go check` and gates CI, so run it after renaming a heading or moving a file — the moved file gives a dead link, but the renamed heading is the quiet one, since the link still opens the file at the top and the reader lands somewhere plausible.
+An `#anchor` into a heading works on GitHub and on the site, since both slug a heading the same way. Add an explicit `<span id="user-content-..."></span>` to a heading only when the link has to survive a rewording of the heading, such as a link from a published post.
+
+Run `./go links` after you rename a heading or move a file. It reports a target whose file is missing, and an `#anchor` that no longer matches a heading. It is part of `./go check` and gates CI. A moved file breaks a link loudly; a renamed heading breaks it quietly, because the link still opens the file at the top and the reader ends up somewhere plausible.
 
 ## GitHub
 
-In pull requests and issues, single newlines are retained — whereas in `.md` files they are collapsed. So don't hard-wrap paragraphs in issues and PRs.
+Pull requests and issues keep single newlines, while `.md` files collapse them. So don't hard-wrap paragraphs in issues and PRs.
 
-Math expressions are OK; slight preference for plain Unicode because it's easier to copy.
+Math expressions are fine there. Plain Unicode is slightly better, because it's easier to copy.
 
 ## Literate scripts
 
-`mini.lit`'s Markdown dialect has some extensions. Consider using `details` and footnotes for asides:
+`mini.lit` extends Markdown in a few ways.
+
+### Asides: footnotes and details
+
+Use footnotes and `details` blocks for asides:
 
 ```py
 r"""
@@ -41,7 +52,15 @@ Some backstory.
 """
 ```
 
-A figure in prose is an image, or any block such as a table, followed by a `caption` block. It wraps the block in a `<figure>` with the caption under it, the same element `figure_html` builds. An image named by a path beside the script (or an absolute one) is copied into the bundle's `_assets/`, so a static diagram needs no code:
+A footnote made only of paragraphs becomes a margin note. A footnote stays in the list at the end, shown on hover, when it holds a list or code, or when it is cited from a table cell, a caption or a heading.
+
+Other admonition types, with their icons: `details` (folds, unobtrusive), `admonition` (unadorned), `note` ℹ️, `tip` 💡, `important` 💬, `warning` ⚠️, `error` 🛑. The `| title` is optional, except for `details`.
+
+### Figures and captions
+
+A figure in prose is an image, or any block such as a table, followed by a `caption` block. The caption block wraps the two in a `<figure>`, with the caption under it: the same element that `figure_html` builds.
+
+An image named by a path beside the script (or an absolute path) is copied into the bundle's `_assets/`, so a static diagram needs no code:
 
 ```md
 ![A training batch drawn as a cube.](public/pooling.svg)
@@ -51,9 +70,9 @@ The anchor term pools the pull over positions, then over slices.
 ///
 ```
 
-A hand-written HTML table takes a caption block the same way, so it needs no `<figure>` or `<figcaption>` of its own.
+A hand-written HTML table takes a caption block the same way. It needs no `<figure>` or `<figcaption>` of its own.
 
-For sub-figures, put the captioned figures in an `html | figure` block and the shared caption after it. The outer fence is longer (`////`) so it reads apart from the captions inside it:
+For sub-figures, put the captioned figures in an `html | figure` block, with the shared caption after it. Give the outer fence four slashes (`////`) so it stands apart from the captions inside it:
 
 ```md
 //// html | figure
@@ -74,9 +93,11 @@ Both panels.
 ///
 ```
 
-A footnote made only of paragraphs becomes a margin note; one holding a list or code stays in the list at the end, and so does one cited from a table cell, a caption or a heading (it shows on hover).
+### Defined terms
 
-Defined terms are annotated for you. The first use of each term in every `##` section carries its definition as a margin note. The definitions come from every definition list in the report (a `## Glossary`, a `## Measurements`, a `## References` naming other experiments), and then from `docs/glossary.md`, the shared dictionary. Each is a definition list, in Markdown syntax (the term, then `:   definition` on the next line) or as a `<dl>`. Another term line above the same definition adds a wording. A term line is matched whole, commas and parentheses included, so `Selection rule (frozen)` never marks "frozen"; to add wordings that should not show in the list, give the line a `data-forms` attribute split on semicolons (`ᾱ (containment) {data-forms="ᾱ; containment"}`, or `<dt data-forms="…">`). A term written as a link or in code keeps that markup in its note. Definitions take the same inline Markdown as the text, math included. Matching is whole-word and case-insensitive, covers prose and link text, and skips code, headings, tables, captions and the lists themselves. In link text, the marker goes after the term's own words and the note after the link. `[the spread](term:band)` marks a use in other words, or of a term kept off auto-matching (`Band {.manual}`, for everyday words). A term written as a link names another experiment, so every use of it is set in italics (a `<cite>`); in link text only the name is italic. Any use with a note beside it, a term or a work, has a small raised ring after it, on paper too, and a line never starts with the ring or with a stop right after it. Mechanics: `src/mini/lit/notes.py`.
+`mini.lit` annotates defined terms for you. In every `##` section, the first use of each term gets its definition as a margin note.
+
+The definitions come from every definition list in the report (a `## Glossary`, a `## Measurements`, a `## References` that names other experiments), and then from `docs/glossary.md`, the shared dictionary. Write each as a definition list, in Markdown (the term, then `:   definition` on the next line) or as a `<dl>`:
 
 ```md
 ## References
@@ -85,23 +106,43 @@ Defined terms are annotated for you. The first use of each term in every `##` se
 :   Step-soft and falloff remove about as much and spill about as little; pooling over blocks 1 to 3 spills on two seeds of eight.
 ```
 
-So a list that a reader may want to look back at, such as the measurements or the other experiments a report builds on, is a definition list rather than a bulleted one, and its entries then follow the reader through the report.
+So when a reader may want to look back at a list (the measurements, or the other experiments a report builds on), make it a definition list, not a bulleted one. Its entries then follow the reader through the report.
 
-Prefer a glossary term to a footnote when the aside defines a word the reader will meet again: the definition then shows beside the word in every section, and other reports can share it. A term whose meaning holds across reports goes in `docs/glossary.md`, and one used in a narrower sense goes in the report's own glossary. Keep footnotes for one-off asides, such as a caveat, a source, or a side calculation.
+How terms match:
 
-Lead each footnote and definition with a few words to jog the memory, as a short first sentence or a head before a colon ("Exponential moving average: a running average that …"). That lead is the gloss. On a wide screen the margin shows only the gloss until the note is hovered or focused. On paper the margin only ever shows the gloss: footnotes print in full in the list at the end, but a shared definition prints nowhere else, so its gloss has to stand on its own.
+- Matching is whole-word and case-insensitive. It covers prose and link text, and skips code, headings, tables, captions and the definition lists themselves.
+- A term line is matched whole, commas and parentheses included, so `Selection rule (frozen)` never marks "frozen".
+- To add a wording, put another term line above the same definition.
+- To add wordings that should not show in the list, give the term line a `data-forms` attribute, split on semicolons: `ᾱ (containment) {data-forms="ᾱ; containment"}`, or `<dt data-forms="…">`.
+- `[the spread](term:band)` marks a use in other words, or a use of a term kept off auto-matching (`Band {.manual}`, for everyday words).
 
-Other admonition types and their icons: `details` (folds, unobtrusive), `admonition` (unadorned), `note` ℹ️, `tip` 💡, `important` 💬, `warning` ⚠️, `error` 🛑. The `| title` is optional, except for `details`.
+How notes look:
 
-A document weaves top to bottom in file order, so a heading is always where it's written — there's no DAG-ordering concern about when a cell renders relative to its neighbours.
+- A term written as a link or in code keeps that markup in its note.
+- Definitions take the same inline Markdown as the text, math included.
+- In link text, the marker goes after the term's own words, and the note after the link.
+- A term written as a link names another experiment, so every use of it is set in italics (a `<cite>`). In link text, only the name is italic.
+- Every use with a note beside it, term or work, gets a small raised ring after it, on paper too. A line never starts with the ring, or with a stop right after it.
 
-Math expressions, for consistency with formulas. Unicode can be used where it's cumbersome to use math mode, e.g. in embedded HTML.
+Mechanics: `src/mini/lit/notes.py`.
 
-Text-wrapping.
-- Beware of interpolated f-strings that would put special syntax at the start of a line. A line that starts with `{value:d}. Next sentence` will render as an ordered list, even if `value` is not 1.
-- Don't hard-wrap a line inside an inline code span  `` ` `` or math expression `$`. A wrapped span might start the next line with block syntax, so a hex code in an expression like ` #f78` renders as a heading, and some renderers break the span entirely. Rewrap the surrounding prose so the whole span sits on one line.
+### Glossary term or footnote?
 
-But _do_ use multiline strings; these are automatically `dedent`ed:
+Prefer a glossary term when the aside defines a word the reader will meet again. The definition then shows beside the word in every section, and other reports can share it.
+
+- A term whose meaning holds across reports goes in `docs/glossary.md`.
+- A term used in a narrower sense goes in the report's own glossary.
+- Keep footnotes for one-off asides: a caveat, a source, a side calculation.
+
+Start each footnote and definition with a few words to jog the memory, as a short first sentence or a head before a colon ("Exponential moving average: a running average that …"). That lead is the gloss. On a wide screen, the margin shows only the gloss until the reader hovers over or focuses the note. On paper, the margin only ever shows the gloss. Footnotes print in full in the list at the end, but a shared definition prints nowhere else, so its gloss has to stand on its own.
+
+### Math
+
+Use math expressions, for consistency with formulas. Unicode is fine where math mode is awkward, such as in embedded HTML.
+
+### Markdown in Python strings
+
+Write prose as multiline strings. They are dedented automatically (`dedent`):
 
 ```patch
 - "Sometimes we write Markdown in Python, e.g. in a literate script. "
@@ -111,11 +152,16 @@ But _do_ use multiline strings; these are automatically `dedent`ed:
 + Sometimes we write Markdown in Python, e.g. in a literate script. In that case, prefer a multiline string over one string literal per hard-wrapped line. Use dedent and f-strings as needed."""
 ```
 
-Multiline strings are also supported by the `@themed(..., alt_text=..., caption=...)` decorator (see `style-fig`).
+The `@themed(..., alt_text=..., caption=...)` decorator takes multiline strings too (see `style-fig`).
+
+Two wrapping pitfalls:
+
+- An interpolated f-string can put special syntax at the start of a line. A line that starts with `{value:d}. Next sentence` renders as an ordered list, even if `value` is not 1.
+- Don't hard-wrap inside an inline code span (`` ` ``) or a math expression (`$`). The wrapped half can start the next line with block syntax: a hex code like ` #f78` renders as a heading, and some renderers break the span entirely. Rewrap the surrounding prose so the whole span is on one line.
 
 ### Interpolation and indentation
 
-A prose string is dedented as written, and dedenting never touches the inside of an interpolated value. So an interpolated value keeps whatever indentation was baked into it, and once the surrounding Markdown has been dedented to column 0, four leading spaces in that value make the block a code fence — the table you built renders as its own raw HTML:
+A prose string is dedented as written, but dedenting never reaches inside an interpolated value. That value keeps whatever indentation it was built with. Once the surrounding Markdown is dedented to column 0, four leading spaces in the value turn it into a code block, and the table you built renders as raw HTML:
 
 ```patch
 - _r = f"{prose(res)}\n\n    {table(res)}"
@@ -129,11 +175,14 @@ A prose string is dedented as written, and dedenting never touches the inside of
 + """
 ```
 
-Two rules follow. Build the Markdown inline in the prose string that displays it, rather than assembling pre-formatted fragments in one place and dropping them into a template in another — that puts the indentation somewhere you can't see it. And let every interpolated value be flush left, with no leading whitespace of its own.
+Two rules follow:
 
-### The shape of a section
+- Build the Markdown inline, in the prose string that displays it. Assembling fragments in one place and dropping them into a template in another hides the indentation.
+- Keep every interpolated value flush left, with no leading whitespace of its own.
 
-A section of a report reads best as three pieces: the heading on its own, then the background and prediction, then the results. Guard the results with `stop()` when the data isn't there yet:
+### Sections of a report
+
+Write a section of a report in three pieces: the heading on its own, then the background and prediction, then the results. Guard the results with `stop()` when the data isn't there yet:
 
 ```python
 if res is None:
@@ -145,4 +194,6 @@ rf"""
 """
 ```
 
-`stop()` ends the script there — later cells don't run, and later prose still renders, with every unresolved name shown as a pending mark — so a preregistration reads whole before its results exist. It never returns, so a type checker narrows `res` for everything below the guard.
+`stop()` ends the script there. Later cells don't run, but later prose still renders, with each unresolved name shown as a pending mark, so a preregistration can be read whole before its results exist. `stop()` never returns, so a type checker narrows `res` for everything below the guard.
+
+A document is woven top to bottom in file order, so a heading always appears where it is written. There's no DAG ordering to worry about.

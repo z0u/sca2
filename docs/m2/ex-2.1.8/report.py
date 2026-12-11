@@ -621,7 +621,7 @@ repro_rows = "".join(
     for c, r in ex.EX217_REFERENCE.items()
 )
 repro_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th>
     <th class="num">m<sub>op1</sub> here</th><th class="num">ex-2.1.7</th><th class="num">Δ</th>
@@ -671,7 +671,7 @@ task_rows = "".join(
     for c in CONDS
 )
 task_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">seen EM ↑</th><th class="num">holdout EM ↑</th>
     <th class="num">holdout NLL ↓</th><th class="num"><code>open</code> dist ↓</th>
@@ -731,7 +731,7 @@ def h2_row(c: str) -> str:
 
 
 h2_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">end</th><th class="num">hold</th>
     <th class="num">ᾱ ↓</th><th class="num">m<sub>op1</sub> ↑</th>
@@ -919,7 +919,7 @@ crossing_rows = "".join(
     for c in (*ROW[HOLD_LO], *ROW[HOLD_HI])
 )
 crossing_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">crossing</th><th class="num">departure</th>
     <th class="num">lag</th><th class="num">runway</th><th class="num">final ᾱ</th>
@@ -965,7 +965,7 @@ def factorial_cells(fn, fmt: str = "{:.3f}") -> str:
 
 factorial_head = "".join(f"<th class='num'>end {e:.0f}</th>" for e in ex.ANTI_ANNEAL_ENDS)
 factorial_table = f"""
-<table class="report-table">
+<table>
   <thead><tr><th>ᾱ ↓</th>{factorial_head}<th class="num">row mean</th></tr></thead>
   <tbody>{factorial_cells(lambda c: float(alpha_bar(c).mean()))}</tbody>
   <thead><tr><th>m<sub>op1</sub> ↑</th>{factorial_head}<th class="num">row mean</th></tr></thead>
@@ -1009,7 +1009,7 @@ dose_arm_rows = "".join(
     for c in dose_arm_order
 )
 dose_arm_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">end</th><th class="num">peak ratio</th>
     <th class="num">dose</th><th class="num">ᾱ ↓</th><th class="num">m<sub>op1</sub> ↑</th>
@@ -1056,7 +1056,7 @@ secondary_rows = "".join(
     for c in CONDS
 )
 secondary_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>condition</th><th class="num">on-axis R²</th>
     <th class="num">off-axis, embed</th><th class="num">off-axis, last</th>
@@ -1225,7 +1225,7 @@ knee_head = "".join(
     f"<th class='num'>≥ {k:g} <span class='range'>({(ex.REDNESS >= k).sum()})</span></th>" for k in knee_levels
 )
 knee_table = f"""
-<table class="report-table">
+<table>
   <thead>
     <tr><th>condition</th><th class="num">all 216</th>{knee_head}</tr></thead>
   <tbody>{knee_rows}</tbody>
@@ -1298,7 +1298,7 @@ ceiling_rows = "".join(
     for r, r2, a in [ceiling(k)]
 )
 ceiling_table = f"""
-<table class="report-table">
+<table>
   <thead><tr>
     <th>knee</th><th class="num">colors contained</th>
     <th class="num">best ρ</th><th class="num">best R²</th><th class="num">ᾱ</th>

@@ -11,7 +11,7 @@ Three properties make this the durable, shareable tier:
 
 Blobs are warm-cached into a local :class:`~mini.store.LocalStore` so a re-read (or a re-``put`` of known bytes) skips the network. The bucket stays the source of truth; the cache is just an accelerator.
 
-**The publish tier can live in a separate dataset repo.** ``put``/``get``/refs run hot and concurrent (many workers), which is why the CAS is a bucket — buckets have no git history, so parallel writers never conflict. ``publish`` and report exports run cold and single-writer (a driver or CI), so they can afford a git-backed Hugging Face *dataset repo*, which buys two things a bucket can't: a **public** face over a **private** CAS (buckets have no per-prefix ACL, so this is a genuine two-store split), and **versioned names** — a citation pins to a commit sha. Set ``publish_repo`` (``[tool.mini] publish-repo``) to route publish/exports there; unset, they stay in the bucket. See ``eng/publishing.md`` and issue #38.
+**The publish tier can live in a separate dataset repo.** ``put``/``get``/refs run hot and concurrent (many workers), which is why the CAS is a bucket — buckets have no git history, so parallel writers never conflict. ``publish`` and report exports run cold and single-writer (a driver or CI), so they can afford a git-backed Hugging Face *dataset repo*, which gives two things a bucket can't: a **public** face over a **private** CAS (buckets have no per-prefix ACL, so this is a true two-store split), and **versioned names** — a citation pins to a commit sha. Set ``publish_repo`` (``[tool.mini] publish-repo``) to route publish/exports there; unset, they stay in the bucket. See ``eng/publishing.md`` and issue #38.
 """
 
 from __future__ import annotations
@@ -250,7 +250,7 @@ class HFStore(Store):
     def _pull_blobs(self, sha256s: Iterable[str]) -> None:
         """Pull every warm-cache-missing blob off the CAS bucket in **one** request.
 
-        The single place bytes come off the bucket. Batching matters as much on reads as on writes: each ``download_bucket_files`` call pays the fixed paths-info + metadata round trips before any bytes move, so pulling *n* blobs one call at a time serializes that floor *n* times over.
+        The single place bytes come off the bucket. Batching matters as much when downloading as when uploading: each ``download_bucket_files`` call pays the fixed paths-info + metadata round trips before any bytes move, so pulling *n* blobs one call at a time serializes that floor *n* times over.
         """
         missing = [s for s in dict.fromkeys(sha256s) if not self._cache.has(s)]
         if not missing:
@@ -389,7 +389,7 @@ class HFStore(Store):
     def _publish_to_repo(self, art: Artifact, path: str) -> str:
         """Expose a CAS blob on the public, versioned dataset repo (see :func:`publish_repo`).
 
-        No server-side by-hash copy exists across a bucket→repo boundary, so this pulls the blob from the (possibly private) CAS into the warm cache and uploads it. That's not a byte re-transfer: Xet chunk dedup is account-wide, so chunks the CAS already stored aren't sent again — the upload is a metadata + git-commit op. The commit is what gives the publish tier history: the returned ``resolve`` URL tracks the branch, and a citation can pin the same path to a commit sha.
+        No server-side by-hash copy exists across a bucket→repo boundary, so this pulls the blob from the (possibly private) CAS into the warm cache and uploads it. That's not a byte re-transfer: Xet chunk dedup is account-wide, so chunks the CAS already stored aren't sent again — the upload is a metadata + git-commit op. The commit gives the publish tier its history: the returned ``resolve`` URL tracks the branch, and a citation can pin the same path to a commit sha.
         """
         if not self.has(art.sha256):
             raise FileNotFoundError(f"{art.sha256[:12]}… is not in the store — put() it before publish()")
@@ -462,7 +462,7 @@ class HFStore(Store):
     def export_base(self, key: str, *, revision: str | None = None) -> str:
         """The ``<base href>`` a published report's relative ``_assets/`` resolve against.
 
-        With *revision* (a commit sha from :meth:`sync_export`) the base is **immutable**: it serves the bundle exactly as that publish left it, so a later re-publish — from a branch, before its code merges — can't swap assets under HTML already built against it. Without one it tracks the branch head (bucket exports have no history, so there a revision is meaningless and ignored).
+        With *revision* (a commit sha from :meth:`sync_export`) the base is **immutable**: it serves the bundle as that publish left it, so a later re-publish — from a branch, before its code merges — can't swap assets under HTML already built against it. Without one it tracks the branch head (bucket exports have no history, so there a revision is meaningless and ignored).
         """
         if self.publish_repo is not None:
             return f"https://huggingface.co/datasets/{self.publish_repo}/resolve/{revision or 'main'}/exports/{key}/"

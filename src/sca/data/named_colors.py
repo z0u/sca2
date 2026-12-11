@@ -6,7 +6,7 @@ The base language (`sca.data.colors`) grounds color names in hex codes: alias li
 
 Nothing in the token stream reveals that colors live on a 3D grid; the only structure is the co-occurrence statistics of the mixing table. Whether a model can recover the geometry from that alone — tensor completion, in effect — is the question ex-2.1.3 asks.
 
-Vocabularies are level sub-grids of the full 16-level cube (`GRIDS`): the classic 27-color palette, plus denser grids up to the full 4096. Distinct closed pairs (mix on-vocabulary) split into train/holdout; pairs whose mix falls *off* the vocabulary ("open" pairs) can never be answered exactly and instead measure how *close* the model's guess lands.
+Vocabularies are level sub-grids of the full 16-level cube (`GRIDS`): the classic 27-color palette, plus denser grids up to the full 4096. Distinct closed pairs (mix on-vocabulary) split into train/holdout; pairs whose mix falls *off* the vocabulary ("open" pairs) can never be answered exactly and instead measure how *close* the model's guess comes.
 
 Synthetic names encode the value (``c05f`` = ``#05f``) purely for human readability in reports: each name is a single token, so the model sees an opaque id and must learn its meaning from usage, exactly as for ``red``.
 """

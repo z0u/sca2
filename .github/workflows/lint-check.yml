@@ -94,6 +94,32 @@ jobs:
           echo "::error::Files under docs/ grew implausibly — see the job summary."
           exit 1
 
+      - name: No writing tics in added prose
+        # The words and constructions the text-lint skill lists ("is what", "sits", "carries"),
+        # in the lines this PR adds to Markdown and to the strings and comments of docs/ scripts.
+        # Each one pulls a reviewer out of the argument. Pure git, like the steps around it.
+        # A deliberate use takes `tic-ok` on its line; the `skip-tics-check` label skips the step.
+        if: >-
+          !cancelled() && steps.install.outcome == 'success'
+          && github.event_name == 'pull_request'
+          && !contains(github.event.pull_request.labels.*.name, 'skip-tics-check')
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --quiet origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          found="$(uv run scripts/tics.py "origin/$BASE")" && exit 0
+          {
+            echo "### Writing tics in added prose"
+            echo
+            echo "Rephrase each (the \`text-lint\` skill lists the tics), or put \`tic-ok\` on a line that means it:"
+            sed 's/^/- /' <<< "$found"
+            echo
+            echo "To merge as is, add the \`skip-tics-check\` label."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Writing tics in added prose — see the job summary."
+          exit 1
+
       - name: Reports published
         # A report changed without its pin moving means the merged site would serve the
         # previous export's figures — a quiet failure, so it gets a loud check. Pure git

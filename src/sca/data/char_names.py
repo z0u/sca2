@@ -4,7 +4,7 @@ Ex-2.1.3's language gives every color a single atomic token, so a name *is* its 
 
     tkzk + qwfd = hjnp
 
-No character carries channel information; the binding from spelling to value is holistic. Corpora and eval sets come from re-rendering `sca.data.named_colors` examples (same pairs, same splits, same operand orders), so the only difference from ex-2.1.3 is the tokenizer's view.
+No character holds channel information; the binding from spelling to value is holistic. Corpora and eval sets come from re-rendering `sca.data.named_colors` examples (same pairs, same splits, same operand orders), so the only difference from ex-2.1.3 is the tokenizer's view.
 """
 
 from typing import Iterable

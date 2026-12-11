@@ -1,14 +1,14 @@
 ---
 name: sci-report
 description: |
-  What an experiment report is: the exploratory and preregistered shapes, their templates and exemplars, the writing conventions, the lede, and the notes that carry review decisions between rounds. Read before drafting or reviewing a report or a plan.
+  What an experiment report is: the exploratory and preregistered shapes, their templates and exemplars, the writing conventions, the lede, and the notes that keep review decisions between rounds. Read before drafting or reviewing a report or a plan.
 ---
 
 This is about the document. How a report moves from idea to merge, and who reviews it when, is in the `science` skill. Load the `writing`, `style-terms`, and `style-fig` skills too before writing a report.
 
 ## Shapes and sections
 
-Sections carry a short label in their heading, and the index under the lede uses it:
+Sections have a short label in their heading, and the index under the lede uses it:
 
 E*n*
 :   An exploratory section: one question, looked at one way, with what we saw and what we make of it.
@@ -35,13 +35,13 @@ The two shapes differ in these ways:
 
 An exploratory report asks one question, ideally a puzzle a reader can hold in mind, and each E section asks the thing the last one left open. A section opens with its question, shows one figure or table, says what we saw, and says what we make of it. A section that doesn't feed the discussion belongs in another report, or nowhere, and a draft that runs well past eight pages is probably two questions. Choices the results inform are made with the human afterwards, and stay out of the report.
 
-The report starts as the plan. Before anything runs, fill in the template with the question, where it came from, the runs or stored data and what each comparison separates, the measurements, and the question each section will ask, leaving the results as `TODO`. Put the cost in the PR description. That file is what the assumptions review reads and the human agrees to, and once results exist, the same file becomes the report. An exploratory plan isn't frozen, so it can change as the results come in; say so in the PR when it does.
+The report starts as the plan. Before anything runs, fill in the template with the question, where it came from, the runs or stored data and what each comparison separates, the measurements, and the question each section will ask, leaving the results as `TODO`. Put the cost in the PR description. The assumptions review reads that file and the human agrees to it, and once results exist, the same file becomes the report. An exploratory plan isn't frozen, so it can change as the results come in; say so in the PR when it does.
 
 ## Writing any report
 
 Write the whole report the way you would explain it to a colleague over lunch. Lead with what we found in one plain sentence, say what a number means before giving it, and use the same everyday words for a thing throughout (the model loses *red*; the answer stops depending on the red operand) rather than the names of the statistics. When statistics are used, gloss each once in a phrase. Sentence-level polish doesn't change the register a draft was written in, so start in this one.
 
-A report has three kinds of material, and each does one job. Tables are quantitative: they hold the numbers. Prose is qualitative: it says what they mean, in words: "the earlier examples barely count". Figures sit between the two, so a reader sees the size of a thing without reading digits. Nearly every table gets a figure beside it, because a table on its own looks like a wall of text.
+A report has three kinds of material, and each does one job. Tables are quantitative: they hold the numbers. Prose is qualitative: it says what they mean, in words: "the earlier examples barely count". Figures are in between, so a reader sees the size of a thing without reading digits. Nearly every table gets a figure beside it, because a table on its own looks like a wall of text.
 
 Most numbers don't belong in prose. A sentence with three numbers in it is one a reader's eyes slide past. So each section uses one main measure, says which in its first paragraph, and gives any second measure in parentheses. Where a word gives the size ("little", "about as wide as the seed range"), use the word and let the figure show the digits. A coordinate the reader looks up, a constant of the apparatus, or a value they could take from a nearby table goes in that table, and the prose points at it.
 
@@ -49,9 +49,9 @@ Say what we make of each result where it appears, and how sure we are: "fits wit
 
 A bare "(H3)" means this report, and a section of another report takes that report's name: "H3 of ex-2.2.19".
 
-Other experiments are named through a `## References` section at the end, before the glossary: a definition list with one entry per experiment the report mentions. The term is the experiment's short name, linked to its report, and the definition is what it found that this report relies on, as one sentence that stands on its own (it is the gloss on paper). The renderer puts that sentence in the margin beside the first mention in each section, linked or not, so the prose can say "the recipe-compare experiment" and move on without recapping it. Write the measurements as a definition list too, for the same reason. The syntax is in `style-md`.
+Other experiments are named through a `## References` section at the end, before the glossary: a definition list with one entry per experiment the report mentions. Use the short name of the experiment as the term (dt), with a link to its report. The definition (dd) should be the finding this report relies on, as one standalone sentence. It will be shown as the gloss, on paper. The renderer puts that sentence in the margin beside the first mention in each section, linked or not, so the prose can say "the recipe-compare experiment" and move on without recapping it. Write the measurements as a definition list too, for the same reason. The syntax is in `style-md`.
 
-For the register, read the `writing` skill, [references/exemplar-example-evidence.md](references/exemplar-example-evidence.md) (a whole report), and [references/exemplar-explanation.md](references/exemplar-explanation.md) (how to explain a mechanism).
+For the register, read the `writing` skill, [references/exemplar-example-evidence.md](references/exemplar-example-evidence.md) (a whole report), and [references/exemplar-explanation.md](references/exemplar-explanation.md) (how to explain a process or a mechanism, from the D2.2 post).
 
 ### The lede (tl;dr)
 
@@ -66,9 +66,9 @@ Dropping `screen`, `multiply`, `hsvmix`, and `exclusion` together made the in-co
 ///
 ```
 
-Two or three sentences: what we tried, and which way it came out, with the verdict sentence inside the box. It orients someone deciding whether to read on, so keep numbers, hypothesis IDs, thresholds, and caveats out of it. Whatever else the opening has to say (what moved, what did not, where the recipe lands) goes in a normal paragraph just under the box, and the analysis sections and the discussion carry the full accounting. Left to itself this box grows into a second conclusion; if a sentence in it would also belong in the discussion, cut it.
+Two or three sentences: what we tried, and which way it came out, with the verdict sentence inside the box. It orients someone deciding whether to read on, so keep numbers, hypothesis IDs, thresholds, and caveats out of it. Whatever else the opening has to say (what moved, what did not, where the recipe ends up) goes in a normal paragraph just under the box, and the analysis sections and the discussion give the full account. Left to itself this box grows into a second conclusion; if a sentence in it would also belong in the discussion, cut it.
 
-The title is empty (`/// tip |`) so the box reads as a lede rather than a labelled aside, and the `<!-- lede -->` comment keeps the marker greppable (older reports have `<!-- tl;dr -->`). In a preregistration draft, write the "what we tried" half, and replace it with the whole lede once the outcome is known.
+The title is empty (`/// tip |`) so the box looks like a lede rather than a labelled aside, and the `<!-- lede -->` comment keeps the marker greppable (older reports have `<!-- tl;dr -->`). In a preregistration draft, write the "what we tried" half, and replace it with the whole lede once the outcome is known.
 
 The index of results follows the lede and the paragraph under it: `Observations` in an exploratory report, and `Findings`, with verdicts, in a preregistered one.
 
@@ -94,7 +94,7 @@ An HTML comment inside a Markdown string works when the note has to sit beside o
 
 ```md
 /// admonition | Open decision
-Criterion (b) uses the seed band, so it would also catch a small real cost we might accept. The alternative is a fixed margin of 0.015. To check: the gaps on the old recipe sat inside its seed spread.
+Criterion (b) uses the seed band, so it would also catch a small real cost we might accept. The alternative is a fixed margin of 0.015. To check: the differences on the old recipe were inside its seed spread.
 ///
 ```
 

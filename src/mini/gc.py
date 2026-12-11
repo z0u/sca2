@@ -10,8 +10,8 @@ Collectibility is judged against the store's own invariants, not age or size:
 - A **superseded record** (its key absent from the requested-keys manifest) is collectible once the manifest is trustworthy: the last tick ran the DAG to completion (``complete`` in the run meta) and nothing is still unsettled. A *current* record is never collectible — a DONE one is a future memo hit, and even a FAILED one is live state (deleting it would silently convert a terminal failure into a relaunch on the next wake).
 - A **stale attempt file** (a ``result-<gen>.pkl``/``error-<gen>.txt``/ ``result-<gen>.artifacts.json``/``sysmetrics-<gen>.jsonl`` under a generation the record no longer owns) is unreachable: readers resolve through the record's current ``gen``, and a fenced zombie writer can't make anything read it again. The one exception is the legacy ``error.txt``, which ``MemoStore.error`` still falls back to when the current attempt left no traceback — that stays live until the current generation writes its own.
 - An **orphaned result dir** has no record at all. Records are claimed before the worker creates its dir, so this is debris, not a race — on Modal it is also the normal end state of a Dict record that expired out from under the Volume.
-- A **staged call** (``.control/memo/<key>.pkl``, with its ``<key>.gen`` marker and any launch spec) is worker spawn input; it is dead once its task is off RUNNING (a relaunch rewrites it). Modal passes the call to ``spawn`` directly, so that backend stages nothing.
-- An **unreferenced blob** in the CAS is one no record's result and no ref reaches, *and* older than the grace window. The window is what makes the sweep safe against writers the mark phase cannot see — a checkout that hasn't pushed its memo state, or a ``put`` that skipped an upload because the blob already existed moments before the sweep judged it garbage.
+- A **staged call** (``.control/memo/<key>.pkl``, with its ``<key>.gen`` marker and any launch spec) is worker spawn input; it is dead once its task is off RUNNING (a relaunch rewrites it). Modal passes the call straight to ``spawn``, so that backend stages nothing.
+- An **unreferenced blob** in the CAS is one no record's result and no ref reaches, *and* older than the grace window. The window makes the sweep safe against writers the mark phase cannot see — a checkout that hasn't pushed its memo state, or a ``put`` that skipped an upload because the blob already existed moments before the sweep judged it garbage.
 """
 
 from __future__ import annotations
@@ -205,7 +205,7 @@ class GcPlan:
 def plan_gc(store: MemoStore, records: list[dict] | None = None, io: GcIO | None = None) -> GcPlan:
     """What ``apply_gc`` would delete, and why the rest stays.
 
-    Call ``reap_dead`` first so a vanished worker's RUNNING record doesn't read as alive. Pass *records* to reuse a snapshot already in hand; pass *io* to plan against a non-local I/O plane (a Modal Volume).
+    Call ``reap_dead`` first so a vanished worker's RUNNING record doesn't look alive. Pass *records* to reuse a snapshot already in hand; pass *io* to plan against a non-local I/O plane (a Modal Volume).
     """
     records = store.records() if records is None else records
     io = io or LocalGcIO(store)
@@ -335,7 +335,7 @@ class StoreGcPlan:
 def _experiment_names(root: Path) -> list[str]:
     """Experiments with any durable trace under the data root.
 
-    ``.control/memo`` marks a local memo store; a bare ``.app`` stamp marks an experiment whose state lives on another backend (Modal). ``store/``, ``store-cache/`` and ``exports/`` carry neither, so they never read as experiments.
+    ``.control/memo`` marks a local memo store; a bare ``.app`` stamp marks an experiment whose state lives on another backend (Modal). ``store/``, ``store-cache/`` and ``exports/`` have neither, so they never count as experiments.
     """
     if not root.is_dir():
         return []

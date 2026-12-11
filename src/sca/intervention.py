@@ -1,10 +1,10 @@
 """Interventions on the residual stream: the eval contract and its operator library.
 
-Every method that claims to have located a concept, whether it placed the concept there during training (`sca.anchoring`) or found it afterwards (`diff_in_means`, `probe_direction`, `leace`), produces the same triple: a model, a `Subspace`, and an operator that edits the stream at that subspace. One scorer, `apply`, takes the triple and returns what every downstream statistic reads: the stream as it arrived at each operator, the stream after it, and the logits. Keeping the contract method-agnostic is what lets a post-hoc baseline and an anchored model be scored on identical lines with identical code.
+Every method that claims to have located a concept, whether it placed the concept there during training (`sca.anchoring`) or found it afterwards (`diff_in_means`, `probe_direction`, `leace`), produces the same triple: a model, a `Subspace`, and an operator that edits the stream at that subspace. One scorer, `apply`, takes the triple and returns what every downstream statistic reads: the stream as it arrived at each operator, the stream after it, and the logits. Because the contract is method-agnostic, a post-hoc baseline and an anchored model can be scored on identical lines with identical code.
 
-Four operators. `projection` removes a fraction γ of the concept component and re-projects onto the sphere — M1's suppression, with strength as a dose axis. `shaped_suppression` is M1's bounded falloff (`asec_intervention_lobes.tex`): a fraction of the component that leaves states below an alignment threshold untouched. `repulsion` is M1's other form from the same appendix: it sets where a state lands on the axis (a mapper from the arriving alignment to the leaving one) rather than how much is removed, so its write is a known function of its input. `ablate_weights` is the permanent form: it zeroes the subspace in every matrix that reads from or writes to the stream, then re-normalizes the weights, in that order.
+Four operators. `projection` removes a fraction γ of the concept component and re-projects onto the sphere — M1's suppression, with strength as a dose axis. `shaped_suppression` is M1's bounded falloff (`asec_intervention_lobes.tex`): a fraction of the component that leaves states below an alignment threshold untouched. `repulsion` is M1's other form from the same appendix: it sets where a state ends up on the axis (a mapper from the arriving alignment to the leaving one) rather than how much is removed, so its write is a known function of its input. `ablate_weights` is the permanent form: it zeroes the subspace in every matrix that reads from or writes to the stream, then re-normalizes the weights, in that order.
 
-Where operators act: on the between-block stream, the same slices `NGPT.residual_stream` returns and the anchor term reads, and optionally on the mid-block state between a block's attention and its MLP (`mid`), which no slice shows. The stream is unit-norm, so an operator's output goes back onto the sphere before the next block consumes it, and the re-projection is part of the write: removing a component of size α rescales what survives by `gain(α, γ)`, and the whole edit is a rotation by `write_angle(α, γ)`. Both are closed-form in the pre-intervention alignment, which is what makes a write bound computable from a published alignment map before any intervention runs.
+Where operators act: on the between-block stream, the same slices `NGPT.residual_stream` returns and the anchor term reads, and optionally on the mid-block state between a block's attention and its MLP (`mid`), which no slice shows. The stream is unit-norm, so an operator's output goes back onto the sphere before the next block consumes it, and the re-projection is part of the write: removing a component of size α rescales what survives by `gain(α, γ)`, and the whole edit is a rotation by `write_angle(α, γ)`. Both are closed-form in the pre-intervention alignment, so a write bound is computable from a published alignment map before any intervention runs.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ Operator = Callable[[Float[Array, "... C"]], Float[Array, "... C"]]
 class Subspace:
     """Where a concept lives, as the contract sees it: what to remove, and how to read how much is there.
 
-    `basis` spans the directions an operator removes; `dual` reads the coefficients, `dual @ (h − mean)`, that say how much of each to remove. For an orthogonal projection the two coincide and `mean` is zero, which is what an anchored axis is (`axis`) and what a fitted direction is once normalized. LEACE is the case that needs the split: it removes one direction while reading along another, so the erasure is oblique. `orthogonal` says which kind this is; `ablate_weights` accepts only the orthogonal kind.
+    `basis` spans the directions an operator removes; `dual` reads the coefficients, `dual @ (h − mean)`, that say how much of each to remove. For an orthogonal projection the two coincide and `mean` is zero, as for an anchored axis (`axis`) and for a fitted direction once normalized. LEACE is the case that needs the split: it removes one direction while reading along another, so the erasure is oblique. `orthogonal` says which kind this is; `ablate_weights` accepts only the orthogonal kind.
     """
 
     basis: Float[np.ndarray, "k C"]
@@ -66,7 +66,7 @@ class Subspace:
         return bool(np.allclose(self.basis, self.dual, atol=1e-6) and np.allclose(self.mean, 0.0, atol=1e-6))
 
     def coefficients(self, h: Float[Array, "... C"]) -> Float[Array, "... k"]:
-        """How much of each basis direction *h* carries, read along the dual."""
+        """How much of each basis direction *h* holds, read along the dual."""
         return (h - self.mean) @ self.dual.T
 
 
@@ -139,7 +139,7 @@ def shaped_suppression(sub: Subspace, a: float = 0.0, b: float = 1.0, p: float =
 def repulsion_mapper(alpha, a: float, b: float, kind: str = "linear"):
     """M1's landing map m(α) for `repulsion`: the identity below the threshold *a*, and above it the alignment a state is sent to.
 
-    `linear` is the appendix's ceiling: every state at or above *a* lands at *b* (a step at *a* unless a = b, where it is `min(α, b)`). `bezier` is its smooth form: a cubic Bézier from (a, a) to (1, b), leaving with unit slope and arriving flat, so the map is continuous in α; it is monotone when b ≥ a + (1 − a)/3 (the control points' heights are then ordered), and otherwise rises before it settles at *b*, staying within the span of those heights. Both are closed-form (the Bézier by a fixed bisection on its parameter), and both accept numpy or JAX input, which is what lets the scorer check an operator's write against this function.
+    `linear` is the appendix's ceiling: every state at or above *a* goes to *b* (a step at *a* unless a = b, where it is `min(α, b)`). `bezier` is its smooth form: a cubic Bézier from (a, a) to (1, b), leaving with unit slope and arriving flat, so the map is continuous in α; it is monotone when b ≥ a + (1 − a)/3 (the control points' heights are then ordered), and otherwise rises before it settles at *b*, staying within the span of those heights. Both are closed-form (the Bézier by a fixed bisection on its parameter), and both accept numpy or JAX input, so the scorer can check an operator's write against this function.
     """
     xp = jnp if isinstance(alpha, jax.Array) else np
     alpha = xp.asarray(alpha)
@@ -183,9 +183,9 @@ class _Repulsion(_Edit):
 
 
 def repulsion(sub: Subspace, a: float, b: float, kind: str = "linear") -> Operator:
-    """Repulsion on a rank-1 subspace: rotate each state within the plane it spans with the direction, so that it lands at alignment m(α).
+    """Repulsion on a rank-1 subspace: rotate each state within the plane it spans with the direction, so that it ends up at alignment m(α).
 
-    `x' = m(α)·v + √(1 − m(α)²)·u⊥`, with u⊥ the unit vector of what is left of *x* once the direction is removed (`asec_intervention_lobes.tex`). Unlike `projection` and `shaped_suppression`, the output alignment is set rather than what re-normalization leaves, so the write is `arccos m(α) − arccos α` by construction, and a state that arrives fully aligned (u⊥ undefined) is left where it is. States below the threshold, and states with a negative coefficient, are untouched.
+    `x' = m(α)·v + √(1 − m(α)²)·u⊥`, with u⊥ the unit vector of what is left of *x* once the direction is removed (`asec_intervention_lobes.tex`). Unlike `projection` and `shaped_suppression`, the output alignment is set rather than what re-normalization leaves, so the write is `arccos m(α) − arccos α` by definition, and a state that arrives fully aligned (u⊥ undefined) is left where it is. States below the threshold, and states with a negative coefficient, are untouched.
     """
     assert sub.basis.shape[0] == 1, "repulsion is defined on a single direction"
     return _Repulsion(sub, a, b, kind)
@@ -323,7 +323,7 @@ def answer_logprobs(logits: Float[np.ndarray, "N T V"], answer_pos: int) -> Floa
 def ablate_weights(model: NGPT, sub: Subspace) -> NGPT:
     """Zero the subspace in every matrix that reads from or writes to the stream, then re-normalize the weights.
 
-    Matrices that read the stream (the embedding table, the LM head when it is a table of its own, and the qkv and MLP up-projections) lose the subspace on their input axis; matrices that write it (the attention and MLP down-projections) lose it on their output axis. `normalize_weights` runs after, since zeroing entries shortens the rows nGPT keeps at unit length; the ablation's declared order is project first, re-normalize second. No block can then read the concept or write it back, and the embedding never carries it, so the stream stays off the subspace at every slice — which is M1's permanent removal, and needs the subspace to have been cleared for it to be selective.
+    Matrices that read the stream (the embedding table, the LM head when it is a table of its own, and the qkv and MLP up-projections) lose the subspace on their input axis; matrices that write it (the attention and MLP down-projections) lose it on their output axis. `normalize_weights` runs after, since zeroing entries shortens the rows nGPT keeps at unit length; the ablation's declared order is project first, re-normalize second. No block can then read the concept or write it back, and the embedding never holds it, so the stream stays off the subspace at every slice — which is M1's permanent removal, and needs the subspace to have been cleared for it to be selective.
     """
     assert sub.orthogonal, "weight ablation removes an orthogonal subspace; an oblique eraser has no weight form"
     P = jnp.asarray(np.eye(sub.width, dtype=np.float32) - sub.basis.T @ sub.basis)

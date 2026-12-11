@@ -263,7 +263,7 @@ def corpus_table(metrics: dict) -> str:
         for g, s in stats.items()
     )
     return (
-        '<table class="report-table">'
+        "<table>"
         '<tr><th>grid</th><th class="num">colors</th><th class="num">distinct pairs in corpus</th>'
         '<th class="num">held out</th><th class="num">open pairs</th>'
         '<th class="num">corpus tokens</th></tr>' + rows + "</table>"
@@ -707,7 +707,7 @@ COMPLETION_K = 5
 
 "\n\n".join(
     figure_html(
-        f'<table class="report-table">{COMPLETION_HEAD}{completion_rows(g, es, evals, arrays, COMPLETION_K)}</table>',
+        f"<table>{COMPLETION_HEAD}{completion_rows(g, es, evals, arrays, COMPLETION_K)}</table>",
         caption=f"`{g}` · {es.replace('_', ' ')}: the {COMPLETION_K} widest misses (seed 0).",
     )
     for g, es in [("v27", "named_holdout"), ("v216", "named_holdout"), ("v216", "open")]

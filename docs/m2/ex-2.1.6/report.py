@@ -431,7 +431,7 @@ ref = (
     f"<td class='num'>{REF['nll']:.3f}</td><td class='num'>{REF['open']:.3f}</td>"
     f"<td class='num'>—</td><td>reference</td></tr>"
 )
-table = f"""<table class="report-table">
+table = f"""<table>
   <thead><tr>
     <th>condition</th><th class="num">seen EM</th><th class="num">holdout EM</th>
     <th class="num">holdout NLL</th><th class="num"><code>open</code> dist</th>
@@ -880,7 +880,7 @@ rows = "".join(
     + "</tr>"
     for t in TARGETS
 )
-table = f"""<table class="report-table">
+table = f"""<table>
   <thead>
     <tr><th></th><th class="num" colspan="2">off the anchor axis</th>
         <th class="num" colspan="2">on the anchor axis</th></tr>

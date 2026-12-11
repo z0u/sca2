@@ -587,7 +587,7 @@ h1_rows = "".join(
     f"<td>{'clean' if abs(acc(c).mean() - h1_ctrl) <= ex.TASK_GATE else 'not clean'}</td></tr>"
     for c in CONDS
 )
-h1_table = f"""<table class="report-table">
+h1_table = f"""<table>
   <thead><tr>
     <th>condition</th><th class="num">seen EM ↑</th><th class="num">holdout EM ↑</th>
     <th class="num">holdout NLL ↓</th><th class="num"><code>open</code> dist ↓</th>
@@ -638,7 +638,7 @@ def repro_row(cond: str, ref_key: str) -> str:
 repro_head = "".join(
     f"<th class='num'>{repro_names[k]}</th><th class='num'>ex-2.1.9</th><th class='num'>Δ</th>" for k in repro_stats
 )
-repro_table = f"""<table class="report-table">
+repro_table = f"""<table>
   <thead><tr><th>condition</th>{repro_head}</tr></thead>
   <tbody>{repro_row("op1-labels", "pool-t100")}{repro_row("lam0", "lam0")}</tbody>
 </table>"""
@@ -1042,7 +1042,7 @@ def h4_row(c: str) -> str:
     )
 
 
-h4_table = f"""<table class="report-table">
+h4_table = f"""<table>
   <thead><tr>
     <th>condition</th><th class="num">m<sub>line</sub> ↑</th>
     <th class="num">− control</th><th class="num">oracle frac</th>

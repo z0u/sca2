@@ -156,7 +156,7 @@ def expand_toc(fragment: str, toc_tokens: list[dict]) -> str:
 def to_html(text: str, *, notes: bool = True, glossary: dict[str, Term] | None = None) -> str:
     """Render a Markdown document to an HTML fragment (a fresh converter per call, so footnote numbering starts at 1).
 
-    With *notes*, footnotes are also placed beside the text that cites them, and the first use per section of each term in the document's own glossary or the shared *glossary* carries its definition (:mod:`mini.lit.notes`).
+    With *notes*, footnotes are also placed beside the text that cites them, and the first use per section of each term in the document's own glossary or the shared *glossary* gets its definition (:mod:`mini.lit.notes`).
     """
     md = _converter(NotesExtension(glossary) if notes else None)
     return hold_arrows(_show_marks(expand_toc(md.convert(_hide_marks(text)), md.toc_tokens)))  # ty: ignore[unresolved-attribute]
