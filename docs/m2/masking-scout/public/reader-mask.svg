@@ -1,0 +1,94 @@
+<svg width="760" height="340" viewBox="0 0 760 340" fill="none" xmlns="http://www.w3.org/2000/svg"
+  style="color-scheme: light dark; --ink: light-dark(#111, #eee); --muted: light-dark(#666, #aaa); --fwd: light-dark(#444, #ccc); --grad: light-dark(#b3261e, #ff8a80); --box: light-dark(#f4f4f4, #2a2a2a); --open: light-dark(#fff, #111); font-family: system-ui, sans-serif; font-size: 14px;">
+  <rect width="760" height="340" style="fill: light-dark(white, transparent)" />
+  <defs>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" style="fill: var(--box)" /><path d="M0 0V6" style="stroke: var(--muted)" stroke-width="1.6" />
+    </pattern>
+    <marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" style="fill: var(--fwd)" />
+    </marker>
+  </defs>
+<rect x="150" y="60" width="560" height="215" rx="10" style="stroke: var(--ink); fill: none" stroke-width="1.5" />
+<text x="430" y="50" text-anchor="middle" style="fill: var(--ink); font-weight: 600">reader block, on a labelled context</text>
+<rect x="205" y="125" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="205" y="147" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="205" y="169" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="205" y="191" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="205" y="213" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="227" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="227" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="227" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="227" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="227" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="249" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="249" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="249" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="249" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="249" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="271" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="271" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="271" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="271" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="271" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="293" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="293" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="293" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="293" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="293" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="315" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="315" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="315" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="315" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="315" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<text x="271.0" y="99" text-anchor="middle" style="fill: var(--ink); font-weight: 600">attention: Q, K, V</text>
+<text x="271.0" y="115" text-anchor="middle" style="fill: var(--muted); font-size: 12px">one column per component</text>
+<text x="216.0" y="251" text-anchor="middle" style="fill: var(--grad); font-size: 12px">e₁</text>
+<text x="282.0" y="251" text-anchor="middle" style="fill: var(--muted); font-size: 12px">other components</text>
+<rect x="500" y="125" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="500" y="147" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="500" y="169" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="500" y="191" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="500" y="213" width="22" height="22" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<rect x="522" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="522" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="522" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="522" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="522" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="544" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="544" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="544" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="544" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="544" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="566" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="566" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="566" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="566" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="566" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="588" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="588" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="588" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="588" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="588" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="610" y="125" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="610" y="147" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="610" y="169" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="610" y="191" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<rect x="610" y="213" width="22" height="22" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<text x="566.0" y="99" text-anchor="middle" style="fill: var(--ink); font-weight: 600">MLP: up-projection</text>
+<text x="566.0" y="115" text-anchor="middle" style="fill: var(--muted); font-size: 12px">one column per component</text>
+<text x="511.0" y="251" text-anchor="middle" style="fill: var(--grad); font-size: 12px">e₁</text>
+<text x="577.0" y="251" text-anchor="middle" style="fill: var(--muted); font-size: 12px">other components</text>
+<path d="M30 160H198" style="stroke: var(--fwd)" stroke-width="1.5" marker-end="url(#af)" />
+<path d="M30 175H198" style="stroke: var(--fwd)" stroke-width="1.5" marker-end="url(#af)" />
+<path d="M30 190H198" style="stroke: var(--fwd)" stroke-width="1.5" marker-end="url(#af)" />
+<text x="88" y="140" text-anchor="middle" style="fill: var(--fwd); font-size: 12px">the state, every</text>
+<text x="88" y="154" text-anchor="middle" style="fill: var(--fwd); font-size: 12px">component</text>
+<path d="M342 180H492" style="stroke: var(--fwd)" stroke-width="1.5" marker-end="url(#af)" />
+<text x="417" y="172" text-anchor="middle" style="fill: var(--muted); font-size: 12px">state after</text>
+<text x="417" y="198" text-anchor="middle" style="fill: var(--muted); font-size: 12px">attention</text>
+<rect x="170" y="296" width="16" height="16" style="fill: var(--open); stroke: var(--grad)" stroke-width="1.6" />
+<text x="194" y="309" style="fill: var(--ink); font-size: 12px">the task loss of a labelled context may update this column</text>
+<rect x="170" y="318" width="16" height="16" style="fill: url(#hatch); stroke: var(--muted)" stroke-width="0.6" />
+<text x="194" y="331" style="fill: var(--ink); font-size: 12px">masked: no update from that loss (still used in the forward pass, still updated by other contexts)</text>
+</svg>

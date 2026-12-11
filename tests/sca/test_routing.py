@@ -8,7 +8,7 @@ import numpy as np
 import optax
 import pytest
 
-from sca.anchoring import LabelSpec, make_anchored_train_step, sample_anchored_batches
+from sca.anchoring import AnchorSpec, LabelSpec, make_anchored_train_step, sample_anchored_batches
 from sca.config import DataConfig, ModelConfig
 from sca.model import build_model
 from sca.routing import (
@@ -291,6 +291,101 @@ def test_a_retain_labelled_batch_leaves_the_set_aside_parameters_alone():
     assert on < 1e-6
 
 
+def test_a_shielded_embedding_table_takes_no_update_from_a_labelled_context():
+    """With an untied readout, as the experiments have: a tied table would still learn through the readout."""
+    m0 = build_model(model_config().model_copy(update={"tie_embeddings": False}), key=jr.key(0))
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    step = make_routed_train_step(opt, RouteSpec(shield_embedding=True), n_lines=1)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    m1, *_ = step(m0, opt.init(params), x, y, jnp.ones(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0), jnp.zeros(4))  # fmt: skip
+    unmoved = m0.normalize_weights().transformer.wte  # the step puts the rows back on the sphere
+    np.testing.assert_allclose(np.asarray(m1.transformer.wte), np.asarray(unmoved), atol=1e-6)
+    assert float(jnp.abs(m1.transformer.readout - m0.normalize_weights().transformer.readout).max()) > 1e-6
+
+
+def test_the_anti_term_moves_the_update_and_leaves_the_task_loss_reported():
+    m0 = model()
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    args = (m0, opt.init(params), x, y, jnp.zeros(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0))
+    plain, _, task0, *_ = make_routed_train_step(opt, RouteSpec(), n_lines=1)(*args, jnp.zeros(4))
+    hybrid, _, task1, *_ = make_routed_train_step(opt, RouteSpec(anti_term=True), n_lines=1)(*args, jnp.full(4, 5.0))
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-6)
+    assert float(jnp.abs(hybrid.transformer.wte - plain.transformer.wte).max()) > 1e-6
+
+
+def reader_step(spec, mask, seed=1):
+    """One SGD step of the routed step with no stream mask, and the model it started from."""
+    m0 = build_model(model_config().model_copy(update={"tie_embeddings": False}), key=jr.key(0))
+    x = jnp.asarray(np.random.default_rng(seed).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    step = make_routed_train_step(opt, spec, n_lines=1)
+    state = opt.init(eqx.filter(m0, eqx.is_inexact_array))
+    out = step(m0, state, x, y, jnp.asarray(mask, jnp.float32), jnp.zeros(x.shape, int), jnp.asarray(0.0), jnp.zeros(4))
+    return m0, out[0], out[2]
+
+
+def test_the_reader_mask_with_no_labelled_context_is_the_plain_step():
+    _, plain, task0 = reader_step(RouteSpec(), np.zeros((2, 32)))
+    _, masked, task1 = reader_step(RouteSpec(reader_mask=True), np.zeros((2, 32)))
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-5)
+    leaves_close(masked, plain, atol=1e-5)
+
+
+def test_a_labelled_context_teaches_the_readers_of_a_pulled_slice_only_through_the_axis():
+    """With every context labelled, the readers' other input columns move only by the renormalization."""
+    m0, plain, _ = reader_step(RouteSpec(), np.ones((2, 32)))
+    _, masked, _ = reader_step(RouteSpec(reader_mask=True, slices=(1, 2)), np.ones((2, 32)))
+    for get in (
+        lambda m, i: m.transformer.blocks[i].attn.qkv.weight,
+        lambda m, i: m.transformer.blocks[i].mlp.fc.weight,
+    ):
+        for i in (1, 2):
+            before, after = np.asarray(get(m0, i)), np.asarray(get(masked, i))
+            # Off the axis, each row keeps its direction: only its length changed, when the row was renormalized.
+            cos = (before[:, 1:] * after[:, 1:]).sum(1) / (
+                np.linalg.norm(before[:, 1:], axis=1) * np.linalg.norm(after[:, 1:], axis=1)
+            )
+            np.testing.assert_allclose(cos, 1.0, atol=1e-6)
+            assert np.abs(after[:, 0] - before[:, 0]).max() > 1e-6
+        # A block that reads no pulled slice is updated as in the plain step.
+        np.testing.assert_allclose(np.asarray(get(masked, 0)), np.asarray(get(plain, 0)), atol=1e-5)
+
+
+def test_the_pull_term_with_the_anti_term_and_no_mask_is_the_anchored_step():
+    data, ops = corpus()
+    x, y, mask, line_id, line_w, _ = next(
+        sample_routed_batches(
+            data, data_config(), model_config(), 1, np.random.default_rng(3), spec_of(ops), NEWLINE, 8, crop="whole"
+        )
+    )
+    assert float(mask.sum()) > 0
+    opt = optax.sgd(1.0)
+    m0 = model()
+    state = opt.init(eqx.filter(m0, eqx.is_inexact_array))
+    n_lines = line_w.shape[1]
+    anchored = make_anchored_train_step(opt, tau=0.1, n_lines=n_lines, slices=(1, 2, 3), anti_slices=(0, 1, 2, 3))
+    want, _, task0, *_ = anchored(m0, state, x, y, mask, line_id, jnp.asarray(2.0), jnp.full(4, 0.3), line_w)
+    routed = make_routed_train_step(
+        opt,
+        RouteSpec(anti_term=True),
+        n_lines,
+        pull=AnchorSpec(peak=2.0, warmup_epochs=1, anneal_start=2, anneal_end=3, tau=0.1),
+    )
+    got, _, task1, *_ = routed(
+        m0, state, x, y, mask, line_id, jnp.asarray(0.0), jnp.full(4, 0.3), line_w, None,
+        taus=jnp.asarray([2.0, 0.1, 1.0]),
+    )  # fmt: skip
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-6)
+    assert float(jnp.abs(want.transformer.wte - m0.transformer.wte).max()) > 1e-6
+    leaves_close(got, want, atol=1e-5)
+
+
 @pytest.mark.parametrize("tau", [None, 0.1])
 def test_routed_step_compiles_with_line_weights(tau):
     data, ops = corpus()
@@ -383,6 +478,12 @@ def test_train_routed_runs_and_records(data_dir, tmp_path, method):
     assert len(metrics) == 6
     assert np.isfinite(traj["val_loss"]).all() and np.isfinite(traj["anchor"]).all()
     assert metrics[-1].train_loss < metrics[0].train_loss
+
+
+def test_train_routed_runs_with_the_pull_term(data_dir, tmp_path):
+    pull = AnchorSpec(peak=1.0, warmup_epochs=1, anneal_start=5, anneal_end=6, tau=0.1)
+    _, metrics, traj = run(data_dir, tmp_path / "run", RouteSpec(anti_term=True), crop="whole", pull=pull)
+    assert len(metrics) == 6 and np.isfinite(traj["val_loss"]).all()
 
 
 def test_a_resumed_routed_run_is_the_straight_run(data_dir, tmp_path):

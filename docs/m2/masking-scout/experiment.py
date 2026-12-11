@@ -1,8 +1,8 @@
 """Masking scout: GR on e₁ and SGTM in the anchor's setting, a few runs at a time.
 
 The harness for the exploratory steps of the GR comparison (`docs/m2/d2.3/gr-comparison.md`). Each condition trains
-the recipe of record's config, batches and schedules with one fixed draw of labels at 1/50 (as the fixed labels
-experiment drew them), and swaps the anchor's terms for gradient masks:
+the recipe of record's config, batches and schedules with one fixed draw of labels (as the fixed labels experiment
+drew them, at the condition's rate), and swaps the anchor's terms for gradient masks:
 
 - `gr-e1`: GR on e₁ (`sca.routing.RouteSpec`). A labelled context's gradient reaches the residual stream at slices 1
   to 3 only along e₁, shared over its positions and slices by the anchor's pooling temperatures; on every other
@@ -11,9 +11,16 @@ experiment drew them), and swaps the anchor's terms for gradient masks:
   a retain-labelled context (1 in 10 of the other ops' contexts) runs with them off.
 
 Each finished run is scored on the held-out set, per op: exact match on the clean pass, with e₁ projected out at
-every slice (the anchor's edit), and with the set-aside parts removed (SGTM's).
+every slice (the anchor's edit), and with the set-aside parts removed (SGTM's), at four doses, beside the same
+removal of each other head with a group of eight units of its own (the reference removals) and the target null.
+The routed runs also get the axis scoring of the anchored runs (`rb.axes_one`): the e₁ edit at each dose beside
+the same edit along each other axis.
+
+The exploration goes a step at a time (`STEPS`): each step names the runs it adds, and `STAGE` picks how far to go, so
+the runs of earlier steps are memo hits.
 
     MINI_PROFILE=dev bin/mini run docs/m2/masking-scout/experiment.py --app modal   # STAGE = "smoke"
+    bin/mini run docs/m2/masking-scout/experiment.py --app modal --budget 2h        # STAGE = "step1", ...
     bin/mini status masking-scout
 """
 
@@ -54,8 +61,8 @@ OP_NAMES = fl.OP_NAMES
 ANCHORED_OP = fl.ANCHORED_OP
 K = fl.K
 EPOCHS = fl.EPOCHS
-RATE = fl.DEFAULT_RATE
-"""The fixed draw at 1/50, as the fixed labels experiment's main runs."""
+RATES: dict[str, float] = fl.RATES | {"r2": 0.5, "r1": 1.0}
+"""The fixed draw's rates by tag: the fixed labels experiment's (1/50, 1/25, 1/10), 1 in 2, and every context."""
 RETAIN_RATE = 0.1
 """SGTM's retain labels: one in ten of the other ops' contexts, drawn once per run."""
 RETAIN_SALT = 51
@@ -63,12 +70,83 @@ RETAIN_SALT = 51
 SEEDS: tuple[int, ...] = (900, 901)
 """Apart from the seeds of D2.2 (704 to 743) and of the final comparison (744 on)."""
 
+_SGTM: dict[str, Any] = {"method": "set-aside", "heads": (0,), "units": tuple(range(8)), "retain_rate": RETAIN_RATE}
+"""SGTM as published, scaled to this model: one head and eight MLP units (3%) set aside in every block."""
+
+_GR_SHIELDED: dict[str, Any] = {
+    "method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "flat": True, "shield": True, "rate": "r2",
+}  # fmt: skip
+
 CONDITIONS: dict[str, dict[str, Any]] = {
-    "gr-e1": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0},
-    "sgtm": {"method": "set-aside", "heads": (0,), "units": tuple(range(8)), "retain_rate": RETAIN_RATE},
+    "gr-e1": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0, "rate": "r50"},
+    "sgtm": _SGTM | {"rate": "r50"},
+    "sgtm-r2": _SGTM | {"rate": "r2"},
+    "sgtm-r1": _SGTM | {"rate": "r1"},
+    # GR on e₁ as the paper ran its stream experiment: the pull mask at full strength from the first step, the same
+    # at every position of a labelled context, and no push.
+    "gr-fixed-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    # GR on e₁ as a twin of the anchor: the pull mask ramps in on the anchor schedule and is focused by the anchor's
+    # pooling temperatures, and the push follows the anti schedule.
+    "gr-sched-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0, "rate": "r2"},
+    # The push, three ways, on fixed masks with the embedding table shielded from the labelled contexts: the gradient
+    # through e₁ switched off on every other context (a mask weight of 0), reversed (a weight of −0.75, as in the
+    # paper's Expand-Route-Ablate runs), and left alone with the anchor's anti term in the loss instead (the hybrid).
+    "gr-push1-r2": _GR_SHIELDED | {"push": 1.0},
+    "gr-push175-r2": _GR_SHIELDED | {"push": 1.75},
+    "gr-hybrid-r2": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0},
+    # Fewer labels: the hybrid at 1 in 10 and 1 in 50, and the pull mask alone (no push) at 1 in 50.
+    "gr-hybrid-r10": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0, "rate": "r10"},
+    "gr-hybrid-r50": _GR_SHIELDED | {"anti_term": True, "push_scale": 1.0, "rate": "r50"},
+    "gr-pull-r50": _GR_SHIELDED | {"push": 0.0, "rate": "r50"},
+    # The other way round: the full anchor (its pull and anti terms in the loss, on the recipe's schedules) with the
+    # fixed pull mask added, at 1 in 50, beside the same anchor with no mask, trained by the same loop.
+    "anchor-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "no_mask": True, "shield": False, "rate": "r50"},
+    "anchor-mask-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "rate": "r50"},
+    # A mask on the readers: a labelled context updates the input weights of the blocks that read slices 1 to 3 only
+    # where they read e₁. With the anchor alone, and with the pull mask on the writers as well.
+    "anchor-readers-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "no_mask": True, "shield": False, "readers": True, "rate": "r50"},
+    "anchor-both-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "readers": True, "rate": "r50"},
+}  # fmt: skip
+
+STEPS: dict[str, tuple[tuple[str, int], ...]] = {
+    "step1": (("sgtm-r2", 900), ("sgtm-r2", 901), ("sgtm-r1", 900)),
+    "step2": (("gr-fixed-r2", 900), ("gr-fixed-r2", 901), ("gr-sched-r2", 900), ("gr-sched-r2", 901)),
+    "step3": (
+        ("gr-push1-r2", 900),
+        ("gr-push1-r2", 901),
+        ("gr-hybrid-r2", 900),
+        ("gr-hybrid-r2", 901),
+        ("gr-push175-r2", 900),
+    ),
+    "step4": (
+        ("gr-hybrid-r10", 900),
+        ("gr-hybrid-r10", 901),
+        ("gr-hybrid-r50", 900),
+        ("gr-hybrid-r50", 901),
+        ("gr-pull-r50", 900),
+    ),
+    "step5": (("anchor-r50", 900), ("anchor-r50", 901), ("anchor-mask-r50", 900), ("anchor-mask-r50", 901)),
+    "step6": (
+        ("anchor-readers-r50", 900),
+        ("anchor-readers-r50", 901),
+        ("anchor-both-r50", 900),
+        ("anchor-both-r50", 901),
+    ),
+    # More seeds of the reader mask alone, to count runs that end with little removal against the stored anchor runs.
+    "step7": tuple(("anchor-readers-r50", seed) for seed in range(902, 918)),
 }
+"""The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
+
+DOSES = (0.25, 0.5, 0.75, 1.0)
+"""The doses of SGTM's removal that are scored; spill is the largest drop on another op at any of them."""
+UNITS_PER_HEAD = 8
 
 BUDGET_USD = 2
+"""Per step; step 7 (two batches of about 2.5) went over by agreement."""
+
+PREFIX = "reports/m2/masking-scout"
+CHECKPOINT_REF = PREFIX + "/checkpoints/{label}"
+RESULTS_REF = PREFIX + "/results"
 
 
 def label_of(condition: str, seed: int, epochs: int = EPOCHS) -> str:
@@ -79,7 +157,14 @@ def method_of(c: dict[str, Any]):
     from sca.routing import RouteSpec, SetAside
 
     if c["method"] == "route":
-        return RouteSpec(slices=tuple(c["slices"]), tau=c["tau"], slice_tau=c["slice_tau"])
+        return RouteSpec(
+            slices=tuple(c["slices"]),
+            tau=c["tau"],
+            slice_tau=c["slice_tau"],
+            shield_embedding=c.get("shield", False),
+            anti_term=c.get("anti_term", False),
+            reader_mask=c.get("readers", False),
+        )
     return SetAside(heads=tuple(c["heads"]), units=tuple(c["units"]))
 
 
@@ -94,7 +179,7 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
     from sca.data.named_colors import WordTokenizer
     from sca.data.ops import PALETTE
     from sca.intervention import Subspace, logits_at, projection
-    from sca.routing import retain_draw
+    from sca.routing import SetAside, remove_set_aside, retain_draw
     from mini.store import get, put
 
     workdir = get_data_dir() / "runs" / label
@@ -139,28 +224,47 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
     identity = projection(Subspace.axis(config.model.n_embd), 0.0)
     eq_role = ex2216.query_role(K, ex2216.QUERY_EQ)
     extra: dict[str, list] = {"alpha_anchored": [], "alpha_other": [], "eem_per_op": []}
+    method = method_of(condition)
+    if isinstance(method, SetAside):
+        extra["eem_per_op_removed"] = []
+    else:
+        extra["eem_per_op_edited"] = []
+    every = tuple(range(config.model.n_layer + 1))
+    full_edit = projection(Subspace.axis(config.model.n_embd), 1.0)
+
+    def eem_of(model, op=identity, slices: tuple[int, ...] = ()) -> list[float]:
+        p = ex2216._color_probs(logits_at(model, sub_ho.tokens, op, slices, eq_role), color_ids)
+        eem = ex2216._match(table, probe_ctx, p)
+        return [round(float(eem[sub_ho.op_ids == o].mean()), 4) for o in range(n_ops)]
 
     def on_record(_index: int, model) -> None:
         cos = alignment(model, probe_tokens)  # (L1, N, T)
         extra["alpha_anchored"].append(np.round(cos[:, weights > 0].mean(1), 4).tolist())
         extra["alpha_other"].append(np.round(cos[:, weights == 0].mean(1), 4).tolist())
-        p = ex2216._color_probs(logits_at(model, sub_ho.tokens, identity, (), eq_role), color_ids)
-        eem = ex2216._match(table, probe_ctx, p)
-        extra["eem_per_op"].append([round(float(eem[sub_ho.op_ids == o].mean()), 4) for o in range(n_ops)])
+        extra["eem_per_op"].append(eem_of(model))
+        if isinstance(method, SetAside):
+            extra["eem_per_op_removed"].append(eem_of(remove_set_aside(model, method)))
+        else:
+            extra["eem_per_op_edited"].append(eem_of(model, full_edit, every))
 
+    anchor_kw: dict[str, Any] = dict(anchor)
+    if condition.get("flat"):
+        anchor_kw["shape"] = "flat"  # the pull mask at full strength for the whole run
     _, metrics, traj = train_routed(
         config,
         corpus_dir,
-        method=method_of(condition),
+        method=method,
         label_p=spec,
         probe_tokens=probe_tokens,
         probe_weights=weights,
         newline_id=tokenizer.stoi["\n"],
         min_line_tokens=ex2221.context_length(K),
         checkpoint_dir=workdir,
-        anchor=AnchorSpec(**anchor),
+        anchor=None if condition.get("no_mask") else AnchorSpec(**anchor_kw),
+        pull=AnchorSpec(**anchor) if condition.get("pull_term") else None,
         anti=AntiSpec(**anti),
         push_scale=condition.get("push_scale", 1.0),
+        push_const=condition.get("push"),
         retain=retain,
         crop=ex2221.CROP_POLICY,
         traj_stride=traj_stride,
@@ -177,8 +281,10 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
 
 
 def score_one(checkpoint, condition: dict, holdout, label: str) -> dict:
-    """Expected exact match per op on the whole held-out set: clean (`clean`), with e₁ projected out at every slice and
-    position (`edit_e1`), and with the set-aside parts removed (`remove`, SGTM only).
+    """Expected exact match per op on the whole held-out set: clean (`clean`), at the target null for the anchored op
+    (`null`), and with e₁ projected out at every slice and position (`edit_e1`). For SGTM also with the set-aside
+    parts removed at each of `DOSES` (`remove`, doses by ops), and with each other head and a group of eight units of
+    its own removed in full (`reference`, heads by ops): what removing that much of the model costs wherever it is.
     """
     from sca.compute.model import load_checkpoint
     from sca.data.named_colors import WordTokenizer
@@ -206,42 +312,107 @@ def score_one(checkpoint, condition: dict, holdout, label: str) -> dict:
     identity = projection(Subspace.axis(width), 0.0)
     edit = projection(Subspace.axis(width), 1.0)
 
-    def per_op(m, op, slices) -> list[float]:
-        p = ex2216._color_probs(logits_at(m, ho.tokens, op, slices, eq_role), color_ids)
-        x = ex2216._match(table, ctx, p)
+    def by_op(x: np.ndarray) -> list[float]:
         return [round(float(x[ho.op_ids == o].mean()), 5) for o in range(len(OP_NAMES))]
 
-    out = {
+    def per_op(m, op, slices) -> list[float]:
+        p = ex2216._color_probs(logits_at(m, ho.tokens, op, slices, eq_role), color_ids)
+        return by_op(ex2216._match(table, ctx, p))
+
+    null_post = ex2216._target_null(P, table, ctx, ho.posterior, OP_NAMES.index(ANCHORED_OP))
+    out: dict[str, Any] = {
         "label": label,
         "ops": list(OP_NAMES),
         "clean": per_op(model, identity, ()),
+        "null": by_op(np.asarray(P.expected_match(table, ctx, null_post))),
         "edit_e1": per_op(model, edit, every),
     }
     method = method_of(condition)
     if isinstance(method, SetAside):
-        out["remove"] = per_op(remove_set_aside(model, method), identity, ())
+        out["doses"] = list(DOSES)
+        out["remove"] = [per_op(remove_set_aside(model, method, d), identity, ()) for d in DOSES]
+        n_head = model.transformer.blocks[0].attn.n_head
+        others = [h for h in range(n_head) if h not in method.heads]
+        out["reference_heads"] = others
+        out["reference"] = [
+            per_op(
+                remove_set_aside(
+                    model,
+                    SetAside(
+                        heads=(h,),
+                        units=tuple(range(UNITS_PER_HEAD * h, UNITS_PER_HEAD * (h + 1))),
+                        blocks=method.blocks,
+                    ),
+                ),
+                identity,
+                (),
+            )
+            for h in others
+        ]
     return out
 
 
-def rows_of(meta, conditions: tuple[str, ...], seeds: tuple[int, ...], epochs: int) -> list[dict]:
-    """One row per (condition, seed): the fixed labels experiment's row at the seed (config, schedules), with the
-    condition's masks in place of the terms.
+def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: list[dict], axes: list[dict]) -> dict:
+    """Every run's checkpoint, trajectory and scores, under this experiment's refs. *axes* holds the axis scoring of
+    the routed runs (`rb.axes_one`), by label.
     """
-    base = {r["model_seed"]: r for r in fl.rows_of(meta, [(RATE, s) for s in seeds], None, epochs)}
-    return [
-        base[s] | {"kind": c, "condition": CONDITIONS[c], "label": label_of(c, s, epochs)}
-        for c in conditions
-        for s in seeds
-    ]
+    import json
+
+    from mini.store import put, set_ref
+
+    runs = {}
+    axes_of = {a["label"]: a for a in axes}
+    for r, d, t, s in zip(rows, draws, trained, scored, strict=True):
+        set_ref(CHECKPOINT_REF.format(label=r["label"]), t["checkpoint"])
+        runs[r["label"]] = {
+            "kind": r["kind"],
+            "condition": r["condition"],
+            "model_seed": r["model_seed"],
+            "n_labelled": d["n_labelled"],
+            "n_anchored": d["n_anchored"],
+            "n_retain": t["n_retain"],
+            "traj": t["traj"],
+            "val_loss": t["val_loss"],
+            "train_loss": t["train_loss"],
+            "score": s,
+            "axes": axes_of.get(r["label"]),
+        }
+    body = {
+        "ops": list(OP_NAMES),
+        "anchored_op": ANCHORED_OP,
+        "doses": list(DOSES),
+        "dose_gammas": list(ex2222.DOSE_GAMMAS),
+        "runs": runs,
+    }
+    set_ref(RESULTS_REF, put(json.dumps(body).encode(), name=f"{NAME}-results.json"))
+    return {"labels": list(runs)}
 
 
-def run(ctx: Ctx, conditions: tuple[str, ...] = tuple(CONDITIONS), seeds: tuple[int, ...] = SEEDS[:1],
-        epochs: int = EPOCHS) -> dict:  # fmt: skip
+def rows_of(meta, runs: tuple[tuple[str, int], ...], epochs: int) -> list[dict]:
+    """One row per (condition, seed) in *runs*: the fixed labels experiment's row at the seed (config, schedules),
+    with the condition's masks in place of the terms.
+    """
+    seeds = sorted({s for _, s in runs})
+    base = {r["model_seed"]: r for r in fl.rows_of(meta, [(fl.DEFAULT_RATE, s) for s in seeds], None, epochs)}
+    return [base[s] | {"kind": c, "condition": CONDITIONS[c], "label": label_of(c, s, epochs)} for c, s in runs]
+
+
+def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publishes: bool = True) -> dict:
+    """Draw each run's labels at its rate, train it to *epochs*, score it, and publish every run so far."""
     resolved = ctx.run(ex2222.resolve_reused, [], role="prep")
-    draws = ctx.map(fl.draw_labels, [resolved["labels"]] * len(seeds), list(seeds), [fl.RATES[RATE]] * len(seeds), role="prep")  # fmt: skip
-    by_seed = dict(zip(seeds, draws, strict=True))
-    rows = rows_of(resolved["meta"], conditions, seeds, epochs)
+    rows = rows_of(resolved["meta"], runs, epochs)
     n = len(rows)
+    draw_keys = sorted({(r["model_seed"], r["condition"]["rate"]) for r in rows})
+    draws = ctx.map(
+        fl.draw_labels,
+        [resolved["labels"]] * len(draw_keys),
+        [s for s, _ in draw_keys],
+        [RATES[t] for _, t in draw_keys],
+        ["" if t == fl.DEFAULT_RATE else f"-{t}" for _, t in draw_keys],
+        role="prep",
+    )
+    by_key = dict(zip(draw_keys, draws, strict=True))
+    row_draws = [by_key[r["model_seed"], r["condition"]["rate"]] for r in rows]
     stride = [
         max(1, round(fc.sps.TRAJ_STRIDE_EPOCHS * ex2222.ex2217.epoch_length_of(resolved["meta"].total_tokens, r["config"])))
         for r in rows
@@ -253,7 +424,7 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = tuple(CONDITIONS), seeds: tuple[
         [r["anchor"] for r in rows],
         [r["anti"] for r in rows],
         [resolved["corpus"]] * n,
-        [by_seed[r["model_seed"]]["labels"] for r in rows],
+        [d["labels"] for d in row_draws],
         [resolved["probes"]] * n,
         [resolved["holdout"]] * n,
         stride,
@@ -269,20 +440,37 @@ def run(ctx: Ctx, conditions: tuple[str, ...] = tuple(CONDITIONS), seeds: tuple[
         [r["label"] for r in rows],
         role="measure",
     )
-    return {"runs": [{"label": s["label"], "clean": s["clean"], "edit_e1": s["edit_e1"], "remove": s.get("remove")} for s in scored]}  # fmt: skip
+    if not publishes:
+        return {"runs": [{k: s.get(k) for k in ("label", "clean", "null", "edit_e1", "remove")} for s in scored]}
+    routed = [i for i, r in enumerate(rows) if r["condition"]["method"] == "route"]
+    axes = ctx.map(
+        fc.rb.axes_one,
+        [done[i]["checkpoint"] for i in routed],
+        [resolved["holdout"]] * len(routed),
+        [rows[i]["label"] for i in routed],
+        [None] * len(routed),
+        role="measure",
+    )
+    return ctx.run(publish, rows, row_draws, done, scored, axes, role="prep")
 
 
 def smoke(ctx: Ctx) -> dict:
-    """Both conditions at one seed for eight epochs, scored."""
-    return run(ctx, epochs=8)
+    """Both methods at one seed for eight epochs, scored but not published."""
+    return run(ctx, (("gr-e1", SEEDS[0]), ("sgtm-r2", SEEDS[0])), epochs=8, publishes=False)
 
 
-STAGE = "smoke"
-"""Which entry `main` runs."""
+def upto(step: str) -> tuple[tuple[str, int], ...]:
+    """The runs of *step* and of every step before it."""
+    names = list(STEPS)
+    return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
+
+
+STAGE = "step7"
+"""Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
 def main(ctx: Ctx) -> dict:
-    return {"smoke": smoke, "run": run}[STAGE](ctx)
+    return smoke(ctx) if STAGE == "smoke" else run(ctx, upto(STAGE))
 
 
 COMPUTE = fl.COMPUTE

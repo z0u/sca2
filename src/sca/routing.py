@@ -23,11 +23,15 @@ from jaxtyping import Array, Bool, Float, Int, PyTree
 
 from sca.anchoring import (
     ANCHOR_AXES,
+    AnchorSpec,
     Crop,
     LabelSpec,
     _context_mask,
     _line_weights,
+    _take_slices,
+    anti_subspace_term,
     axes_alignment,
+    pooled_anchor_term,
 )
 from sca.config import DataConfig, ModelConfig
 from sca.model.ngpt import NGPT, Block, CausalSelfAttention
@@ -81,6 +85,19 @@ class RouteSpec:
     whose state already leans toward e₁ take more of the routed gradient. With *slice_tau* set too, the slices are
     weighted the same way, by the softmin over slices of each slice's pooled `1 − cos`. `None` shares it evenly.
     Focusing reads the stream once more without gradients, so it costs a forward pass.
+
+    *shield_embedding* stops a labelled context from updating the embedding table: its gradient at the embedding
+    slice is scaled by `1 − route`, on every component. Without it the table receives, from a labelled context, only
+    the gradient that came back along the axes, much of it straight down the residual path onto the axis components
+    of the token embeddings.
+
+    *anti_term* makes the push the anchor's own anti-subspace term in the loss (`anti_subspace_term`, weighted per
+    slice by the push vector) in place of a mask on the gradient through the axes: the hybrid of the pull mask with
+    the anchor's geometric push.
+
+    *reader_mask* limits what a labelled context teaches the readers of the pulled slices (`reader_keep`): its task
+    loss updates their input weights only where they read the axes. It is a mask on parameter gradients, as SGTM's
+    are, where the pull mask is a mask on the gradient through the states; the two can be used together.
     """
 
     slices: tuple[int, ...] = (1, 2, 3)
@@ -88,6 +105,35 @@ class RouteSpec:
     axes: tuple[int, ...] = ANCHOR_AXES
     tau: float | None = None
     slice_tau: float | None = None
+    shield_embedding: bool = False
+    anti_term: bool = False
+    reader_mask: bool = False
+
+
+def reader_keep(model: NGPT, spec: RouteSpec) -> PyTree:
+    """A pytree like the model's trainable arrays: what a labelled context may update under `spec.reader_mask`.
+
+    It is 1 everywhere except on the input weights of the blocks that read a pulled slice (block *i* reads slice
+    *i*): the query, key and value projection of the attention and the up-projection of the MLP, which reads the
+    state after the attention step. There it is 1 on the columns that read `spec.axes` and 0 on every other
+    column, so a labelled context teaches those readers only how to use the axes.
+    """
+    params = eqx.filter(model, eqx.is_inexact_array)
+    keep = jax.tree.map(jnp.ones_like, params)
+    blocks = model.transformer.blocks
+    for i in sorted(set(spec.slices)):
+        if i >= len(blocks):
+            continue
+        cols = jnp.zeros(blocks[i].attn.qkv.weight.shape[1]).at[jnp.asarray(spec.axes)].set(1.0)
+        keep = eqx.tree_at(
+            lambda m, i=i: (m.transformer.blocks[i].attn.qkv.weight, m.transformer.blocks[i].mlp.fc.weight),
+            keep,
+            (
+                jnp.broadcast_to(cols[None, :], blocks[i].attn.qkv.weight.shape),
+                jnp.broadcast_to(cols[None, :], blocks[i].mlp.fc.weight.shape),
+            ),
+        )
+    return keep
 
 
 def _focus_weights(
@@ -152,10 +198,15 @@ def routing_masks(
     keep = 1.0 - push[:, None, None]  # (L1, 1, 1)
     axis_w = (1.0 - r) * keep + r * focus
     off_w = 1.0 - r
-    return off_w[..., None] * (1.0 - on_axes) + axis_w[..., None] * on_axes
+    masks = off_w[..., None] * (1.0 - on_axes) + axis_w[..., None] * on_axes
+    if spec.shield_embedding:
+        masks = masks.at[0].multiply((1.0 - route * labelled)[..., None])
+    return masks
 
 
-def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int):
+def make_routed_train_step(  # noqa: C901 — one step with the options of the masks and the terms
+    optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int, pull: AnchorSpec | None = None
+):
     """Build a jitted training step for GR on e₁: cross-entropy alone, with the gradient masked by `routing_masks`.
 
     The step takes the anchored step's batch, `(x, y, mask, line_id)`, then the scheduled *route* strength and the
@@ -164,7 +215,15 @@ def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteS
     optimizer state, the task loss, and two readings with no gradient: the mean `1 − cos` over the labelled
     positions at the pulled slices (the anchor term's view), and the mean `cos²` over every live position at the
     push slices (the anti term's view).
+
+    *pull* adds the anchor's own pull to the loss beside the masks: `pooled_anchor_term` on the slices the pull mask
+    acts on, pooled as *pull* says (it needs `tau` set). The step then takes `taus`, a vector of the pull weight and
+    the two pooling temperatures at this step. With `spec.anti_term` as well, and the masks at a route strength of
+    zero, the step is the anchored step.
     """
+    if pull is not None and pull.tau is None:
+        raise ValueError("the pull term needs a pooled anchor (tau set)")
+    pull_w = None if pull is None or pull.slice_w is None else jnp.asarray(pull.slice_w, dtype=jnp.float32)
     push_sel = None if spec.push_slices is None else tuple(sorted(spec.push_slices))
     pull_sel = tuple(sorted(spec.slices))
 
@@ -180,8 +239,11 @@ def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteS
         push: Float[Array, " L1"],
         line_w: Float[Array, "B N"] | None = None,
         retain: Float[Array, "B T"] | None = None,
+        taus: Float[Array, " 3"] | None = None,
     ):
         del retain
+        if (pull is not None) != (taus is not None):
+            raise ValueError("pass taus exactly when the step was built with a pull term")
         L1 = len(model.transformer.blocks) + 1
         push_v = push if push_sel is None else push * jnp.zeros(L1).at[jnp.asarray(push_sel)].set(1.0)
         labelled = mask if line_w is None else mask * jnp.take_along_axis(line_w, line_id, axis=1)
@@ -191,13 +253,58 @@ def make_routed_train_step(optimizer: optax.GradientTransformation, spec: RouteS
         else:
             states0 = jnp.zeros((L1, *x.shape, model.transformer.wte.shape[1]))
 
-        masks = routing_masks(states0, labelled, line_id, n_lines, route, push_v, spec)
+        mask_push = jnp.zeros_like(push_v) if spec.anti_term else push_v
+        masks = routing_masks(states0, labelled, line_id, n_lines, route, mask_push, spec)
+
+        def terms(states):
+            loss = jnp.zeros(())
+            if spec.anti_term:
+                loss = loss + anti_subspace_term(states, live, spec.axes, slice_w=push_v)
+            if pull is not None and taus is not None:
+                term = pooled_anchor_term(
+                    _take_slices(states, pull_sel),
+                    mask,
+                    line_id,
+                    n_lines,
+                    taus[1],
+                    spec.axes,
+                    line_w,
+                    None,
+                    pull.hinge,
+                    pull.pool_slices,
+                    None if pull.slice_tau is None else taus[2],
+                    pull_w,
+                )
+                loss = loss + taus[0] * term
+            return loss
 
         def loss_fn(m):
             states, logits = stream_and_logits_routed(m, x, masks)
-            return cross_entropy(logits, y), states
+            task = cross_entropy(logits, y)
+            return task + terms(states), (task, states)
 
-        (task, states), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(model)
+        if spec.reader_mask:
+            # The task loss in two parts by position, pulled back separately through one forward pass, as in the
+            # SGTM step. The part on the labelled contexts is kept off the readers' other input columns; the terms
+            # on the states go with the rest.
+            params, static = eqx.partition(model, eqx.is_inexact_array)
+            scored = (y != 0).astype(jnp.float32)
+            n = jnp.maximum(jnp.sum(scored), 1.0)
+            lab = labelled * scored
+
+            def parts(p):
+                states, logits = stream_and_logits_routed(eqx.combine(p, static), x, masks)
+                losses = _per_token_ce(logits, y)
+                extra = terms(states)
+                return (jnp.sum(losses * (scored - lab)) / n + extra, jnp.sum(losses * lab) / n), (states, extra)
+
+            (rest, lab_loss), pullback, (states, extra) = jax.vjp(parts, params, has_aux=True)
+            (g_rest,) = pullback((jnp.ones(()), jnp.zeros(())))
+            (g_lab,) = pullback((jnp.zeros(()), jnp.ones(())))
+            grads = jax.tree.map(lambda a, b, k: a + b * k, g_rest, g_lab, reader_keep(model, spec))
+            task = rest + lab_loss - extra
+        else:
+            (_, (task, states)), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(model)
         updates, opt_state = optimizer.update(grads, opt_state, eqx.filter(model, eqx.is_inexact_array))
         model = eqx.apply_updates(model, updates)
         model = model.normalize_weights()
