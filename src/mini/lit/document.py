@@ -142,18 +142,23 @@ def parse(path: Path | str, text: str | None = None) -> Document:
 def _md_front_matter(text: str) -> tuple[dict[str, str], str, int]:
     """A Markdown page's metadata, its text past the front matter, and the line that text starts on.
 
-    Front matter is a block of ``key: value`` lines fenced by ``---`` lines at the very top. A page whose opening ``---`` fences anything else (a rule, then prose) has none.
+    Front matter is a block of ``key: value`` lines fenced by ``---`` lines at the very top. An indented line continues the value above it, as in a YAML block scalar (``description: |``, then indented text), and joins it with a space. A page whose opening ``---`` fences anything else (a rule, then prose) has none.
     """
     m = _FRONT_MATTER_RE.match(text)
     if m is None:
         return {}, text, 1
     meta: dict[str, str] = {}
+    key = None
     for line in m.group(1).splitlines():
         if not line.strip():
             continue
+        if key is not None and line[0] in " \t":
+            meta[key] = f"{meta[key]} {line.strip()}".strip()
+            continue
         if (kv := _FRONT_MATTER_LINE_RE.match(line)) is None:
             return {}, text, 1
-        meta[kv.group(1)] = kv.group(2)
+        key = kv.group(1)
+        meta[key] = "" if kv.group(2) in ("|", ">", "|-", ">-") else kv.group(2)
     return meta, text[m.end() :], text.count("\n", 0, m.end()) + 1
 
 
