@@ -476,7 +476,9 @@ E4 = E4_TENTH + E4_FIFTIETH + E4_PULL
 E5_ANCHOR = of_condition("anchor-r50")
 E5_MASK = of_condition("anchor-mask-r50")
 E5 = E5_ANCHOR + E5_MASK
-E6_READERS = of_condition("anchor-readers-r50")
+_READERS = of_condition("anchor-readers-r50")
+E6_READERS = [lab for lab in _READERS if lab.endswith(("-s900", "-s901"))]
+E7 = [lab for lab in _READERS if lab not in E6_READERS]  # seeds 902 to 909
 E6_BOTH = of_condition("anchor-both-r50")
 E6 = E6_READERS + E6_BOTH
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
@@ -491,7 +493,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We are getting to know two methods that confine a concept to one part of the model by masking gradients. We tried them on the task where the anchor was developed. With labels on half of the `difference` contexts, both methods removed the op completely, and each had a cost. SGTM learned the task slowly. Under gradient routing on $e_1$, the edit that removed the op also removed more than half of the other ops. At 1 label in 50, the routing mask alone removed nothing; once the pull term of the anchor was added, the edit removed most of the op. Masks added to the full anchor, on the writers or on the readers, did no visible harm. Whether they make its lower runs rarer is still open.
+We are getting to know two methods that confine a concept to one part of the model by masking gradients. We tried them on the task where the anchor was developed. With labels on half of the `difference` contexts, both methods removed the op completely, and each had a cost. SGTM learned the task slowly. Under gradient routing on $e_1$, the edit that removed the op also removed more than half of the other ops. At 1 label in 50, the routing mask alone removed nothing; once the pull term of the anchor was added, the edit removed most of the op. Masks added to the full anchor, on the writers or on the readers, did no visible harm. Eight more seeds of the reader mask had no lower run, which is fair evidence that it makes them rarer; two runs of ten spilled.
 ///
 
 D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first. That way each masking method gets a careful setup on our model before the comparison is fixed. This report holds those steps, one per section.
@@ -527,10 +529,11 @@ rf"""
 - [Fewer labels (E4)](#fewer-labels-e4): at 1 label in 10 the edit of the hybrid removed under half of `difference`. At 1 in 50 it removed nothing, with or without the anti term. At 1 in 10 the removal was still growing when training ended. In stored runs at other seeds, the anchor removes most of the op at both rates. These runs learned every op as well as the controls. At 1 in 50 the edit cost the other ops almost nothing. At 1 in 10, one run of two spilled several times as much as the anchor.
 - [The anchor with a pull mask (E5)](#the-anchor-with-a-pull-mask-e5): two comparisons at 1 label in 50. First, we added the pull term of the anchor to the hybrid of E4. Removal went from nothing to nearly all of the op on both runs, which is evidence that the pull does most of the placing at this rate. Second, we trained the full anchor with and without the pull mask. The mask did no visible harm to learning or to selectivity, and both runs with it reached full removal sooner. One of the two runs without it ended lower, as some stored anchor runs do. Two seeds can't say whether the mask is the reason.
 - [A mask on the readers (E6)](#a-mask-on-the-readers-e6): an update mask can reach the readers, which a backprop mask cannot. Take the blocks that read the pulled slices. With this mask, the task loss on a labelled context updates their input weights only where they read $e_1$. We added it to the anchor at 1 label in 50, alone or with the pull mask. It did no visible harm to learning, and all four runs ended with most of the op removed. One run with the reader mask alone spilled 0.04 onto `lighten`. That is more than any stored run of the anchor at this rate (the fixed-labels experiment, on the recipe of record). There are eight runs of the anchor at these seeds. The six with a mask of either kind ended at 0.85 or more, and one of the two without a mask ended at 0.67. That leans toward the masks, but at two seeds it is still within chance.
+- [More seeds of the reader mask (E7)](#more-seeds-of-the-reader-mask-e7): eight more runs of the anchor with the reader mask all ended with most of the op removed. With the two runs of E6, ten of ten ended at 0.87 net or more, where three of the ten anchor runs with no mask ended at 0.67 or less. One of the eight learned every op a little short of the controls, and its edit cost `hue-hsv` 0.16.
 
 ## Scope and method
 
-This is an exploratory study, with no preregistration and no gate. Every run uses the model, corpus, batches, and learning-rate schedule of the recipe of record, for 400 epochs. E1 and E2 leave out the anchor terms and use a masking method in their place. The hybrid of E3 and E4 keeps the anti term, and E5 and E6 keep both anchor terms and add a mask. Each run draws its labels once and keeps them for the whole run, at the rate each section names. The seeds are {ex.SEEDS[0]} and {ex.SEEDS[1]}. They are kept apart from the seeds of D2.2 and of the comparison D2.3 will run.
+This is an exploratory study, with no preregistration and no gate. Every run uses the model, corpus, batches, and learning-rate schedule of the recipe of record, for 400 epochs. E1 and E2 leave out the anchor terms and use a masking method in their place. The hybrid of E3 and E4 keeps the anti term, and E5 and E6 keep both anchor terms and add a mask. Each run draws its labels once and keeps them for the whole run, at the rate each section names. The seeds are {ex.SEEDS[0]} and {ex.SEEDS[1]}, with 902 to 909 added in E7. They are kept apart from the seeds of D2.2 and of the comparison D2.3 will run.
 
 We have only one or two runs per condition. So a difference means something only when it is large compared with the range of two sets of stored runs. The controls are the {len(CONTROL_CLEAN)} runs of the anneal-confirm experiment that train with no anchor and no mask. The sans-diff runs are the {len(SANS_CLEAN)} runs of the filtered-corpus experiment that train with no loss on `difference` contexts. They are the model a perfect filter would give, and so the target for any removal.
 
@@ -1051,7 +1054,61 @@ Over E5 and E6 there are eight runs of the anchor at these two seeds. The six wi
 
 What we make of it. An update mask gives a way to limit what the labelled contexts teach the readers. It is cheap to add to the anchor (about one more backward pass). It did not slow learning, and one run of four spilled onto another op. No measurement here looks at the readers themselves, so these runs do not show that the mask changed what they use.
 
-Does either mask make the lower runs rarer? That is still open after eight runs: these runs lean that way, by one run. Only 1 `difference` context in 50 is labelled, so the other `difference` contexts still teach the readers freely. A reader mask can only work through what the labelled ones teach.
+Does either mask make the lower runs rarer? That is still open after eight runs: these runs lean that way, by one run. [E7](#more-seeds-of-the-reader-mask-e7) adds eight seeds of the reader mask. Only 1 `difference` context in 50 is labelled, so the other `difference` contexts still teach the readers freely. A reader mask can only work through what the labelled ones teach.
+"""
+
+# %%
+_E7_ALL = E6_READERS + E7
+_NO_MASK = ANCHOR50 + [G[lab] for lab in E5_ANCHOR]
+_e7 = [G[lab] for lab in E7]
+_e7_net = sorted(g["removal"] for g in _e7)
+_all_net = [G[lab]["removal"] for lab in _E7_ALL]
+_no_net = sorted(g["removal"] for g in _NO_MASK)
+_n_low = sum(v <= 0.67 for v in _no_net)
+_raw_min = min(G[lab]['raw removal'] for lab in _E7_ALL)
+_n_raw = sum(g['raw removal'] >= _raw_min for g in _NO_MASK)
+_spiller = max(E7, key=lambda lab: G[lab]["spill"])
+_sp = G[_spiller]
+_e7_rest_spill = sorted(G[lab]["spill"] for lab in E7 if lab != _spiller)
+
+
+def e7_table() -> str:
+    head = ["runs", "`diff`", "raw removal ↑", "removal ↑", "task", "task, edited", "spill ↓", "removal, quarter edit ↑"]
+    keys = ("difference", "raw removal", "removal", "task", "task, edited", "spill", "removal, quarter")
+    rows = [
+        [f"anchor, no mask ({len(_NO_MASK)} runs)", *(spread(a[k] for a in _NO_MASK) for k in keys)],
+        [f"anchor with the reader mask ({len(_E7_ALL)} runs)", *(spread(G[lab][k] for lab in _E7_ALL) for k in keys)],
+        [f"of those, seed {_spiller[-3:]}", *(spread(_sp[k]) for k in keys)],
+    ]
+    caption = f"""
+**The anchor at 1 label in 50, with and without the reader mask.** Median, with the lowest and highest run. The runs
+with no mask are the eight stored runs of the fixed-labels experiment and the two of E5. The runs with the mask are
+the two of E6 and the eight of this section. {spread_key()}
+"""
+    return table_html(head, rows, caption)
+
+
+# %%
+rf"""
+## More seeds of the reader mask (E7)
+
+*Uses: The anchor (pull and anti terms) with the update mask on the readers, as in E6, at eight more seeds. Labels at 1 in 50.*
+
+Does the reader mask make runs that end with little removal rarer? E6 could not say with two seeds. Here we trained the same condition at seeds 902 to 909. We trained no more runs without the mask: the stored anchor runs at this label rate and the two of E5 give ten to compare with.
+
+All eight runs ended with most of the op removed. Net removal was {", ".join(num(v) for v in _e7_net)}. With the two runs of E6, the lowest of ten was {num(min(_all_net))}.
+
+{e7_table()}
+
+The ten runs with no mask ended at {", ".join(num(v) for v in _no_net)} net. So {_n_low} of ten ended at 0.67 or less, and none of the ten with the mask did. Raw removal shows the same more plainly: the lowest masked run ended at {num(_raw_min)}, and {_n_raw} of the ten runs with no mask reached that.
+
+How strong is this? If the mask did nothing and three runs in ten end low, ten runs with none low would come up about 3% of the time. The share of low runs is itself known only from ten runs, though. Treated as two samples of ten, the masked runs rank higher on net removal than chance would often give (a rank test gives about 1 in 20), and much higher on raw removal. We take this as fair evidence that the reader mask makes low runs rarer on this task, and not yet as settled.
+
+One run learned less and spilled. On seed {_spiller[-3:]}, `difference` and the other ops all ended a little short of the controls (the other ops at {num(_sp["task"])}, against {span(CONTROL_CLEAN[:, OTHER].mean(axis=1))} for the controls), and the full edit cost `hue-hsv` {num(_sp["spill"])} net of the baseline. Over the other seven runs spill was {span(_e7_rest_spill)}. With the 0.04 of E6, two of the ten masked runs spilled more than the D2.2 criterion of 0.02, and none of the eight stored anchor runs at this rate did.
+
+What we make of it. With the reader mask, no run of ten ended low. That fits the account of the low-runs report, in which the readers of a low run take their evidence from off the axis, and the mask limits what the labelled contexts teach the readers to the axis. These runs do not test that account: no measurement here looks at what the readers use.
+
+The spill needs a closer look before the mask joins the recipe. Two runs of ten spilled, on different ops, and one of them also learned slowly. Ten runs can't say whether the mask brings either on.
 """
 
 # %%
