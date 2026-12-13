@@ -14,3 +14,5 @@ Two fixes, either enough. The cheap one is a habit: give a smoke run its own exp
 ## Notes
 
 **2026-11-03, maintenance** — Not blocked on scheduling. The code fix moves the evidence of the measurement tasks that reach `kept_checkpoint`; training sits upstream and keeps its memo. A later run of an affected experiment would redo only that scoring, or none of it with `mini run --keep-stale-done`.
+
+**2026-12-13, tech-debt routine** — A third remedy now exists for a smoke run that already shared the real run's name: `mini rm <name> --apply` deletes its Volume (with the control `Dict`) before the real run starts. The code fix above still stands for the silent case.
