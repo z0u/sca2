@@ -1,5 +1,7 @@
 ---
-status: open
+status: partial
+tags: [reports]
+opened: 2026-10-28
 ---
 # Writing tics to remove from report prose
 
@@ -12,3 +14,8 @@ Rewrite prose to remove (or massively reduce) them. These are all listed in the 
 - readable, applied to a representation, e.g. "where redness is readable at op1" -> "where redness is decodable at op1" or "how strongly redness is encoded at op1". Prefer "decodable"/"recoverable" for the probe's side and "encoded"/"carried" for the model's side.
 - gap, a in "measurable difference", e.g. "the median gap between the nearest name and the second-nearest" -> "the median distance between the nearest and second-nearest names"
 - wrinkle, hair
+
+## Notes
+
+**2026-12-13, housekeeping** — The guides and docstrings are done, and new prose is checked. A style pass removed these tics from the skills and agent specs (#392, #395) and from the `sca` and `mini` docstrings (#398, #399). `scripts/tics.py` (#394) names them in added lines, through an edit hook, the pre-push hook, and CI, so new report text no longer adds them. The report prose already written still has them: `uv run python scripts/tics.py --files $(git ls-files 'docs/*.py')` lists about 2,100 hits today, one per line with its path. Two of the tics above are outside the check: "gap", which `tics.py` leaves to reviewers because it is often literal, and "readable", which is in neither `tics.py` nor the `text-lint` list (about 40 uses in `docs/`). Rewriting published reports means re-publishing them, so this could go with [the D2.1 prose pass](./run-writing-style-prose-simlifier-text-lint.md), which already plans a batch.
+
