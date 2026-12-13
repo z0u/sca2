@@ -1060,16 +1060,78 @@ Does either mask make the lower runs rarer? That is still open after eight runs:
 # %%
 _E7_ALL = E6_READERS + E7
 _NO_MASK = ANCHOR50 + [G[lab] for lab in E5_ANCHOR]
-_e7 = [G[lab] for lab in E7]
-_e7_net = sorted(g["removal"] for g in _e7)
 _all_net = [G[lab]["removal"] for lab in _E7_ALL]
-_no_net = sorted(g["removal"] for g in _NO_MASK)
-_n_low = sum(v <= 0.67 for v in _no_net)
 _raw_min = min(G[lab]["raw removal"] for lab in _E7_ALL)
 _n_raw = sum(g["raw removal"] >= _raw_min for g in _NO_MASK)
 _spiller = max(E7, key=lambda lab: G[lab]["spill"])
 _sp = G[_spiller]
 _n_spill = sum(G[lab]["spill"] > 0.02 for lab in _E7_ALL)
+
+
+_OTHER_RATES = [edit_measures(r) for r in fetch_json(ex.fl.AXES_REF)["runs"] if r.get("rate") != "r50"]
+_FIXED = _NO_MASK + _OTHER_RATES
+_n_fixed_low = sum(g["removal"] <= 0.67 for g in _FIXED)
+_p_none = f"{100 * (1 - _n_fixed_low / len(_FIXED)) ** len(_E7_ALL):.0f}%"
+_E7_ROWS = {
+    "anchor with the reader mask, 1 in 50": [G[lab] for lab in _E7_ALL],
+    "anchor, no mask, 1 in 50": _NO_MASK,
+    "anchor, no mask, 1 in 10 and 1 in 25": _OTHER_RATES,
+}
+_E7_PANELS = {"raw removal": "raw removal ↑", "removal": "removal ↑", "spill": "spill ↓"}
+
+
+def e7_spread_data() -> dict:
+    return {name: {k: sorted(float(g[k]) for g in runs) for k in _E7_PANELS} for name, runs in _E7_ROWS.items()}
+
+
+@memo
+def e7_spread_draw(data: dict, alt_text: str) -> str:
+    @themed(
+        name="masking-scout-e7-spread",
+        alt_text=alt_text,
+        caption="""
+            **Every run of the anchor under a fixed draw of labels, with and without the reader mask.** One mark per
+            run at the end of training. The runs with no mask at 1 label in 50 are the eight stored runs of the
+            fixed-labels experiment and the two of E5; those at the other label rates are stored runs of the same
+            experiment. The dotted line in the spill panel is the D2.2 criterion.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        names = list(data)
+        fig, axes = plt.subplots(1, len(_E7_PANELS), figsize=(7.0, 1.9), layout="constrained", sharey=True)
+        inks = [ink_diff(), light_dark("#444", "#ccc"), light_dark("#999", "#777")]
+        markers = ["s", "o", "^"]
+        for ax, (key, title) in zip(axes, _E7_PANELS.items(), strict=True):
+            for row, name in enumerate(names):
+                v = np.asarray(data[name][key])
+                jitter = 0.22 * (np.arange(len(v)) % 5 - 2) / 2
+                ax.plot(v, -row + jitter, markers[row], ms=3.5, mfc="none", mew=0.9, color=inks[row], ls="none")
+            if key == "spill":
+                ax.axvline(0.02, lw=0.6, ls=":", color=light_dark("#666", "#aaa"))
+            ax.set_title(title, fontsize=7)
+            ax.set_yticks([-row for row in range(len(names))], names, fontsize=7)
+            ax.tick_params(labelsize=6)
+            ax.set_ylim(-len(names) + 0.5, 0.5)
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
+        return fig
+
+    return _plot()
+
+
+def e7_spread_figure() -> str:
+    data = e7_spread_data()
+    rows = "; ".join(
+        f"{name} ({len(v['removal'])} runs): raw removal {span(v['raw removal'])}, removal {span(v['removal'])}, "
+        f"spill {span(v['spill'])}"
+        for name, v in data.items()
+    )
+    alt = f"""
+        The runs with the reader mask are bunched at the high end of removal, and the runs with no mask have a tail of
+        lower runs; a few masked runs have more spill than any run with no mask. Three strip charts sharing rows.
+        {rows}.
+    """
+    return e7_spread_draw(data, alt)
 
 
 def e7_table() -> str:
@@ -1105,13 +1167,15 @@ rf"""
 
 Does the reader mask make runs that end with little removal rarer? E6 could not say with two seeds. Here we trained the same condition at seeds 902 to 917, in two batches of eight. We trained no more runs without the mask: the stored anchor runs at this label rate and the two of E5 give ten to compare with.
 
-All {len(E7)} runs ended with most of the op removed. Net removal was {span(_e7_net)}. With the two runs of E6, the lowest of {len(_E7_ALL)} was {num(min(_all_net))}.
+All {len(E7)} runs ended with most of the op removed, and they are bunched together. With the two runs of E6, the lowest of {len(_E7_ALL)} masked runs ended at {num(min(_all_net))} net.
+
+{e7_spread_figure()}
 
 {e7_table()}
 
-The ten runs with no mask ended at {", ".join(num(v) for v in _no_net)} net. So {_n_low} of ten ended at 0.67 or less, and none of the {len(_E7_ALL)} with the mask did. Raw removal shows the same more plainly: the lowest masked run ended at {num(_raw_min)}, and {_n_raw} of the ten runs with no mask reached that.
+The runs with no mask have a tail of lower runs, and the masked runs have none. Raw removal shows the same: only {_n_raw} of the ten runs with no mask reached the lowest masked run.
 
-How strong is this? If the mask did nothing and three runs in ten end low, {len(_E7_ALL)} runs with none low would come up less than 1 time in 100. The share of low runs is itself known only from ten runs, though. Treated as two samples, the masked runs rank higher on net removal than chance would often give (a rank test gives under 1 in 100), and much higher on raw removal. We take this as good evidence that the reader mask makes low runs rarer on this task.
+How strong is this? Low runs are not new to this label rate. Counting every stored run of the anchor under a fixed draw (the fixed-labels experiment, at three label rates) with the two of E5, {_n_fixed_low} of {len(_FIXED)} ended at 0.67 net or less. If the mask did nothing and low runs came at that share, {len(_E7_ALL)} runs with none low would come up about {_p_none} of the time. Treated as two samples at 1 label in 50, the masked runs rank higher on net removal than chance would often give (a rank test gives under 1 in 100), and much higher on raw removal. We take this as good evidence that the reader mask makes low runs rarer on this task.
 
 Some masked runs spilled. {_n_spill} of the {len(_E7_ALL)} had a spill above the D2.2 criterion of 0.02, the largest {num(_sp["spill"])} on `hue-hsv` at seed {_spiller[-3:]}, and none of the eight stored anchor runs at this rate did. The run at seed {_spiller[-3:]} also learned every op a little short of the controls (the other ops at {num(_sp["task"])}, against {span(CONTROL_CLEAN[:, OTHER].mean(axis=1))} for the controls). The weights of the anti term were tuned for the anchor with no mask, so they may need tuning again with the mask in place.
 
