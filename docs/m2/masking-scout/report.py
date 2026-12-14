@@ -529,6 +529,9 @@ D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [
 # REVIEW: the E4 line said "the edit cost the other ops little". Spill on the hybrid at 1 in 10, seed 900, is 0.09,
 # against −0.01 to 0.02 for the anchor at that rate and a D2.2 criterion of 0.02, so the line now separates the two
 # rates. It also gained "still growing when training ended" (see the note above the E4 cell) and "at other seeds".
+# REVIEW: the E11 line set the masked runs against "the low runs without it". Nine of the twelve runs without the
+# mask lost as much as the masked runs when the columns were zeroed, so the line now says so; see the note above the
+# E11 cell.
 rf"""
 ## Observations
 
@@ -544,6 +547,7 @@ rf"""
 | E8 | GR on $e_1$: a backprop mask for the pull, at chosen positions only | none | 1 in 2, 1 in 50 |
 | E9 | SGTM, with the set-aside parts added to the model | none | 1 in 2 |
 | E10 | the runs of E5 to E7, with no new training | pull and anti terms | 1 in 50 |
+| E11 | the same runs, with the $e_1$ columns of the reader weights zeroed | pull and anti terms | 1 in 50 |
 
 /// caption
 **What each section uses.** The two kinds of mask are defined in Scope and method.
@@ -559,6 +563,7 @@ rf"""
 - [Gradient routing at chosen positions (E8)](#gradient-routing-at-chosen-positions-e8): the masks of E2 covered every position of a labelled context. With the mask at the example answers alone, routing with no anchor terms learned every op as the controls do, and the edit removed most of `difference` with more spill than the anchor. The positions came from an oracle that knows the corpus layout. When the pooling weights of the anchor chose the positions in place of the oracle, one token embedding moved onto the axis and the edit erased every op. And at 1 label in 50 the mask at the answers removed nothing.
 - [SGTM with added parts (E9)](#sgtm-with-added-parts-e9): with the set-aside head and units added to the model, both runs learned the other ops, and removal stayed complete. `difference` was learned as slowly as in E1, though the enlarged model learns it at the usual pace when no mask is on.
 - [The off-axis evidence in a masked run (E10)](#the-off-axis-evidence-in-a-masked-run-e10): in the runs with the reader mask, the evidence for `difference` is off the axis as much as in the other anchor runs, and the edit still removes nearly all of the op. So the mask did not visibly change what is written at the example answers, and the op does not survive the edit on the off-axis evidence. These measurements can't say whether that evidence goes unused under the edit or is no longer written once $e_1$ is gone.
+- [Readers that cannot see $e_1$ (E11)](#readers-that-cannot-see-e_1-e11): zeroing the $e_1$ columns of the reader input weights, with the stream left alone, removed as much of `difference` as the full edit in every run. With the reader mask the readers depended on $e_1$ for nearly all of the op, as they did in most runs without it; in the three low runs, about a quarter of the op got through another way.
 
 ## Scope and method
 
@@ -1473,6 +1478,163 @@ The masked runs differ in what the edit removes. The edit took nearly all of the
 {e10_table()}
 
 What we make of it. In a masked run the unedited states hold evidence off $e_1$ that an example fits, as much as in the other runs, and the model does not answer once $e_1$ is gone. That is the pattern the low-runs account predicts if the mask keeps the readers on the axis. It fits that account and is short of a test of it, for two reasons. The off-axis evidence was measured without the edit, so it may go unused under the edit, or it may no longer be written once $e_1$ is removed from the slices before it. And no measurement here shows which weights of the readers changed. As far as they reach, these measurements rule out a change in what is written at the example answers.
+"""
+
+# %%
+
+COLUMNS = (fetch_optional(ex.COLUMNS_REF) or {}).get("runs", {})
+if not COLUMNS:
+    stop("Results to come.")
+
+_E11_GROUPS = {
+    "with the reader mask": [COLUMNS[lab] for lab in _E7_ALL + E6_BOTH],
+    "no reader mask": [COLUMNS[lab] for lab in _lr_evidence] + [COLUMNS[lab] for lab in E5],
+}
+_E11_COLUMNS = {
+    "full edit": "full edit ↑",
+    "columns": "columns zeroed, blocks 2 to 4 ↑",
+    "columns, block 2": "block 2 alone",
+    "columns, block 3": "block 3 alone",
+    "columns, block 4": "block 4 alone",
+}
+
+
+def _e11(run: dict, key: str) -> float:
+    return float(run["share"][key][D])
+
+
+def e11_data() -> dict:
+    return {name: {k: [_e11(r, k) for r in runs] for k in ("full edit", "columns")} for name, runs in _E11_GROUPS.items()}  # fmt: skip
+
+
+@memo
+def e11_draw(data: dict, alt_text: str) -> str:
+    @themed(
+        name="masking-scout-e11-columns",
+        alt_text=alt_text,
+        caption="""
+            **What a run loses when its readers cannot see $e_1$, against what the edit removes.** One mark per run of
+            the anchor at 1 label in 50. Across: raw removal under the full $e_1$ edit. Up: the same share of the way
+            when the $e_1$ columns of the reader input weights are zeroed in blocks 2 to 4 and the stream is left
+            alone. The dotted line is where the two are equal. The runs with no reader mask are the eight stored runs
+            of the fixed-labels experiment and the four of E5.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        fig, ax = plt.subplots(figsize=(3.2, 3.0), layout="constrained")
+        styles = {"with the reader mask": ("s", ink_diff()), "no reader mask": ("o", light_dark("#444", "#ccc"))}
+        ax.plot([0.6, 1.02], [0.6, 1.02], ":", lw=0.6, color=light_dark("#666", "#aaa"))
+        for name, series in data.items():
+            marker, ink = styles[name]
+            ax.plot(series["full edit"], series["columns"], marker, ms=4, mfc="none", mew=0.9, color=ink, ls="none", label=name)  # fmt: skip
+        ax.set_xlim(0.6, 1.02)
+        ax.set_ylim(0.6, 1.02)
+        ax.set_aspect("equal")
+        ax.set_xlabel("full edit (raw removal)", fontsize=7)
+        ax.set_ylabel("reader columns zeroed", fontsize=7)
+        ax.tick_params(labelsize=6)
+        ax.legend(frameon=False, fontsize=7, loc="lower right")
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        return fig
+
+    return _plot()
+
+
+def e11_figure() -> str:
+    data = e11_data()
+    rows = "; ".join(
+        f"{name} ({len(v['columns'])} runs): full edit {span(v['full edit'])}, columns zeroed {span(v['columns'])}"
+        for name, v in data.items()
+    )
+    alt = f"""
+        Every run lies close to the line where zeroing the reader columns removes as much as the full edit. The masked
+        runs are bunched at the top right, and three runs with no mask are well below the rest on both. A scatter
+        chart; {rows}.
+    """
+    return e11_draw(data, alt)
+
+
+def e11_table() -> str:
+    head = ["runs", *_E11_COLUMNS.values()]
+    low = {"full edit": lambda v: v < 0.8, "columns": lambda v: v < 0.8}
+    rows = [
+        [f"{name} ({len(runs)} runs)", *(spread((_e11(r, k) for r in runs), strong=low.get(k)) for k in _E11_COLUMNS)]
+        for name, runs in _E11_GROUPS.items()
+    ]
+    caption = f"""
+**How much of `difference` each change removes.** Shares of the way from the trained score to that of a model
+without the op, with no baseline. The last three columns zero the $e_1$ columns in one block at a time.
+{spread_key()}
+"""
+    return table_html(head, rows, caption)
+
+
+_e11_all = [r for runs in _E11_GROUPS.values() for r in runs]
+_e11_gap = num(max(abs(_e11(r, "columns") - _e11(r, "full edit")) for r in _e11_all))
+_e11_masked = [_e11(r, "columns") for r in _E11_GROUPS["with the reader mask"]]
+_e11_plain = sorted(_e11(r, "columns") for r in _E11_GROUPS["no reader mask"])
+_e11_n_low = sum(v < 0.8 for v in _e11_plain)
+_e11_blocks = ("columns, block 2", "columns, block 3", "columns, block 4")
+_e11_by_block = [max(_e11_blocks, key=lambda k: _e11(r, k)) for r in _e11_all]
+_e11_n3 = sum(k == "columns, block 3" for k in _e11_by_block)
+_e11_spill = num(max(max(r["drop"]["columns"][o] for o in OTHER) for r in _e11_all))
+_e11_plain_rest = [v for v in _e11_plain if v >= 0.8]
+# Per run, the largest drop on another op with the columns zeroed, and the drop on that op under the full edit.
+_e11_worst = [max((r["drop"]["columns"][o], r["drop"]["full edit"][o]) for o in OTHER) for r in _e11_all]
+_e11_costly = [w for w in _e11_worst if w[0] >= 0.05]
+_e11_n_both = sum(full >= 0.05 for _, full in _e11_costly)
+_e11_scatter = num(-min(min(r["drop"]["columns"][o] for o in OTHER) for r in _e11_all))
+
+# REVIEW: claims review of E11. Each item changes what the section asserts.
+# - "So the edit works through these readers: once they cannot see e₁, it makes no visible difference whether e₁ is
+#   also removed from the stream" became "fits the edit acting through them", with what the two changes do not share.
+#   `columns_one` scores the columns and the full edit separately and never together, so no number here is a
+#   difference made by also removing e₁. And neither change contains the other: the edit removes e₁ at all five slices,
+#   so block 1 and the readout lose it too, which `without_reader_columns` leaves alone; `Block.__call__` gives the
+#   MLP the state after the attention step, so under the edit `mlp.fc` still sees what that step wrote on e₁, and
+#   with its column zeroed it does not. Verify: a pass with both changes, and one with the `attn.qkv` columns alone.
+# - "The stream is not edited, so every block still writes whatever it wrote before" contradicted the last paragraph
+#   (blocks 2 to 4 write differently once their inputs change). It now says nothing written is removed.
+# - "With the reader mask, the readers depended on e₁" gained the nine runs without the mask that lost as much
+#   (0.93 to 0.98), here and in the Observations line. The two groups differ in the three low runs alone: 0 of 20
+#   against 3 of 12.
+# - "These are the runs where the edit spills" held for four of the seven runs that lost 0.05 or more on another op
+#   (seeds 901, 902, 911, 912 with the reader mask, which are also the four largest drops under the edit). The other
+#   three (reader mask s905, pull mask s900, fixed-labels s718) lost 0.06 to 0.08 where the edit took 0.03. Over all
+#   runs and other ops the two sets of drops correlate at 0.91. Verify: `runs[label]["drop"]`.
+# - "the off-axis evidence written [at slice 1] was available and went unused" was cut back to where slice 1 was
+#   measured. E10 has slices 2 and 3 only. The low-runs experiment probed slice 1 (`lr.END_REF`, "probe", "fits,
+#   slice 1") in the eight stored runs, none with the reader mask: off-axis AUC 0.72 to 0.97 there against 0.98 to 1.00
+#   at slice 2, and the e₁ coordinate alone is weaker at slice 1 too (0.75 to 0.97). That probe is a ridge fit over
+#   every off-axis direction, where E10 uses one direction, so it is the more generous of the two. "Went unused"
+#   became "the op did not survive on it": up to a quarter of the op remains in those runs.
+# - "the readers rely on the e₁ end of the evidence" became "take nearly all of the op from the e₁ coordinate of what
+#   they read". The columns are zeroed at every position, so the measurement does not separate the example answers
+#   (where E10 measured the evidence) from the query.
+
+rf"""
+## Readers that cannot see $e_1$ (E11)
+
+*Uses: no new training. The runs of the anchor at 1 label in 50, with and without the reader mask, scored with one change to the weights.*
+
+Which end of the evidence do the readers depend on? E10 showed that the evidence that an example fits is written both on $e_1$ and off it, in the masked runs as in the others. Here we take $e_1$ away from the readers and leave the writer alone. In blocks 2 to 4, we zero the $e_1$ column of the input weights of the attention (its query, key and value projection) and of the MLP. The reader mask acts on the same weights. The stream is not edited, so nothing a block writes is removed, on the axis or off it, and block 1 and the readout are left as trained.
+
+{e11_figure()}
+
+Zeroing the reader columns removed as much of the op as the full edit did, in every run. The two differ by at most {_e11_gap}. So taking $e_1$ away from these readers alone matches the size of what the edit removes, which fits the edit acting through them. It is short of showing that, because the two changes overlap without being the same, and we did not run them together. The edit also takes $e_1$ from block 1 and from the readout, which the zeroed columns leave alone. And the MLP of a block reads the state after the attention step of the same block, so under the edit it still sees what that step wrote on $e_1$, and with its column zeroed it does not. Parts that differ could offset each other and leave the totals this close.
+
+With the reader mask, the readers depended on $e_1$ for nearly all of the op. Every masked run lost {span(_e11_masked)} of the way. Without the mask, {len(_e11_plain_rest)} of {len(_e11_plain)} runs lost as much ({span(_e11_plain_rest)}). The other {_e11_n_low} lost much less (the low runs of E7), so in those runs about a quarter of the op reaches the answer by some other way than the $e_1$ columns.
+
+{e11_table()}
+
+The block that reads differs by run. Zeroing the columns in block 3 alone removed the most in {_e11_n3} of the {len(_e11_all)} runs, and in the others block 2 or block 4 did. In some runs two blocks each removed most of the op, so more than one of them needs the axis.
+
+Zeroing the columns also cost the other ops something in a few runs, up to {_e11_spill} on one op. Of the {len(_e11_costly)} runs that lost 0.05 or more on an op, {_e11_n_both} lost about as much on the same op under the full edit, and those are the runs where the edit costs the other ops most. The other {len(_e11_costly) - _e11_n_both} lost less under the edit. Their losses are no larger than the scatter of these drops, which reach {_e11_scatter} the other way.
+
+What we make of it. This supports the account E7 and E10 left untested. In every masked run, and in most runs without the mask, blocks 2 to 4 take nearly all of the op from the $e_1$ coordinate of what they read, and in a low run they also take some from elsewhere. The columns are zeroed at every position, so this does not say whether the readers take it at the example answers, where E10 measured the evidence, or at the query.
+
+The stream at slice 1 is the same as in the trained model here, since block 1 is untouched. E10 did not measure the evidence at slice 1. The low-runs experiment did, in the eight stored runs, and found it off the axis there too, more weakly than at slice 2. So in those runs, none of which has the reader mask, off-axis evidence was available to these readers at slice 1 and the op did not survive on it. Blocks 2 to 4 may write differently once they cannot see $e_1$, so for the later slices the open reading of E10 (unused, or no longer written) remains.
 """
 
 # %%

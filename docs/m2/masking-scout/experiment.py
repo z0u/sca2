@@ -173,6 +173,8 @@ BUDGET_USD = 2
 
 PREFIX = "reports/m2/masking-scout"
 CHECKPOINT_REF = PREFIX + "/checkpoints/{label}"
+COLUMNS_REF = PREFIX + "/reader-columns"
+"""What each anchor run loses when its readers cannot see e₁ (`columns_one`), by label."""
 RESULTS_REF = PREFIX + "/results"
 
 
@@ -381,6 +383,75 @@ def score_one(checkpoint, condition: dict, holdout, label: str) -> dict:
     return out
 
 
+READER_BLOCKS = (1, 2, 3)
+"""The blocks that read slices 1 to 3 (block *i* reads slice *i*, counting from 0): those the reader mask acts on."""
+
+
+def without_reader_columns(model, blocks: tuple[int, ...], axis: int = 0):
+    """The model with the *axis* column of the reader input weights zeroed in *blocks*: the query, key and value
+    projection of the attention and the up-projection of the MLP, the weights `sca.routing.reader_keep` masks. The
+    stream is left alone, so every block still writes along the axis; these readers no longer see it.
+    """
+    import equinox as eqx
+
+    for i in blocks:
+        for where in (
+            lambda m, i=i: m.transformer.blocks[i].attn.qkv.weight,
+            lambda m, i=i: m.transformer.blocks[i].mlp.fc.weight,
+        ):
+            model = eqx.tree_at(where, model, where(model).at[:, axis].set(0.0))
+    return model
+
+
+def columns_one(checkpoint, holdout, label: str) -> dict:
+    """How much of each op a run loses when its readers cannot see e₁, as shares of the way from the clean score to
+    the target null (`lr.routes_one` scores the full edit the same way): with the e₁ columns zeroed in every reader
+    block, and in one block at a time; beside them the full e₁ edit, and the raw drops on every op.
+    """
+    from mini import get_data_dir
+    from mini.store import get
+    from sca.intervention import Subspace, projection
+
+    workdir = get_data_dir() / NAME / "columns" / label
+    model, _, color_ids, tok2color = ex2216._load_run(checkpoint, workdir)
+    scorer = lr._Scorer(get(holdout, workdir / "holdout.npz"), tok2color, color_ids)
+    e1 = projection(Subspace.axis(model.transformer.wte.shape[1], 0), 1.0)
+
+    def score(m, ops=None) -> np.ndarray:
+        return scorer.per_op(lr._score_by_slice(scorer, m, ops or {}))
+
+    clean = score(model)
+    span = clean - scorer.per_op(scorer.null)
+    edits = {"full edit": score(model, dict.fromkeys(range(lr.N_SLICES), ((e1, None),)))}
+    edits["columns"] = score(without_reader_columns(model, READER_BLOCKS))
+    for i in READER_BLOCKS:
+        edits[f"columns, block {i + 1}"] = score(without_reader_columns(model, (i,)))
+    return {
+        "label": label,
+        "clean": clean.tolist(),
+        "share": {k: ((clean - v) / span).tolist() for k, v in edits.items()},
+        "drop": {k: (clean - v).tolist() for k, v in edits.items()},
+    }
+
+
+def stored_anchor_checkpoints() -> dict:
+    """The checkpoints of the stored anchor runs at 1 label in 50 (the fixed-labels experiment), by label."""
+    from mini.store import get_ref
+
+    labels = [f"{fl.NAME}-s{seed}" for seed in fl.SEEDS]
+    return {label: get_ref(fl.CHECKPOINT_REF.format(label=label)) for label in labels}
+
+
+def publish_columns(measured: list[dict]) -> dict:
+    import json
+
+    from mini.store import put, set_ref
+
+    body = {"runs": {m["label"]: {k: v for k, v in m.items() if k != "label"} for m in measured}}
+    set_ref(COLUMNS_REF, put(json.dumps(body).encode(), name=f"{NAME}-reader-columns.json"))
+    return {"labels": list(body["runs"])}
+
+
 def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: list[dict], axes: list[dict],
             evidence: list[dict], routes: list[dict]) -> dict:  # fmt: skip
     """Every run's checkpoint, trajectory and scores, under this experiment's refs. *axes* holds the axis scoring of
@@ -501,6 +572,16 @@ def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publi
     shared = ([done[i]["checkpoint"] for i in anchored], [resolved["holdout"]] * len(anchored), [rows[i]["label"] for i in anchored])  # fmt: skip
     evidence = ctx.map(lr.evidence_one, *shared, role="measure")
     routes = ctx.map(lr.routes_one, *shared, role="measure")
+    # The same runs, and the stored anchor runs at this label rate, with the e₁ columns of the readers zeroed.
+    stored = ctx.run(stored_anchor_checkpoints, role="prep")
+    columns = ctx.map(
+        columns_one,
+        shared[0] + list(stored.values()),
+        [resolved["holdout"]] * (len(anchored) + len(stored)),
+        shared[2] + list(stored),
+        role="measure",
+    )
+    ctx.run(publish_columns, columns, role="prep")
     return ctx.run(publish, rows, row_draws, done, scored, axes, evidence, routes, role="prep")
 
 
