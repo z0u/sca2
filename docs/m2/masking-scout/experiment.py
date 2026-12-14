@@ -113,6 +113,10 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # evidence for the op is written). An oracle: it uses the layout of the corpus.
     "gr-equals-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (3,), "rate": "r2"},
     "gr-answers-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "rate": "r2"},
+    # After the oracle: the fixed masks focused by the pooling weights alone (no oracle, no ramp, no push), and the
+    # answer-position oracle at 1 label in 50.
+    "gr-focus-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    "gr-answers-r50": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "rate": "r50"},
     # SGTM with the set-aside parts added to the model: a ninth head and eight of 32 more MLP units in every block
     # (the MLP width goes in steps of 32), so the rest of the model keeps the size of the recipe of record. Beside
     # it, the enlarged model trained with no mask and no term, so the added capacity has its own control.
@@ -151,6 +155,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step8": (("gr-equals-r2", 900), ("gr-equals-r2", 901), ("gr-answers-r2", 900), ("gr-answers-r2", 901)),
     # SGTM with the set-aside parts added to the model, and the enlarged model with no mask.
     "step9": (("sgtm-added-r2", 900), ("sgtm-added-r2", 901), ("control-added", 900)),
+    # What follows the oracle: focusing in its place, and the oracle with few labels.
+    "step10": (("gr-focus-r2", 900), ("gr-focus-r2", 901), ("gr-answers-r50", 900), ("gr-answers-r50", 901)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -509,7 +515,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step9"
+STAGE = "step10"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

@@ -123,6 +123,9 @@ Who the mask acts on
 The anchor with a mask added, at 1 label in 50
 :   Adding the pull term of the anchor to the hybrid took removal from nothing to most of the op on both runs, which is evidence that the pull does most of the placing at this rate. Adding the pull mask to the full anchor did no visible harm. So did a mask on the readers: on a labelled context, the task loss updates the input weights of the blocks that read slices 1 to 3 only in the column that reads e₁. All six masked runs ended with most of the op removed, and one of the two runs of the anchor alone ended lower (0.67 net). That leans toward the masks and is within chance at two seeds. One run with the reader mask spilled a little (0.04). Sixteen more seeds of the reader mask followed: all eighteen masked runs ended at 0.87 net or more, where three of ten anchor runs with no mask ended at 0.67 or less. Five of the eighteen spilled more than the D2.2 criterion; the anti weights were tuned without the mask.
 
+A second pass, with each method closer to its paper (E8 to E10)
+:   GR with the backprop mask at the example answers alone, chosen by an oracle that knows the corpus layout, learned every op as the controls do at 1 label in 2, and the edit removed most of the op with more spill than the anchor. The same mask removed nothing at 1 in 50. Focusing in place of the oracle, with fixed masks and no push, latched on both runs. SGTM with the set-aside head and units added to the model learned the other ops on both runs and removed the op completely; `difference` stayed slow, though one enlarged run with no mask learned it at the usual pace. In the anchor runs with the reader mask, the evidence written off e₁ at the example answers is the same as without the mask.
+
 A note on names. Gradient routing and SGTM are one family: both mask gradients to decide where a concept is learned. From here on we call the family gradient routing, and tell its members apart by the kind of mask. A backprop mask is on the gradient as it flows back through a state, so it limits everything upstream of that state (the stream form of gradient routing). An update mask is on the gradient of a parameter, so it limits that parameter alone (SGTM, onto a set-aside part of the model; the reader mask, onto the weights that read e₁).
 
 What this changes in the plan:
@@ -130,6 +133,7 @@ What this changes in the plan:
 - At 1 in 50, the rate of the final comparison, GR on e₁ as first proposed removes nothing, so that row would be a known null. The forms that work at that rate are the anchor with a mask added (on the writers, the readers, or both). Whether a mask makes runs that end with little removal rarer needs more seeds than the exploratory steps use; it is the next question, and it may reshape the rows of the comparison.
 - Focusing and our schedules are untested at the lower rates. At 1 in 2 they came with a latch, and three things changed at once, so they should be tried one at a time.
 - SGTM has not been run below 1 in 2. Its retain labels stay at 1 in 10.
+- For SGTM, add the set-aside parts to the model (a ninth head and eight more units per block). For GR on e₁ with no anchor terms, masking every position of a labelled context is too broad; the mask at the answers works at 1 in 2 with an oracle, and a way to find those positions without one is still missing.
 - The e₁ edit is scored net of a baseline (the median over the other 63 axes) and at a quarter of the edit as well as in full, because routed runs can be fragile to an edit along any axis.
 
 ## Proposed conditions
