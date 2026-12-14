@@ -155,7 +155,7 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step8": (("gr-equals-r2", 900), ("gr-equals-r2", 901), ("gr-answers-r2", 900), ("gr-answers-r2", 901)),
     # SGTM with the set-aside parts added to the model, and the enlarged model with no mask.
     "step9": (("sgtm-added-r2", 900), ("sgtm-added-r2", 901), ("control-added", 900)),
-    # What follows the oracle: focusing in its place, and the oracle with few labels.
+    # After the oracle: focusing in its place, and the oracle with few labels.
     "step10": (("gr-focus-r2", 900), ("gr-focus-r2", 901), ("gr-answers-r50", 900), ("gr-answers-r50", 901)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
@@ -494,7 +494,7 @@ def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publi
         [None] * len(routed),
         role="measure",
     )
-    # What the readers have to go on off the axis, and what still reaches them under the edit, as the low-runs
+    # The evidence the readers have off the axis, and the part that still reaches them under the edit, as the low-runs
     # experiment measured both on the stored anchor runs: for the runs of the anchor at 1 label in 50, with a mask
     # or without.
     anchored = [i for i, r in enumerate(rows) if r["kind"] in READER_KINDS]

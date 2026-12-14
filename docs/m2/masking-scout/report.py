@@ -558,7 +558,7 @@ rf"""
 - [More seeds of the reader mask (E7)](#more-seeds-of-the-reader-mask-e7): sixteen more runs of the anchor with the reader mask all ended with most of the op removed. With the two runs of E6, eighteen of eighteen ended at 0.87 net or more, where three of the ten anchor runs with no mask ended at 0.67 or less. A few masked runs spilled more than the anchor does; the anti weights were tuned without the mask.
 - [Gradient routing at chosen positions (E8)](#gradient-routing-at-chosen-positions-e8): the masks of E2 covered every position of a labelled context. With the mask at the example answers alone, routing with no anchor terms learned every op as the controls do, and the edit removed most of `difference` with more spill than the anchor. The positions came from an oracle that knows the corpus layout. When the pooling weights of the anchor chose the positions in place of the oracle, one token embedding moved onto the axis and the edit erased every op. And at 1 label in 50 the mask at the answers removed nothing.
 - [SGTM with added parts (E9)](#sgtm-with-added-parts-e9): with the set-aside head and units added to the model, both runs learned the other ops, and removal stayed complete. `difference` was learned as slowly as in E1, though the enlarged model learns it at the usual pace when no mask is on.
-- [What a masked run writes off the axis (E10)](#what-a-masked-run-writes-off-the-axis-e10): in the runs with the reader mask, the evidence for `difference` is off the axis as much as in the other anchor runs, and the edit still removes nearly all of the op. So the mask did not visibly change what is written at the example answers, and the op does not survive the edit on the off-axis evidence. These measurements can't say whether that evidence goes unused under the edit or is no longer written once $e_1$ is gone.
+- [The off-axis evidence in a masked run (E10)](#the-off-axis-evidence-in-a-masked-run-e10): in the runs with the reader mask, the evidence for `difference` is off the axis as much as in the other anchor runs, and the edit still removes nearly all of the op. So the mask did not visibly change what is written at the example answers, and the op does not survive the edit on the off-axis evidence. These measurements can't say whether that evidence goes unused under the edit or is no longer written once $e_1$ is gone.
 
 ## Scope and method
 
@@ -1446,7 +1446,7 @@ _e10_auc_masked = span(r["off-axis, slice 3"] for r in _E10_MASKED)
 _e10_auc_plain = span(r["off-axis, slice 3"] for r in _E10_PLAIN)
 
 rf"""
-## What a masked run writes off the axis (E10)
+## The off-axis evidence in a masked run (E10)
 
 *Uses: no new training. The runs of the anchor at 1 label in 50 with the reader mask (E6, E7), scored as the low-runs report scored the stored anchor runs.*
 
