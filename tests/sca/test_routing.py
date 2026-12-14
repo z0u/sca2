@@ -572,3 +572,7 @@ def test_a_selecting_focus_masks_the_leading_position_and_leaves_the_axis_gradie
     soft = routing_masks(*args, RouteSpec(slices=(1, 2), tau=10.0, focus_selects=True))[1:, 1, :, 1]
     sharp = routing_masks(*args, RouteSpec(slices=(1, 2), tau=0.01, focus_selects=True))[1:, 1, :, 1]
     assert float(soft.mean()) < float(off[1:, 1].mean()) < float(sharp.mean())
+    # Over slices too: one position of the line has the whole mask at one slice, and no slice is masked more.
+    both = RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, focus_selects=True, focus_selects_slices=True)
+    over = routing_masks(*args, both)[1:, 1, :, 1]
+    assert int((over < 1e-6).sum()) == 1 and bool((over >= off[1:, 1] - 1e-6).all())

@@ -131,6 +131,8 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # sharp from the start.
     "gr-select-40-open-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
     "gr-select-sharp-open-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "selects": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    # The focus choosing over slices as well as positions, sharp by epoch 40, no shield.
+    "gr-select-slices-open-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "push_scale": 0.0, "flat": True, "rate": "r2"},
     "gr-answers-r50": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "rate": "r50"},
     # SGTM with the set-aside parts added to the model: a ninth head and eight of 32 more MLP units in every block
     # (the MLP width goes in steps of 32), so the rest of the model keeps the size of the recipe of record. Beside
@@ -182,6 +184,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step12": tuple((c, s) for c in ("gr-select-40-r2", "gr-select-200-r2") for s in SEEDS),
     # The selecting focus with no shield on the embedding table.
     "step13": tuple((c, s) for c in ("gr-select-40-open-r2", "gr-select-sharp-open-r2") for s in SEEDS),
+    # The selecting focus over slices as well as positions.
+    "step14": tuple(("gr-select-slices-open-r2", s) for s in SEEDS),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -200,6 +204,8 @@ PREFIX = "reports/m2/masking-scout"
 CHECKPOINT_REF = PREFIX + "/checkpoints/{label}"
 COLUMNS_REF = PREFIX + "/reader-columns"
 """What each anchor run loses when its readers cannot see e₁ (`columns_one`), by label."""
+SELECTION_REF = PREFIX + "/selection"
+"""Where the selecting focus has its mask on at the end of training (`selection_one`), by label."""
 RESULTS_REF = PREFIX + "/results"
 
 
@@ -220,6 +226,7 @@ def method_of(c: dict[str, Any]):
             reader_mask=c.get("readers", False),
             scheduled_focus="tau_start" in c,
             focus_selects=c.get("selects", False),
+            focus_selects_slices=c.get("selects") == "slices",
         )
     return SetAside(heads=tuple(c["heads"]), units=tuple(c["units"]))
 
@@ -464,6 +471,54 @@ def columns_one(checkpoint, holdout, label: str) -> dict:
     }
 
 
+def selection_one(checkpoint, holdout, label: str, condition: dict) -> dict:
+    """Where a selecting focus (`RouteSpec.focus_selects`) has its mask on at the end of training, on the held-out
+    `difference` contexts: per pulled slice and position of the context, the mean alignment with e₁ (`alpha`), the
+    mean mask strength (`gate`: the share of the off-axis gradient that `routing_masks` removes there, at the
+    temperatures the run ends on), and the share of contexts in which that position has the whole mask (`top`).
+    """
+    import jax.numpy as jnp
+    from mini.store import get
+    from sca.anchoring import axes_alignment
+    from sca.routing import routing_masks
+
+    workdir = get_data_dir() / NAME / "selection" / label
+    model, *_ = ex2216._load_run(checkpoint, workdir)
+    ho = ex2216.load_holdout(get(holdout, workdir / "holdout.npz"), lr.K)
+    tokens = ho.tokens[ho.op_ids == OP_NAMES.index(ANCHORED_OP)]
+    spec = method_of(condition)
+    sel = list(spec.slices)
+    taus = (jnp.asarray(condition["tau"]), jnp.asarray(condition["slice_tau"]))
+    alpha, gate = [], []
+    for i in range(0, len(tokens), 500):
+        states = model.residual_stream(jnp.asarray(tokens[i : i + 500]))  # (L1, B, T, C): one context per row
+        _, B, T, _ = states.shape
+        masks = routing_masks(
+            states, jnp.ones((B, T)), jnp.zeros((B, T), int), 1, jnp.asarray(1.0), jnp.zeros(len(states)), spec, taus
+        )
+        alpha.append(np.asarray(axes_alignment(states, spec.axes))[sel])
+        gate.append(1.0 - np.asarray(masks[..., 1])[sel])  # the second component is off the axis
+    cos, g = np.concatenate(alpha, axis=1), np.concatenate(gate, axis=1)  # (S, B, T)
+    whole = g > 1.0 - 1e-4
+    return {
+        "label": label,
+        "slices": sel,
+        "alpha": cos.mean(axis=1).tolist(),
+        "gate": g.mean(axis=1).tolist(),
+        "top": whole.mean(axis=1).tolist(),
+    }
+
+
+def publish_selection(measured: list[dict]) -> dict:
+    import json
+
+    from mini.store import put, set_ref
+
+    body = {"runs": {m["label"]: {k: v for k, v in m.items() if k != "label"} for m in measured}}
+    set_ref(SELECTION_REF, put(json.dumps(body).encode(), name=f"{NAME}-selection.json"))
+    return {"labels": list(body["runs"])}
+
+
 def stored_anchor_checkpoints() -> dict:
     """The checkpoints of the stored anchor runs at 1 label in 50 (the fixed-labels experiment), by label."""
     from mini.store import get_ref
@@ -612,6 +667,17 @@ def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publi
         role="measure",
     )
     ctx.run(publish_columns, columns, role="prep")
+    # The runs whose focus chooses where the mask is on: the positions it ends on.
+    selecting = [i for i, r in enumerate(rows) if r["condition"].get("selects")]
+    selection = ctx.map(
+        selection_one,
+        [done[i]["checkpoint"] for i in selecting],
+        [resolved["holdout"]] * len(selecting),
+        [rows[i]["label"] for i in selecting],
+        [rows[i]["condition"] for i in selecting],
+        role="measure",
+    )
+    ctx.run(publish_selection, selection, role="prep")
     return ctx.run(publish, rows, row_draws, done, scored, axes, evidence, routes, role="prep")
 
 
@@ -626,7 +692,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step13"
+STAGE = "step14"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

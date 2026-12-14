@@ -114,6 +114,11 @@ class RouteSpec:
     by the result: the position that leans most toward e₁ has the whole mask, and a position that leans little
     keeps nearly all of its gradient, off the axes too. The axis components keep their plain gradient everywhere.
     The weights of the slices (`slice_tau`) cancel in the division, so they have no effect here. Needs `tau`."""
+    focus_selects_slices: bool = False
+    """Under `focus_selects`, divide each weight by the largest in its context over every pulled slice, where the
+    default divides slice by slice. The weights of the slices then count: only the slice that leans most toward e₁
+    has a position with the whole mask, and a slice with no lean keeps nearly all of its gradient. Needs
+    `slice_tau`."""
     shield_embedding: bool = False
     anti_term: bool = False
     reader_mask: bool = False
@@ -209,6 +214,8 @@ def routing_masks(
         w = _focus_weights(cos, member, tau, None if spec.slice_tau is None else slice_tau)
         if spec.focus_selects:
             top = jnp.where(member[None], w[..., None], 0.0).max(axis=2)  # (S, B, N): the largest weight of each line
+            if spec.focus_selects_slices:
+                top = jnp.broadcast_to(top.max(axis=0, keepdims=True), top.shape)
             top_here = (member[None] * top[:, :, None, :]).sum(axis=-1)  # (S, B, T)
             r = r.at[jnp.asarray(sel)].multiply(w / jnp.maximum(top_here, 1e-12))
             focus = jnp.ones((L1, B, T))
@@ -245,6 +252,8 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
         raise ValueError("the pull term needs a pooled anchor (tau set)")
     if (spec.scheduled_focus or spec.focus_selects) and spec.tau is None:
         raise ValueError("a scheduled or selecting focus needs a focused mask (tau set)")
+    if spec.focus_selects_slices and not (spec.focus_selects and spec.slice_tau is not None):
+        raise ValueError("selecting over slices needs a selecting focus with slice_tau set")
     pull_w = None if pull is None or pull.slice_w is None else jnp.asarray(pull.slice_w, dtype=jnp.float32)
     push_sel = None if spec.push_slices is None else tuple(sorted(spec.push_slices))
     pull_sel = tuple(sorted(spec.slices))
