@@ -160,9 +160,9 @@ SHOWN = {
     "anchor-mask-r50": "anchor with the pull mask, 1 in 50",
     "anchor-readers-r50": "anchor with the reader mask, 1 in 50",
     "anchor-both-r50": "anchor with both masks, 1 in 50",
-    "gr-equals-r2": "mask at every =",
-    "gr-answers-r2": "mask at the answers",
-    "gr-focus-r2": "focused mask",
+    "gr-equals-r2": "mask at every =, 1 in 2",
+    "gr-answers-r2": "mask at the answers, 1 in 2",
+    "gr-focus-r2": "focused mask, 1 in 2",
     "gr-answers-r50": "mask at the answers, 1 in 50",
     "sgtm-added-r2": "SGTM with added parts",
     "control-added": "enlarged control",
@@ -188,7 +188,7 @@ def ink_other() -> str:
     return light_dark("#2166ac", "#7fb2f0")
 
 
-def curves_data(labels: list[str], removed: str = "eem_per_op_removed") -> dict:
+def curves_data(labels: list[str], removed: str = "eem_per_op_removed", names: dict[str, str] | None = None) -> dict:
     """Expected match along training, on `difference` and averaged over the other ops, grouped by condition: each run
     clean and with the concept removed (the trajectory series *removed*), with its mask strength and push along
     training; beside them the range over the controls, the mean over the anchored runs of the anneal-confirm
@@ -228,7 +228,7 @@ def curves_data(labels: list[str], removed: str = "eem_per_op_removed") -> dict:
         },
         "conditions": [
             {
-                "name": SHOWN[kind],
+                "name": (names or {}).get(kind, SHOWN[kind]),
                 "runs": [
                     {
                         "seed": RUNS[lab]["model_seed"],
@@ -312,8 +312,8 @@ def curves_draw(data: dict, name: str, alt_text: str, what: str, how: str) -> st
     return _plot()
 
 
-def curves_figure(labels: list[str], name: str) -> str:
-    data = curves_data(labels)
+def curves_figure(labels: list[str], name: str, names: dict[str, str] | None = None) -> str:
+    data = curves_data(labels, names=names)
     what, how = "the set-aside parts", "the set-aside parts removed"
     alt = """
         With the set-aside parts removed, expected match on difference stays near zero for the whole of every run,
@@ -512,7 +512,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We are getting to know two methods that confine a concept to one part of the model by masking gradients. We tried them on the task where the anchor was developed. With labels on half of the `difference` contexts, both methods removed the op completely, and each had a cost. SGTM learned the task slowly. Under gradient routing on $e_1$, the edit that removed the op also removed more than half of the other ops. At 1 label in 50, the routing mask alone removed nothing; once the pull term of the anchor was added, the edit removed most of the op. Masks added to the full anchor, on the writers or on the readers, did no visible harm. Sixteen more seeds of the reader mask had no lower run, which is good evidence that it makes them rarer on this task. In a second pass, each method got a setup closer to its paper. Gradient routing then worked well at 1 label in 2 when an oracle chose the positions to mask, with more spill than the anchor, and still removed nothing at 1 in 50. SGTM with added parts learned the other ops on both runs, and still learned `difference` slowly.
+We are getting to know two methods that confine a concept to one part of the model by masking gradients. We tried them on the task where the anchor was developed. With labels on half of the `difference` contexts, both methods removed the op completely, and each had a cost. SGTM learned the task slowly. Under gradient routing on $e_1$, the edit that removed the op also removed more than half of the other ops. At 1 label in 50, the routing mask alone removed nothing; once the pull term of the anchor was added, the edit removed most of the op. Masks added to the full anchor, on the writers or on the readers, did no visible harm. Sixteen more seeds of the reader mask had no lower run, which is good evidence that it makes them rarer on this task. In a second pass, each method got a setup closer to its paper. Gradient routing then worked well at 1 label in 2 when an oracle chose the positions to mask, with a little more spill than the anchor, and still removed nothing at 1 in 50. SGTM with added parts learned the other ops on both runs, and still learned `difference` slowly.
 ///
 
 D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first. That way each masking method gets a careful setup on our model before the comparison is fixed. This report holds those steps, one per section.
@@ -1251,7 +1251,7 @@ rf"""
 
 *Uses: GR on $e_1$ (a backprop mask with fixed strength, no push), at some positions of a labelled context only. No anchor terms. Labels at 1 in 2, and at 1 in 50.*
 
-Did E2 give gradient routing a fair setup? The GR paper masks only at the positions that predict its target token. Our masks covered every position of a labelled context, which routes much more of the gradient through $e_1$ than the paper would. Here the mask covers one kind of position, chosen with knowledge of the corpus layout that a method for real text would not have. So the first two conditions are an oracle: they show what routing can do when it is told where to act.
+Did E2 give gradient routing a fair setup? The GR paper masks only at the positions that predict its target token. Our masks covered every position of a labelled context, which routes much more of the gradient through $e_1$ than the paper would. Here the mask covers one kind of position (one role), chosen with knowledge of the corpus layout that a method for real text would not have. So the first two conditions are an oracle: they show what routing can do when it is told where to act.
 
 Mask at every `=`
 :   The mask is on at the `=` of each equation in a labelled context. The state there predicts an answer, so this is the closest match to the paper.
@@ -1263,15 +1263,15 @@ Two more conditions follow the oracle. In the focused mask, the pooling weights 
 
 {edit_curves_figure(E8 + E8_FOCUS + E8_FEW, "e8", _e8_lead)}
 
-With the mask at the answers (the second column of the figure), routing worked well at 1 label in 2. The runs learned `difference` and the other ops as the controls do, where the runs of E2 were slow. The full edit removed nearly all of the op, and the removal net of the baseline was at the top of the anchor range. An edit along a typical other axis removed little, so these runs are not fragile as those of E2 were. And the edit works by degrees: a quarter of it removed a part of the op, where in E2 it removed everything.
+With the mask at the answers (the second column of the figure), routing worked well at 1 label in 2. The runs learned `difference` and the other ops as the controls do, whereas the runs of E2 were slow. The full edit removed nearly all of the op, and the removal net of the baseline was at the top of the anchor range. An edit along a typical other axis removed little, so these runs are not fragile as those of E2 were. And the edit works by degrees: a quarter of it removed a part of the op, whereas in E2 it removed everything.
 
 {edit_table(E2_FIXED + E8 + E8_FOCUS + E8_FEW, _e8_caption)}
 
-The edit was less selective than that of the anchor: both runs spilled more than any anchor run at 1 label in 10. Nothing here keeps the other ops off the axis. At the example answers, the states of the other contexts were aligned with $e_1$ about two thirds as much as those of `difference` contexts (α of {_ans_alpha_other}, against {_ans_alpha}). The sign differs between the two runs: routing asks the model to use the axis and does not say which way.
+The edit was less selective than that of the anchor: both runs spilled more than any anchor run at 1 label in 10. Nothing here keeps the other ops off the axis. At the example answers, the states of the other contexts were aligned with $e_1$ about two thirds as much as those of `difference` contexts ($\bar\alpha$, the alignment on other contexts, was {_ans_alpha_other}, against α of {_ans_alpha}). The sign differs between the two runs: routing asks the model to use the axis and does not say which way.
 
 With the mask at every `=`, routing did less. The edit left some of the op on both runs, the runs learned `difference` more slowly, and one of them spilled as much as the runs of E2.
 
-The focused mask did not stand in for the oracle. In both runs a token embedding moved almost wholly onto $e_1$ (the last column of the second table), and the edit erased every op. This is the latch of E2 again, so the ramp and the push of that condition were not needed to bring it on. Focusing as the anchor does it follows the states that already lean toward $e_1$, and without a pull toward the answers it seems to follow whichever token gets there first.
+The focused mask did not stand in for the oracle. Its weights still come from α: a softmin over how far each state is from $e_1$, at a temperature of 0.1 over positions and over slices, as in E2. In both runs a token embedding moved almost wholly onto $e_1$ (the last column of the second table), and the edit erased every op. This is the latch of E2 again, so the ramp and the push of that condition were not needed to bring it on. Focusing as the anchor does it follows the states that already lean toward $e_1$, and without a pull toward the answers it seems to follow whichever token gets there first.
 
 At 1 label in 50, the mask at the answers removed nothing. The runs learned every op as the controls do, and the edit changed little. This matches E4, where the hybrid removed under half of the op at 1 label in 10 and nothing at 1 in 50.
 
@@ -1316,13 +1316,13 @@ Does SGTM cost less when the set-aside parts are added to the model, so that the
 
 The figure repeats the runs of E1 in its left column.
 
-{curves_figure(E1_HALF + E9, "e9")}
+{curves_figure(E1_HALF + E9, "e9", {"sgtm-r2": "SGTM, 1 in 2 (E1)", "sgtm-added-r2": "SGTM with added parts, 1 in 2"})}
 
 Removal was as complete as in E1. With the set-aside parts removed, both runs fell to about the level of the sans-diff runs on `difference`.
 
 The other ops came through better (the right column). Both runs ended close to the controls on them, though they learned them later than the controls did. In E1, one run of two had not learned the HSV ops by the end. Two runs of each kind can't say that the added parts made the difference; controls also differ in when they learn those ops.
 
-`difference` was as slow as before. It ended at {both(m["difference"] for m in _e9)}, where the runs of E1 ended at {both(m["difference"] for m in _e1)} and the enlarged control at {num(_e9_ctl["difference"])}. So the one enlarged run learned the op as the controls do, and the capacity that the set-aside parts took from the rest of the model in E1 did not explain the slow learning, as E1 guessed it might. The set-aside parts are the same size here as in E1, so a smaller set-aside part is still untried. The mask may explain it by its design. A labelled `difference` context updates the set-aside parts alone, so at 1 label in 2 the rest of the model learns the op from half of its contexts.
+`difference` was as slow as before. It ended at {both(m["difference"] for m in _e9)}, where the runs of E1 ended at {both(m["difference"] for m in _e1)} and the enlarged control at {num(_e9_ctl["difference"])}. So the one enlarged run learned the op as the controls do, and the capacity that the set-aside parts took from the rest of the model in E1 did not explain the slow learning, as E1 guessed it might. The set-aside parts are the same size here as in E1, so a smaller set-aside part is still untried. The slow learning may follow from how the mask works. A labelled `difference` context updates the set-aside parts alone, so at 1 label in 2 the rest of the model learns the op from half of its contexts.
 
 {end_table(E1_HALF + E9, _e9_caption, tuple(E9_CONTROL))}
 
@@ -1372,7 +1372,7 @@ _E10_PLAIN = [_reader_row(_lr_evidence[lab]["slices"], _lr_routes[lab]["edits"])
 ]
 _E10_GROUPS = {"with the reader mask": _E10_MASKED, "no reader mask": _E10_PLAIN}
 _E10_COLUMNS = {
-    "share": "share on $e_1$, slice 3",
+    "share": "share on e₁, slice 3",
     "off-axis, slice 2": "off-axis AUC, slice 2",
     "off-axis, slice 3": "off-axis AUC, slice 3",
     "edit": "raw removal ↑",
@@ -1432,7 +1432,11 @@ def e10_figure() -> str:
 
 def e10_table() -> str:
     head = ["runs", *_E10_COLUMNS.values()]
-    rows = [[f"{name} ({len(runs)} runs)", *(spread(r[k] for r in runs) for k in _E10_COLUMNS)] for name, runs in _E10_GROUPS.items()]  # fmt: skip
+    low = {"edit": lambda v: v < 0.8}  # the low runs show in the minimum
+    rows = [
+        [f"{name} ({len(runs)} runs)", *(spread((r[k] for r in runs), strong=low.get(k)) for k in _E10_COLUMNS)]
+        for name, runs in _E10_GROUPS.items()
+    ]
     caption = f"""
 **What the writer leaves off the axis, and what the edit removes.** The share on $e_1$ is the part of the difference
 between the mean answer states of fitting and non-fitting examples that lies along $e_1$, by squared length. The
@@ -1452,7 +1456,7 @@ rf"""
 
 Does the reader mask change what the writer leaves off the axis? E7 took no measurement of it. The low-runs report found that the evidence for `difference` lies partly on $e_1$ and partly along one direction off it, in every run, and that a low run differs in how much its readers take from the off-axis part. We took two of its measurements on the masked runs.
 
-Fits
+Fitting example
 :   An example fits `difference` when its answer is one that `difference` gives for its operands. The others show the answer another op would give (replacement op noise).
 
 Off-axis AUC
