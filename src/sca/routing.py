@@ -105,6 +105,9 @@ class RouteSpec:
     axes: tuple[int, ...] = ANCHOR_AXES
     tau: float | None = None
     slice_tau: float | None = None
+    scheduled_focus: bool = False
+    """Whether the two focusing temperatures move over training. The step then takes them as an input (`taus`),
+    and `tau` and `slice_tau` fix only the form of the focus, so `tau` must be set."""
     shield_embedding: bool = False
     anti_term: bool = False
     reader_mask: bool = False
@@ -139,8 +142,8 @@ def reader_keep(model: NGPT, spec: RouteSpec) -> PyTree:
 def _focus_weights(
     cos: Float[Array, "S B T"],
     member: Bool[Array, "B T N"],
-    tau: float,
-    slice_tau: float | None,
+    tau: float | Float[Array, ""],
+    slice_tau: float | Float[Array, ""] | None,
 ) -> Float[Array, "S B T"]:
     """The pull mask weight of each labelled position and slice, averaging 1 over each line (see `RouteSpec`).
 
@@ -172,6 +175,7 @@ def routing_masks(
     route: Float[Array, ""],
     push: Float[Array, " L1"],
     spec: RouteSpec,
+    focus_taus: tuple[Float[Array, ""], Float[Array, ""]] | None = None,
 ) -> Float[Array, "L1 B T C"]:
     """The gradient mask at every slice, position and component, for GR on e₁.
 
@@ -180,7 +184,8 @@ def routing_masks(
     axes removed). At a labelled position of a pulled slice the off-axis components keep `1 − r` of their gradient
     and the axis components `(1 − r)(1 − push) + r·focus`, where `r = route × labelled`; everywhere else the axis
     components keep `1 − push` and the rest all of it. *push* has one entry per slice, zero where it does not act.
-    *states* are read for focusing only, without gradients.
+    *states* are read for focusing only, without gradients. *focus_taus* gives the two focusing temperatures
+    (positions, slices) at this step, in place of `spec.tau` and `spec.slice_tau` (`RouteSpec.scheduled_focus`).
     """
     L1, B, T, C = states.shape
     on_axes = jnp.zeros(C).at[jnp.asarray(spec.axes)].set(1.0)
@@ -193,7 +198,8 @@ def routing_masks(
         sel = tuple(sorted(spec.slices))
         cos = axes_alignment(jax.lax.stop_gradient(states[jnp.asarray(sel)]), spec.axes)  # (S, B, T)
         member = (line_id[..., None] == jnp.arange(n_lines)) & (labelled[..., None] > 0)
-        w = _focus_weights(cos, member, spec.tau, spec.slice_tau)
+        tau, slice_tau = (spec.tau, spec.slice_tau) if focus_taus is None else focus_taus
+        w = _focus_weights(cos, member, tau, None if spec.slice_tau is None else slice_tau)
         focus = jnp.ones((L1, B, T)).at[jnp.asarray(sel)].set(w)
     keep = 1.0 - push[:, None, None]  # (L1, 1, 1)
     axis_w = (1.0 - r) * keep + r * focus
@@ -218,11 +224,14 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
 
     *pull* adds the anchor's own pull to the loss beside the masks: `pooled_anchor_term` on the slices the pull mask
     acts on, pooled as *pull* says (it needs `tau` set). The step then takes `taus`, a vector of the pull weight and
-    the two pooling temperatures at this step. With `spec.anti_term` as well, and the masks at a route strength of
+    the two pooling temperatures at this step. Under `spec.scheduled_focus` the step takes `taus` too, and the
+    same two temperatures focus the mask. With `spec.anti_term` as well, and the masks at a route strength of
     zero, the step is the anchored step.
     """
     if pull is not None and pull.tau is None:
         raise ValueError("the pull term needs a pooled anchor (tau set)")
+    if spec.scheduled_focus and spec.tau is None:
+        raise ValueError("a scheduled focus needs a focused mask (tau set)")
     pull_w = None if pull is None or pull.slice_w is None else jnp.asarray(pull.slice_w, dtype=jnp.float32)
     push_sel = None if spec.push_slices is None else tuple(sorted(spec.push_slices))
     pull_sel = tuple(sorted(spec.slices))
@@ -242,8 +251,8 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
         taus: Float[Array, " 3"] | None = None,
     ):
         del retain
-        if (pull is not None) != (taus is not None):
-            raise ValueError("pass taus exactly when the step was built with a pull term")
+        if (pull is not None or spec.scheduled_focus) != (taus is not None):
+            raise ValueError("pass taus exactly when the step has a pull term or a scheduled focus")
         L1 = len(model.transformer.blocks) + 1
         push_v = push if push_sel is None else push * jnp.zeros(L1).at[jnp.asarray(push_sel)].set(1.0)
         labelled = mask if line_w is None else mask * jnp.take_along_axis(line_w, line_id, axis=1)
@@ -254,7 +263,8 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
             states0 = jnp.zeros((L1, *x.shape, model.transformer.wte.shape[1]))
 
         mask_push = jnp.zeros_like(push_v) if spec.anti_term else push_v
-        masks = routing_masks(states0, labelled, line_id, n_lines, route, mask_push, spec)
+        focus_taus = (taus[1], taus[2]) if spec.scheduled_focus and taus is not None else None
+        masks = routing_masks(states0, labelled, line_id, n_lines, route, mask_push, spec, focus_taus)
 
         def terms(states):
             loss = jnp.zeros(())

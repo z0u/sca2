@@ -116,6 +116,12 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # After the oracle: the fixed masks focused by the pooling weights alone (no oracle, no ramp, no push), and the
     # answer-position oracle at 1 label in 50.
     "gr-focus-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    # The focused mask softer, at two fixed temperatures, and soft at first then sharpening by epoch 200, to the
+    # temperature of `gr-focus-r2` or to a tenth of it.
+    "gr-focus-t03-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.3, "slice_tau": 0.3, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    "gr-focus-t1-r2": {"method": "route", "slices": (1, 2, 3), "tau": 1.0, "slice_tau": 1.0, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    "gr-focus-sharpen-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 200, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    "gr-focus-sharpest-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.01, "slice_tau": 0.01, "tau_start": 1.0, "tau_anneal_end": 200, "push_scale": 0.0, "flat": True, "rate": "r2"},
     "gr-answers-r50": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "rate": "r50"},
     # SGTM with the set-aside parts added to the model: a ninth head and eight of 32 more MLP units in every block
     # (the MLP width goes in steps of 32), so the rest of the model keeps the size of the recipe of record. Beside
@@ -157,6 +163,12 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step9": (("sgtm-added-r2", 900), ("sgtm-added-r2", 901), ("control-added", 900)),
     # After the oracle: focusing in its place, and the oracle with few labels.
     "step10": (("gr-focus-r2", 900), ("gr-focus-r2", 901), ("gr-answers-r50", 900), ("gr-answers-r50", 901)),
+    # The focused mask at softer temperatures, fixed and sharpening.
+    "step11": tuple(
+        (c, s)
+        for c in ("gr-focus-t03-r2", "gr-focus-t1-r2", "gr-focus-sharpen-r2", "gr-focus-sharpest-r2")
+        for s in SEEDS
+    ),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -193,6 +205,7 @@ def method_of(c: dict[str, Any]):
             shield_embedding=c.get("shield", False),
             anti_term=c.get("anti_term", False),
             reader_mask=c.get("readers", False),
+            scheduled_focus="tau_start" in c,
         )
     return SetAside(heads=tuple(c["heads"]), units=tuple(c["units"]))
 
@@ -279,6 +292,9 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
     anchor_kw: dict[str, Any] = dict(anchor)
     if condition.get("flat"):
         anchor_kw["shape"] = "flat"  # the pull mask at full strength for the whole run
+    if "tau_start" in condition:  # the focus of the mask sharpens over training, positions and slices alike
+        end, start, until = condition["tau"], condition["tau_start"], condition["tau_anneal_end"]
+        anchor_kw |= {"tau": end, "slice_tau": end, "tau_start": start, "slice_tau_start": start, "tau_anneal_end": until, "slice_tau_late": None}  # fmt: skip
     _, metrics, traj = train_routed(
         config,
         corpus_dir,
@@ -596,7 +612,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step10"
+STAGE = "step11"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

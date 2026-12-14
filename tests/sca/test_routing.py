@@ -531,3 +531,18 @@ def test_set_aside_parts_can_be_added_beside_a_full_model():
     _, removed = remove_set_aside(m, spec).stream_and_logits(idx)
     assert not np.allclose(np.asarray(full), np.asarray(off))
     np.testing.assert_allclose(np.asarray(off), np.asarray(removed), atol=1e-5)
+
+
+def test_focus_temperatures_given_per_step_match_the_fixed_ones_and_soften_the_focus():
+    L1, B, T, C = 3, 1, 6, 4
+    rng = np.random.default_rng(0)
+    states = jnp.asarray(rng.normal(size=(L1, B, T, C)).astype(np.float32))
+    labelled, line_id = jnp.ones((B, T)), jnp.zeros((B, T), int)
+    args = (states, labelled, line_id, 1, jnp.asarray(1.0), jnp.zeros(L1))
+    spec = RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, scheduled_focus=True)
+    fixed = routing_masks(*args, spec)
+    same = routing_masks(*args, spec, (jnp.asarray(0.1), jnp.asarray(0.1)))
+    soft = routing_masks(*args, spec, (jnp.asarray(10.0), jnp.asarray(10.0)))
+    np.testing.assert_allclose(same, fixed, rtol=1e-5)
+    # A soft focus spreads the routed gradient: the axis weights at the pulled slices are closer to 1 everywhere.
+    assert float(jnp.abs(soft[1:, ..., 0] - 1).max()) < float(jnp.abs(fixed[1:, ..., 0] - 1).max())

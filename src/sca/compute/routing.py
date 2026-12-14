@@ -140,16 +140,22 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
         out[list(range(n_slices)) if push_slices is None else sorted(set(push_slices))] = push_const
         return out
 
+    focus_scheduled = isinstance(method, RouteSpec) and method.scheduled_focus
     train_steps = _scanned(
-        lambda *a, **kw: (*inner(*a, **kw), 0.0, 0.0, 0.0), SCAN_STEPS, scheduled_tau=pull is not None
+        lambda *a, **kw: (*inner(*a, **kw), 0.0, 0.0, 0.0),
+        SCAN_STEPS,
+        scheduled_tau=pull is not None or focus_scheduled,
     )
 
     def extras_at(epoch: float) -> list[float]:
-        """The pull term's weight and its two pooling temperatures; ones when there is no pull term."""
-        if pull is None:
+        """The pull term's weight and its two pooling temperatures, or under a scheduled focus the temperatures of
+        the mask (from *anchor*); ones when there is neither.
+        """
+        source = pull if pull is not None else anchor if focus_scheduled else None
+        if source is None:
             return [1.0, 1.0, 1.0]
-        tau, slice_tau = pull.taus(epoch)
-        return [float(pull(epoch)), tau, 1.0 if np.isnan(slice_tau) else slice_tau]
+        tau, slice_tau = source.taus(epoch)
+        return [float(pull(epoch)) if pull is not None else 1.0, tau, 1.0 if np.isnan(slice_tau) else slice_tau]
 
     val_rng = np.random.default_rng(config.seed + 10_000)
     val_batches = list(sample_batches(val_data, config.data, config.model, max(n_val_batches, val_length), val_rng))
