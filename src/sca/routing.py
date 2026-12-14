@@ -567,6 +567,8 @@ def sample_routed_batches(
     crop: Crop | None = None,
     retain: np.ndarray | None = None,
     loss_mask: Int[np.ndarray, " T"] | None = None,
+    roles: tuple[int, ...] | None = None,
+    role_period: int = 0,
 ) -> Iterator[tuple]:
     """Yield *n_batches* of `(x, y, mask, line_id, line_w, retain_mask)` for the in-context grammar.
 
@@ -574,6 +576,10 @@ def sample_routed_batches(
     *crop* (all ones for `None`), drawn the same way from *rng*, so a run here sees the batches and concept labels
     of an anchored run at the same seed. *retain* is a boolean per context (`retain_draw`), or `None` for none; the
     retain mask is 1 at every position of a context it labels, and it draws nothing from *rng*.
+
+    *roles* limits the concept mask to some positions of a labelled context: those whose offset from the start of
+    the context, modulo *role_period* (the tokens per equation), is in *roles*. It uses the layout of the corpus,
+    which real text does not give, so it serves as an oracle. `None` keeps every position; the draws are the same.
     """
     if spec.keying != "context":
         raise ValueError("sample_routed_batches needs context keying")
@@ -606,6 +612,8 @@ def sample_routed_batches(
         if loss_mask is not None:
             y = np.where(loss_mask[np.minimum(absolute + 1, len(data) - 1)], 0, y)
         mask = _context_mask(spec, rng, line, local, role, n_lines, absolute) & (x != 0)
+        if roles is not None:
+            mask &= np.isin(role % role_period, roles)
         line_w = (
             np.ones((x.shape[0], n_lines), np.float32)
             if crop is None

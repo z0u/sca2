@@ -503,3 +503,31 @@ def test_a_resumed_routed_run_is_the_straight_run(data_dir, tmp_path):
         np.testing.assert_array_equal(a, b)
     assert m1 == m2
     np.testing.assert_array_equal(t1["m_op1"], t2["m_op1"])
+
+
+def test_roles_limit_the_mask_to_some_positions_of_a_labelled_context():
+    data, ops = corpus()
+    mc, dc = model_config(), data_config()
+    args = (data, dc, mc, 4, np.random.default_rng(3), spec_of(ops), NEWLINE, 8)
+    whole = list(sample_routed_batches(*args))
+    args = (data, dc, mc, 4, np.random.default_rng(3), spec_of(ops), NEWLINE, 8)
+    some = list(sample_routed_batches(*args, roles=(3,), role_period=4))
+    assert sum(w[2].sum() for w in whole) > 0
+    for w, s in zip(whole, some, strict=True):
+        np.testing.assert_array_equal(w[0], s[0])  # the same batches
+        assert np.all(s[2] <= w[2])  # a subset of the labelled positions
+    kept = sum(s[2].sum() for s in some)
+    assert 0 < kept < sum(w[2].sum() for w in whole)
+
+
+def test_set_aside_parts_can_be_added_beside_a_full_model():
+    """A head and units beyond the usual sizes (attention wider than the stream) can be set aside and removed."""
+    mc = ModelConfig(vocab_size=64, block_size=32, n_embd=16, n_head=3, n_head_dim=8, n_ff=64, n_layer=3)
+    m = build_model(mc, key=jr.key(0))
+    spec = SetAside(heads=(2,), units=tuple(range(32, 40)))
+    idx = jnp.asarray(np.random.default_rng(1).integers(1, 30, size=(2, 32)))
+    _, full = m.stream_and_logits(idx)
+    _, off = stream_and_logits_set_aside(m, idx, spec, jnp.ones(idx.shape))
+    _, removed = remove_set_aside(m, spec).stream_and_logits(idx)
+    assert not np.allclose(np.asarray(full), np.asarray(off))
+    np.testing.assert_allclose(np.asarray(off), np.asarray(removed), atol=1e-5)

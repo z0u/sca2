@@ -52,6 +52,7 @@ def _load_sibling(name: str, alias: str):
 
 
 fl = _load_sibling("fixed-labels", "masking_scout_fl")
+lr = _load_sibling("low-runs", "masking_scout_lr")
 fc, ex2222 = fl.fc, fl.ex2222
 ex2221 = fl.ex2221
 ex2216, ex2218 = ex2221.ex2216, ex2221.ex2218
@@ -76,6 +77,8 @@ _SGTM: dict[str, Any] = {"method": "set-aside", "heads": (0,), "units": tuple(ra
 _GR_SHIELDED: dict[str, Any] = {
     "method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "flat": True, "shield": True, "rate": "r2",
 }  # fmt: skip
+
+_ADDED: dict[str, int] = {"n_head": 9, "n_ff": 288}
 
 CONDITIONS: dict[str, dict[str, Any]] = {
     "gr-e1": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "push_scale": 1.0, "rate": "r50"},
@@ -105,6 +108,16 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # A mask on the readers: a labelled context updates the input weights of the blocks that read slices 1 to 3 only
     # where they read e₁. With the anchor alone, and with the pull mask on the writers as well.
     "anchor-readers-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "no_mask": True, "shield": False, "readers": True, "rate": "r50"},
+    # GR on e₁ with the mask at some positions of a labelled context only, as the paper masks only where its target
+    # token is predicted: the `=` of every equation (which predicts an answer), or the answer tokens (where the
+    # evidence for the op is written). An oracle: it uses the layout of the corpus.
+    "gr-equals-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (3,), "rate": "r2"},
+    "gr-answers-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "rate": "r2"},
+    # SGTM with the set-aside parts added to the model: a ninth head and eight of 32 more MLP units in every block
+    # (the MLP width goes in steps of 32), so the rest of the model keeps the size of the recipe of record. Beside
+    # it, the enlarged model trained with no mask and no term, so the added capacity has its own control.
+    "sgtm-added-r2": _SGTM | {"heads": (8,), "units": tuple(range(256, 264)), "model": _ADDED, "rate": "r2"},
+    "control-added": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "no_mask": True, "model": _ADDED, "rate": "r2"},
     "anchor-both-r50": _GR_SHIELDED | {"anti_term": True, "pull_term": True, "readers": True, "rate": "r50"},
 }  # fmt: skip
 
@@ -134,12 +147,20 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     ),
     # More seeds of the reader mask alone, to count runs that end with little removal against the stored anchor runs.
     "step7": tuple(("anchor-readers-r50", seed) for seed in range(902, 918)),
+    # GR on e₁ with the mask at the positions an oracle picks.
+    "step8": (("gr-equals-r2", 900), ("gr-equals-r2", 901), ("gr-answers-r2", 900), ("gr-answers-r2", 901)),
+    # SGTM with the set-aside parts added to the model, and the enlarged model with no mask.
+    "step9": (("sgtm-added-r2", 900), ("sgtm-added-r2", 901), ("control-added", 900)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
 DOSES = (0.25, 0.5, 0.75, 1.0)
 """The doses of SGTM's removal that are scored; spill is the largest drop on another op at any of them."""
 UNITS_PER_HEAD = 8
+READER_KINDS = ("anchor-r50", "anchor-mask-r50", "anchor-readers-r50", "anchor-both-r50")
+"""The conditions measured as the low-runs experiment measured the stored anchor runs."""
+EQUATION_TOKENS = 6
+"""Tokens per equation: the first operand, `?`, the second operand, `=`, the answer, and the separator."""
 
 BUDGET_USD = 2
 """Per step; step 7 (two batches of about 2.5) went over by agreement."""
@@ -267,6 +288,8 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         push_const=condition.get("push"),
         retain=retain,
         crop=ex2221.CROP_POLICY,
+        roles=condition.get("roles"),
+        role_period=EQUATION_TOKENS,
         traj_stride=traj_stride,
         on_record=on_record,
     )
@@ -352,9 +375,10 @@ def score_one(checkpoint, condition: dict, holdout, label: str) -> dict:
     return out
 
 
-def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: list[dict], axes: list[dict]) -> dict:
+def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: list[dict], axes: list[dict],
+            evidence: list[dict], routes: list[dict]) -> dict:  # fmt: skip
     """Every run's checkpoint, trajectory and scores, under this experiment's refs. *axes* holds the axis scoring of
-    the routed runs (`rb.axes_one`), by label.
+    the routed runs (`rb.axes_one`), by label; *evidence* and *routes* the low-runs measurements of the anchor runs.
     """
     import json
 
@@ -362,6 +386,11 @@ def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: li
 
     runs = {}
     axes_of = {a["label"]: a for a in axes}
+    evidence_of = {
+        e["label"]: {s: {k: v for k, v in m.items() if k != "arc_points"} for s, m in e["slices"].items()}
+        for e in evidence
+    }
+    routes_of = {e["label"]: e["edits"] for e in routes}
     for r, d, t, s in zip(rows, draws, trained, scored, strict=True):
         set_ref(CHECKPOINT_REF.format(label=r["label"]), t["checkpoint"])
         runs[r["label"]] = {
@@ -376,6 +405,8 @@ def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: li
             "train_loss": t["train_loss"],
             "score": s,
             "axes": axes_of.get(r["label"]),
+            "evidence": evidence_of.get(r["label"]),
+            "routes": routes_of.get(r["label"]),
         }
     body = {
         "ops": list(OP_NAMES),
@@ -394,7 +425,13 @@ def rows_of(meta, runs: tuple[tuple[str, int], ...], epochs: int) -> list[dict]:
     """
     seeds = sorted({s for _, s in runs})
     base = {r["model_seed"]: r for r in fl.rows_of(meta, [(fl.DEFAULT_RATE, s) for s in seeds], None, epochs)}
-    return [base[s] | {"kind": c, "condition": CONDITIONS[c], "label": label_of(c, s, epochs)} for c, s in runs]
+    rows = [base[s] | {"kind": c, "condition": CONDITIONS[c], "label": label_of(c, s, epochs)} for c, s in runs]
+    for row in rows:
+        if sizes := row["condition"].get("model"):
+            config = row["config"].model_copy(deep=True)
+            config.model = config.model.model_copy(update=sizes)
+            row["config"] = config
+    return rows
 
 
 def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publishes: bool = True) -> dict:
@@ -451,7 +488,14 @@ def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publi
         [None] * len(routed),
         role="measure",
     )
-    return ctx.run(publish, rows, row_draws, done, scored, axes, role="prep")
+    # What the readers have to go on off the axis, and what still reaches them under the edit, as the low-runs
+    # experiment measured both on the stored anchor runs: for the runs of the anchor at 1 label in 50, with a mask
+    # or without.
+    anchored = [i for i, r in enumerate(rows) if r["kind"] in READER_KINDS]
+    shared = ([done[i]["checkpoint"] for i in anchored], [resolved["holdout"]] * len(anchored), [rows[i]["label"] for i in anchored])  # fmt: skip
+    evidence = ctx.map(lr.evidence_one, *shared, role="measure")
+    routes = ctx.map(lr.routes_one, *shared, role="measure")
+    return ctx.run(publish, rows, row_draws, done, scored, axes, evidence, routes, role="prep")
 
 
 def smoke(ctx: Ctx) -> dict:
@@ -465,7 +509,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step7"
+STAGE = "step9"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

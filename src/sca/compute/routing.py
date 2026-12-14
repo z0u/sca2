@@ -81,6 +81,8 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     n_val_batches: int = 4,
     on_record: Callable[[int, LanguageModel], None] | None = None,
     loss_mask: np.ndarray | None = None,
+    roles: tuple[int, ...] | None = None,
+    role_period: int = 0,
     stop_epoch: int | None = None,
     keep_epochs: tuple[int, ...] = (),
     resume_from: Path | None = None,
@@ -94,6 +96,9 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
 
     *push_const* holds the push at one value on every push slice for the whole run, in place of the anti schedule (a
     fixed mask, as the gradient routing paper used).
+
+    *roles* and *role_period* limit the concept mask to some positions of each labelled context
+    (`sample_routed_batches`), an oracle that uses the layout of the corpus.
 
     *pull* adds the anchor's own pull term to the loss beside the masks, on its own schedule of weight and pooling
     temperatures (`make_routed_train_step`), so *anchor* can hold the mask fixed while the term follows the recipe.
@@ -215,6 +220,8 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
             crop=crop,
             retain=retain,
             loss_mask=loss_mask,
+            roles=roles,
+            role_period=role_period,
         )
         sizes = _dispatch_sizes(step, epoch_length, traj_stride)
         drawn = _Prefetch(batches, sizes)
