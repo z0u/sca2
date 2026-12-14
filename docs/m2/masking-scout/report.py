@@ -518,6 +518,7 @@ rf"""
 | E4 | GR on $e_1$: a backprop mask for the pull | anti term, in the hybrid | 1 in 10, 1 in 50 |
 | E5 | none, or a backprop mask for the pull | pull and anti terms | 1 in 50 |
 | E6 | an update mask on the readers, alone or with the backprop mask for the pull | pull and anti terms | 1 in 50 |
+| E7 | an update mask on the readers, at 16 more seeds | pull and anti terms | 1 in 50 |
 
 /// caption
 **What each section uses.** The two kinds of mask are defined in Scope and method.
@@ -1090,8 +1091,8 @@ def e7_spread_draw(data: dict, alt_text: str) -> str:
         name="masking-scout-e7-spread",
         alt_text=alt_text,
         caption="""
-            **Every run of the anchor under a fixed draw of labels, with and without the reader mask.** One mark per
-            run at the end of training. The runs with no mask at 1 label in 50 are the eight stored runs of the
+            **Every run of the anchor under a fixed draw of labels, with and without the reader mask.** A faint dot per
+            run at the end of training, a thin line for the range, and a larger mark at the median. The runs with no mask at 1 label in 50 are the eight stored runs of the
             fixed-labels experiment and the two of E5; those at the other label rates are stored runs of the same
             experiment. The dotted line in the spill panel is the D2.2 criterion.
         """,
@@ -1101,11 +1102,14 @@ def e7_spread_draw(data: dict, alt_text: str) -> str:
         fig, axes = plt.subplots(1, len(_E7_PANELS), figsize=(7.0, 1.9), layout="constrained", sharey=True)
         inks = [ink_diff(), light_dark("#444", "#ccc"), light_dark("#999", "#777")]
         markers = ["s", "o", "^"]
+        bg = light_dark("#fff", "#111")
         for ax, (key, title) in zip(axes, _E7_PANELS.items(), strict=True):
             for row, name in enumerate(names):
                 v = np.asarray(data[name][key])
-                jitter = 0.22 * (np.arange(len(v)) % 5 - 2) / 2
-                ax.plot(v, -row + jitter, markers[row], ms=3.5, mfc="none", mew=0.9, color=inks[row], ls="none")
+                jitter = 0.16 * (np.arange(len(v)) % 5 - 2) / 2
+                ax.plot([v.min(), v.max()], [-row, -row], lw=0.5, color=inks[row], alpha=0.5, zorder=1)
+                ax.plot(v, -row + jitter, "o", ms=2.6, mew=0, color=inks[row], alpha=0.4, ls="none", zorder=2)
+                ax.plot([np.median(v)], [-row], markers[row], ms=6, mfc=bg, mew=1.2, color=inks[row], zorder=3)
             if key == "spill":
                 ax.axvline(0.02, lw=0.6, ls=":", color=light_dark("#666", "#aaa"))
             ax.set_title(title, fontsize=7)
