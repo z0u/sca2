@@ -122,6 +122,11 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "gr-focus-t1-r2": {"method": "route", "slices": (1, 2, 3), "tau": 1.0, "slice_tau": 1.0, "push_scale": 0.0, "flat": True, "rate": "r2"},
     "gr-focus-sharpen-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 200, "push_scale": 0.0, "flat": True, "rate": "r2"},
     "gr-focus-sharpest-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.01, "slice_tau": 0.01, "tau_start": 1.0, "tau_anneal_end": 200, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    # The focus weights choose where the mask is on (`RouteSpec.focus_selects`), and the rest of a labelled context
+    # keeps its gradient, as under the answer-position oracle. The embedding table is shielded from labelled
+    # contexts. Soft at first, then sharp by epoch 40 (the end of warm-up) or by epoch 200.
+    "gr-select-40-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": True, "shield": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    "gr-select-200-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 200, "selects": True, "shield": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
     "gr-answers-r50": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "rate": "r50"},
     # SGTM with the set-aside parts added to the model: a ninth head and eight of 32 more MLP units in every block
     # (the MLP width goes in steps of 32), so the rest of the model keeps the size of the recipe of record. Beside
@@ -169,6 +174,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
         for c in ("gr-focus-t03-r2", "gr-focus-t1-r2", "gr-focus-sharpen-r2", "gr-focus-sharpest-r2")
         for s in SEEDS
     ),
+    # The focus weights choosing where the mask is on, sharp by epoch 40 or by epoch 200.
+    "step12": tuple((c, s) for c in ("gr-select-40-r2", "gr-select-200-r2") for s in SEEDS),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -206,6 +213,7 @@ def method_of(c: dict[str, Any]):
             anti_term=c.get("anti_term", False),
             reader_mask=c.get("readers", False),
             scheduled_focus="tau_start" in c,
+            focus_selects=c.get("selects", False),
         )
     return SetAside(heads=tuple(c["heads"]), units=tuple(c["units"]))
 
@@ -612,7 +620,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step11"
+STAGE = "step12"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

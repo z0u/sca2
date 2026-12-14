@@ -108,6 +108,12 @@ class RouteSpec:
     scheduled_focus: bool = False
     """Whether the two focusing temperatures move over training. The step then takes them as an input (`taus`),
     and `tau` and `slice_tau` fix only the form of the focus, so `tau` must be set."""
+    focus_selects: bool = False
+    """Whether the focus weights decide where the pull mask is on, in place of how the e₁ gradient is shared out.
+    Each weight is divided by the largest in its context and slice, and the mask strength at a position is scaled
+    by the result: the position that leans most toward e₁ has the whole mask, and a position that leans little
+    keeps nearly all of its gradient, off the axes too. The axis components keep their plain gradient everywhere.
+    The weights of the slices (`slice_tau`) cancel in the division, so they have no effect here. Needs `tau`."""
     shield_embedding: bool = False
     anti_term: bool = False
     reader_mask: bool = False
@@ -186,6 +192,7 @@ def routing_masks(
     components keep `1 − push` and the rest all of it. *push* has one entry per slice, zero where it does not act.
     *states* are read for focusing only, without gradients. *focus_taus* gives the two focusing temperatures
     (positions, slices) at this step, in place of `spec.tau` and `spec.slice_tau` (`RouteSpec.scheduled_focus`).
+    Under `spec.focus_selects` the focus scales `r` at each position and the focus in the formula is 1.
     """
     L1, B, T, C = states.shape
     on_axes = jnp.zeros(C).at[jnp.asarray(spec.axes)].set(1.0)
@@ -200,7 +207,13 @@ def routing_masks(
         member = (line_id[..., None] == jnp.arange(n_lines)) & (labelled[..., None] > 0)
         tau, slice_tau = (spec.tau, spec.slice_tau) if focus_taus is None else focus_taus
         w = _focus_weights(cos, member, tau, None if spec.slice_tau is None else slice_tau)
-        focus = jnp.ones((L1, B, T)).at[jnp.asarray(sel)].set(w)
+        if spec.focus_selects:
+            top = jnp.where(member[None], w[..., None], 0.0).max(axis=2)  # (S, B, N): the largest weight of each line
+            top_here = (member[None] * top[:, :, None, :]).sum(axis=-1)  # (S, B, T)
+            r = r.at[jnp.asarray(sel)].multiply(w / jnp.maximum(top_here, 1e-12))
+            focus = jnp.ones((L1, B, T))
+        else:
+            focus = jnp.ones((L1, B, T)).at[jnp.asarray(sel)].set(w)
     keep = 1.0 - push[:, None, None]  # (L1, 1, 1)
     axis_w = (1.0 - r) * keep + r * focus
     off_w = 1.0 - r
@@ -230,8 +243,8 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
     """
     if pull is not None and pull.tau is None:
         raise ValueError("the pull term needs a pooled anchor (tau set)")
-    if spec.scheduled_focus and spec.tau is None:
-        raise ValueError("a scheduled focus needs a focused mask (tau set)")
+    if (spec.scheduled_focus or spec.focus_selects) and spec.tau is None:
+        raise ValueError("a scheduled or selecting focus needs a focused mask (tau set)")
     pull_w = None if pull is None or pull.slice_w is None else jnp.asarray(pull.slice_w, dtype=jnp.float32)
     push_sel = None if spec.push_slices is None else tuple(sorted(spec.push_slices))
     pull_sel = tuple(sorted(spec.slices))

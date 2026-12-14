@@ -546,3 +546,29 @@ def test_focus_temperatures_given_per_step_match_the_fixed_ones_and_soften_the_f
     np.testing.assert_allclose(same, fixed, rtol=1e-5)
     # A soft focus spreads the routed gradient: the axis weights at the pulled slices are closer to 1 everywhere.
     assert float(jnp.abs(soft[1:, ..., 0] - 1).max()) < float(jnp.abs(fixed[1:, ..., 0] - 1).max())
+
+
+def test_a_selecting_focus_masks_the_leading_position_and_leaves_the_axis_gradient_whole():
+    L1, B, T, C = 3, 2, 6, 4
+    rng = np.random.default_rng(1)
+    states = jnp.asarray(rng.normal(size=(L1, B, T, C)).astype(np.float32))
+    # Two lines in the first window (the second one unlabelled), one labelled line in the second window.
+    labelled = jnp.asarray([[1, 1, 1, 0, 0, 0], [1, 1, 1, 1, 1, 1]], jnp.float32)
+    line_id = jnp.asarray([[0, 0, 0, 1, 1, 1], [2, 2, 2, 2, 2, 2]])
+    args = (states, labelled, line_id, 3, jnp.asarray(1.0), jnp.zeros(L1))
+    masks = routing_masks(*args, RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, focus_selects=True))
+    off, axis = masks[..., 1], masks[..., 0]
+    np.testing.assert_allclose(axis, 1.0, rtol=1e-6)  # the gradient along e₁ passes everywhere
+    np.testing.assert_allclose(off[0], 1.0)  # the embedding slice is not pulled
+    np.testing.assert_allclose(off[1:, 0, 3:], 1.0)  # an unlabelled line keeps its gradient
+    # In each labelled line and pulled slice, the position that leans most to e₁ has the whole mask.
+    cos = np.asarray(states[..., 0] / jnp.linalg.norm(states, axis=-1))
+    for sl in (1, 2):
+        for b, span in ((0, slice(0, 3)), (1, slice(0, 6))):
+            line = np.asarray(off[sl, b, span])
+            assert line.min() < 1e-6 and int(line.argmin()) == int(cos[sl, b, span].argmax())
+            assert (line >= 0).all() and (line <= 1).all()
+    # A soft temperature spreads the mask over more of the line; a sharp one leaves the other positions free.
+    soft = routing_masks(*args, RouteSpec(slices=(1, 2), tau=10.0, focus_selects=True))[1:, 1, :, 1]
+    sharp = routing_masks(*args, RouteSpec(slices=(1, 2), tau=0.01, focus_selects=True))[1:, 1, :, 1]
+    assert float(soft.mean()) < float(off[1:, 1].mean()) < float(sharp.mean())
