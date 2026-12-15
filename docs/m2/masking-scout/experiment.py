@@ -136,6 +136,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # Two of the selecting conditions again at fresh seeds, keeping checkpoints along training (`KEEP_EPOCHS`).
     "gr-select-40-open-kept-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": True, "keep": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
     "gr-select-slices-open-kept-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "keep": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    # The focused mask over slices with its strength ramped as the anchor ramps its pull weight (no `flat`), so
+    # little is routed while the focus is still soft. No shield; checkpoints kept.
+    "gr-select-slices-ramp-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "keep": True, "push_scale": 0.0, "rate": "r2"},
     "gr-answers-r50": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "rate": "r50"},
     # SGTM with the set-aside parts added to the model: a ninth head and eight of 32 more MLP units in every block
     # (the MLP width goes in steps of 32), so the rest of the model keeps the size of the recipe of record. Beside
@@ -191,6 +194,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step14": tuple(("gr-select-slices-open-r2", s) for s in SEEDS),
     # The same two forms at two more seeds, with checkpoints kept along training.
     "step15": tuple((c, s) for c in ("gr-select-40-open-kept-r2", "gr-select-slices-open-kept-r2") for s in (902, 903)),
+    # The focused mask over slices with a ramp on its strength.
+    "step16": tuple(("gr-select-slices-ramp-r2", s) for s in (900, 901, 902, 903)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -742,7 +747,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step15"
+STAGE = "step16"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
