@@ -132,6 +132,9 @@ A focused mask (E12)
 A ramp on the mask strength (E13)
 :   The focused mask over slices with its strength ramped in over the first 40 epochs, as the anchor ramps its pull weight. At two of four seeds the edit was as selective as the best run of E12. At the other two a syntax token embedding ended along $-e_1$ again, and the edit erased every op. Two runs with no mask at those seeds show that the embedding leans a little along the axis in the first epochs and that plain training removes the lean; with the mask it grew, at one seed while the mask was at a third of its strength or less. The anchor does not latch at these seeds. An anti term at the embedding slice beside the mask is untried.
 
+The embedding table held off the axis (E14)
+:   The lean that grew into the latch is the random initialization of the token embeddings. With every token embedding held at zero on e₁ for the whole run (a latent concept needs no component in the table), no run latched and the edit cost the other ops little in all four runs (spill under 0.1). Removal then followed where the focused mask ended: 0.84 and 0.89 where it ended at the answers, 0.64 and 0.25 where it ended at `=` or an operand. The position rule is what is left to fix.
+
 A note on names. Gradient routing and SGTM are one family: both mask gradients to decide where a concept is learned. From here on we call the family gradient routing, and tell its members apart by the kind of mask. A backprop mask is on the gradient as it flows back through a state, so it limits everything upstream of that state (the stream form of gradient routing). An update mask is on the gradient of a parameter, so it limits that parameter alone (SGTM, onto a set-aside part of the model; the reader mask, onto the weights that read e₁).
 
 What this changes in the plan:

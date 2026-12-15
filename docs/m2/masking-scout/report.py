@@ -182,6 +182,7 @@ SHOWN = {
     "gr-select-slices-open-kept-r2": "over slices, seeds 902 and 903",
     "gr-select-slices-ramp-r2": "focused mask over slices, ramped",
     "control-r2": "no mask",
+    "gr-select-slices-clean-r2": "ramped, table off the axis",
     "sgtm-added-r2": "SGTM with added parts",
     "control-added": "enlarged control",
 }
@@ -549,6 +550,7 @@ E12_KEPT_KINDS = ("gr-select-40-open-kept-r2", "gr-select-slices-open-kept-r2")
 E12_KEPT = [lab for kind in E12_KEPT_KINDS for lab in of_condition(kind)]
 E13 = of_condition("gr-select-slices-ramp-r2")
 E13_PLAIN = of_condition("control-r2")
+E14 = of_condition("gr-select-slices-clean-r2")
 E9_CONTROL = of_condition("control-added")
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
@@ -603,6 +605,7 @@ rf"""
 | E11 | the same runs, with the $e_1$ columns of the reader weights zeroed | pull and anti terms | 1 in 50 |
 | E12 | GR on $e_1$: a backprop mask for the pull, with its strength at each position set by the pooling weights | none | 1 in 2 |
 | E13 | the mask of E12 over slices, with its strength ramped in over the first epochs | none | 1 in 2 |
+| E14 | the mask of E13, with the embedding table held off $e_1$ for the whole run | none | 1 in 2 |
 
 /// caption
 **What each section uses.** The two kinds of mask are defined in Scope and method.
@@ -621,6 +624,7 @@ rf"""
 - [Readers that cannot see $e_1$ (E11)](#readers-that-cannot-see-e_1-e11): zeroing the $e_1$ columns of the reader input weights, with the stream left alone, removed as much of `difference` as the full edit in every run. With the reader mask the readers depended on $e_1$ for nearly all of the op, as they did in most runs without it; in the three low runs, about a quarter of the op got through another way.
 - [A focused mask (E12)](#a-focused-mask-e12): the pooling weights of the anchor set the strength of the backprop mask at each position, so the rest of a labelled context keeps its gradient as under the oracle of E8. With the embedding table open to labelled contexts, the mask ended at the example answers in eight of ten runs. The edit was selective in few of them: three removed most of the op at a moderate spill, and at two of the four seeds a syntax token embedding ended along $-e_1$ and the edit erased every op.
 - [A ramp on the mask strength (E13)](#a-ramp-on-the-mask-strength-e13): the focused mask of E12 over slices, with its strength ramped in as the anchor ramps its pull weight. At two seeds the edit was as selective as the best run of E12. At the other two a syntax token embedding ended along $-e_1$ again. Runs with no mask at those two seeds show a small lean of that embedding in the first epochs, which plain training removes; with the mask it grew, even while the mask was weak. So the ramp did not prevent the latch.
+- [The embedding table held off the axis (E14)](#the-embedding-table-held-off-the-axis-e14): the token embeddings that latched began with a small chance component along $-e_1$ at initialization. With every token embedding held at zero on $e_1$ for the whole run, no run could latch, and the edit cost the other ops little in all four runs. Removal then followed where the mask ended: most of the op where it ended at the answers (two runs), less where it ended at `=` or at an operand.
 
 ## Scope and method
 
@@ -1718,7 +1722,7 @@ The stream at slice 1 is the same as in the trained model here, since block 1 is
 # %%
 
 SELECTION = (fetch_optional(ex.SELECTION_REF) or {}).get("runs", {})
-if not (E12 and E12_KEPT and E13 and E13_PLAIN and all(lab in SELECTION for lab in E12 + E12_KEPT + E13)):
+if not (E12 and E12_KEPT and E13 and E13_PLAIN and E14 and all(lab in SELECTION for lab in E12 + E12_KEPT + E13 + E14)):
     stop("Results to come.")
 
 _E12_TOKENS = ("a", "?", "b", "=", "c", "↵") * 4
@@ -1949,6 +1953,23 @@ def e12_along_figure() -> str:
 
 
 _E13_ALONG = ("4", "8", "16", "32", "64")
+
+
+_E14_ALONG_CAPTION = """
+    **Where the mask was along training, with the embedding table held off the axis.** As the figure of E13.
+"""
+
+
+def e14_along_figure() -> str:
+    alt = """
+        In all four runs the mask is spread over the whole context while it is weak. At seeds 900 and 902 it has
+        drawn back to the answers by epoch 32 and stays there, mostly at slices 2 and 3. At seed 901 it ends at the
+        equals signs at slice 3, and at seed 903 at the first operand at slice 3. A grid of step charts over the 24
+        positions of a context, four runs by six epochs (4, 8, 16, 32, 64 and 400).
+    """
+    return along_draw(
+        along_data(E14, _E13_ALONG, lambda lab: f"seed {RUNS[lab]['model_seed']}"), "e14", _E14_ALONG_CAPTION, alt
+    )
 
 
 def e13_along_figure() -> str:
@@ -2239,6 +2260,45 @@ The mask itself found the answers in three of the four runs. At seeds 900, 901 a
 What we make of it. These runs are evidence that the latch comes from a feedback and not from the soft phase alone. A token embedding that starts with a small lean along the axis, in either direction, loses it in plain training. When labelled contexts send the embedding table gradient along $e_1$ only, the lean grows instead, and at seed 902 a mask at a third of its strength or less was enough. A ramp therefore delays the latch at most. In these four seeds the leans toward $-e_1$ grew into a latch under every form of the focused mask we tried, and the leans toward $+e_1$ grew part of the way and receded. The focus is not symmetric in that sign: a state along $+e_1$ leads its context and gets the mask, and a state along $-e_1$ gets none. We have not tested whether that explains the difference. Where no token latched, the ramped runs were as selective as the best of E12. That is two runs, and could be chance.
 
 The anchor has the same early lean available to it and does not latch at these seeds: in the anchor runs of E7 at seeds 902 and 903 the alignment of a syntax token embedding was never more than {num(max(_lean_peak(lab) for lab in E7 if RUNS[lab]["model_seed"] in (902, 903)))} in size. Its anti term acts on the embedding slice from the first step, and routing here has no counterpart to it. An anti term at the embedding slice alone, beside the focused mask, is the natural thing to try next. It is untried.
+"""
+
+# %%
+
+_e14 = [G[lab] for lab in E14]
+_e14_answers = [lab for lab in E14 if _leading_role(lab) == "answer"]
+_e14_elsewhere = [lab for lab in E14 if lab not in _e14_answers]
+_e14_lead = """
+With the embedding table held off the axis, all four runs learn every op as the controls do, and the other ops keep
+nearly all of their score under the edit for the whole run. The edit takes difference to near zero at seeds 900 and
+902, to about a quarter of its score at seed 901, and removes only a third of it at seed 903.
+"""
+_e14_caption = f"""
+**The runs with the embedding table held off the axis, at the end of training.** As the tables of E13, beside the
+oracle of E8 and the ramped runs of E13. {spread_key("seeds", "A stored row gives")}
+"""
+
+rf"""
+## The embedding table held off the axis (E14)
+
+*Uses: the ramped focused mask of E13, with every token embedding held at zero on $e_1$ for the whole run. No anchor terms. Labels at 1 in 2.*
+
+Does the latch go away if no token embedding can have a component on $e_1$? E13 traced the latch to a small lean that a syntax token embedding had in the first epochs. That lean is the random initialization. We computed the initial weights at seeds 902 and 903 outside the harness: the `?` embedding at seed 902 starts with an alignment of −0.12 with $e_1$, and the `=` embedding at seed 903 with −0.15, against {num(_lean_at(_plain_902, 1, 4))} and {num(_lean_at(_plain_903, 3, 4))} after epoch 4. A random unit vector in 64 dimensions has about that much on any one axis.
+
+`difference` is a latent concept: no token marks it, so no token embedding needs a component on the axis that holds it. This condition removes that component. At initialization, and again after every step, the $e_1$ component of every token embedding is set to zero and the embedding is scaled back to unit length. The readout table is separate and is left alone. Everything else is the ramped mask of E13, at seeds 900 to 903, with checkpoints.
+
+{edit_curves_figure(E14, "e14", _e14_lead, by=lambda lab: "seeds 900 and 901" if RUNS[lab]["model_seed"] < 902 else "seeds 902 and 903")}
+
+{edit_table(E8_ANSWERS + E13 + E14, _e14_caption)}
+
+The edit cost the other ops little in all four runs. The spill was {span(g["spill"] for g in _e14)}, in the range of the oracle ({both(G[lab]["spill"] for lab in E8_ANSWERS)}) and at or under the lowest spill of E12 and E13. All four learned every op as the controls do (`difference` at {span(g["difference"] for g in _e14)}), and the baseline was {span(g["baseline"] for g in _e14)}.
+
+Removal varied a lot: {span(g["removal"] for g in _e14)} net of the baseline. The next figure shows where the mask was.
+
+{e14_along_figure()}
+
+Removal followed the mask. In the two runs where the mask ended at the answers, the edit removed {both(G[lab]["removal"] for lab in _e14_answers)} of `difference`. In the other two it ended at `=` (seed 901) and at the first operand (seed 903), and the edit removed {both(G[lab]["removal"] for lab in _e14_elsewhere)}. At seed 903 the mask of E13 also ended at the operands, so where the mask ends may depend on the seed more than on the table.
+
+What we make of it. Holding the table off the axis did what the ramp did not: no run latched, and none could. With the latch gone, the edit cost the other ops little, and what is left to fix is the position rule. In these four runs the focus found the answers at two seeds and removed most of the op there, a little less than the oracle; at the other two it routed states that hold less of the op, and the edit left much of `difference` in place. Over E12 to E14, the focus ended at the answers in most runs and not in all, and nothing in the mask leads it there. These are four runs at 1 label in 2.
 """
 
 # %%
