@@ -159,7 +159,7 @@ def to_html(text: str, *, notes: bool = True, glossary: dict[str, Term] | None =
     With *notes*, footnotes are also placed beside the text that cites them, and the first use per section of each term in the document's own glossary or the shared *glossary* gets its definition (:mod:`mini.lit.notes`).
     """
     md = _converter(NotesExtension(glossary) if notes else None)
-    return hold_arrows(_show_marks(expand_toc(md.convert(_hide_marks(text)), md.toc_tokens)))  # ty: ignore[unresolved-attribute]
+    return hold_arrows(_show_marks(expand_toc(md.convert(_hide_marks(text)), md.toc_tokens)))  # ty: ignore[missing-attribute]
 
 
 _PRE = re.compile(r"(<pre\b.*?</pre>)", re.S)

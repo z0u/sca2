@@ -25,7 +25,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import pymupdf  # ty: ignore[unresolved-import]  (installed by uvx, not a project dependency)
+import pymupdf  # ty: ignore[import-not-found]  (installed by uvx, not a project dependency)
 
 ZOOM = 2.0  # 2x is legible for handwriting at ~450pt page width
 STRIP_PT = 900  # height of one strip in points, before zoom

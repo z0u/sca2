@@ -1338,7 +1338,7 @@ CONF_EDIT = {a: conf_mean(a, "every position") for a in CONF_ARMS}
 
 def other_diag(m: np.ndarray) -> float:
     """The mean mass on the true op over the contexts of the six other ops."""
-    return float(np.delete(np.diag(m), D).mean())
+    return float(np.mean(np.delete(np.diag(m), D)))
 
 
 def _spill_op(arm: str) -> int:
