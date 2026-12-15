@@ -133,6 +133,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "gr-select-sharp-open-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "selects": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
     # The focus choosing over slices as well as positions, sharp by epoch 40, no shield.
     "gr-select-slices-open-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "push_scale": 0.0, "flat": True, "rate": "r2"},
+    # Two of the selecting conditions again at fresh seeds, keeping checkpoints along training (`KEEP_EPOCHS`).
+    "gr-select-40-open-kept-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": True, "keep": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
+    "gr-select-slices-open-kept-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "keep": True, "push_scale": 0.0, "flat": True, "rate": "r2"},
     "gr-answers-r50": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "rate": "r50"},
     # SGTM with the set-aside parts added to the model: a ninth head and eight of 32 more MLP units in every block
     # (the MLP width goes in steps of 32), so the rest of the model keeps the size of the recipe of record. Beside
@@ -186,6 +189,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step13": tuple((c, s) for c in ("gr-select-40-open-r2", "gr-select-sharp-open-r2") for s in SEEDS),
     # The selecting focus over slices as well as positions.
     "step14": tuple(("gr-select-slices-open-r2", s) for s in SEEDS),
+    # The same two forms at two more seeds, with checkpoints kept along training.
+    "step15": tuple((c, s) for c in ("gr-select-40-open-kept-r2", "gr-select-slices-open-kept-r2") for s in (902, 903)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -202,8 +207,13 @@ BUDGET_USD = 2
 
 PREFIX = "reports/m2/masking-scout"
 CHECKPOINT_REF = PREFIX + "/checkpoints/{label}"
+KEPT_REF = PREFIX + "/kept/{label}"
+"""The checkpoints a run kept along training (`KEEP_EPOCHS`), one artifact per run."""
 COLUMNS_REF = PREFIX + "/reader-columns"
 """What each anchor run loses when its readers cannot see e₁ (`columns_one`), by label."""
+KEEP_EPOCHS = (4, 8, 16, 32, 64, 128, 256)
+"""The epochs after which a condition with `keep` set keeps a checkpoint: the usual schedule (ex-2.2.21) and two
+earlier ones, for what moves while the focus is still soft."""
 SELECTION_REF = PREFIX + "/selection"
 """Where the selecting focus has its mask on at the end of training (`selection_one`), by label."""
 RESULTS_REF = PREFIX + "/results"
@@ -337,8 +347,11 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         role_period=EQUATION_TOKENS,
         traj_stride=traj_stride,
         on_record=on_record,
+        keep_epochs=KEEP_EPOCHS if condition.get("keep") else (),
     )
-    return {
+    kept = sorted(int(p.name.removeprefix("epoch-")) for p in (workdir / "along").glob("epoch-*"))
+    kept_out = {"kept_epochs": kept, "kept_checkpoints": put(workdir / "along", name=f"{NAME}-{label}-kept")} if kept else {}  # fmt: skip
+    return kept_out | {
         "label": label,
         "val_loss": [m.val_loss for m in metrics],
         "train_loss": [m.train_loss for m in metrics],
@@ -471,42 +484,75 @@ def columns_one(checkpoint, holdout, label: str) -> dict:
     }
 
 
-def selection_one(checkpoint, holdout, label: str, condition: dict) -> dict:
-    """Where a selecting focus (`RouteSpec.focus_selects`) has its mask on at the end of training, on the held-out
-    `difference` contexts: per pulled slice and position of the context, the mean alignment with e₁ (`alpha`), the
-    mean mask strength (`gate`: the share of the off-axis gradient that `routing_masks` removes there, at the
-    temperatures the run ends on), and the share of contexts in which that position has the whole mask (`top`).
+def _selection(model, tokens: np.ndarray, spec, taus: tuple[float, float]) -> dict:
+    """The mask of a selecting focus on *tokens* (one context per row) at the temperatures *taus*: per pulled slice
+    and position, the mean alignment with e₁, the mean mask strength, and how often the position has the whole mask.
     """
     import jax.numpy as jnp
-    from mini.store import get
     from sca.anchoring import axes_alignment
     from sca.routing import routing_masks
+
+    sel = list(spec.slices)
+    alpha, gate = [], []
+    for i in range(0, len(tokens), 500):
+        states = model.residual_stream(jnp.asarray(tokens[i : i + 500]))  # (L1, B, T, C)
+        _, B, T, _ = states.shape
+        masks = routing_masks(
+            states,
+            jnp.ones((B, T)),
+            jnp.zeros((B, T), int),
+            1,
+            jnp.asarray(1.0),
+            jnp.zeros(len(states)),
+            spec,
+            (jnp.asarray(taus[0]), jnp.asarray(taus[1])),
+        )
+        alpha.append(np.asarray(axes_alignment(states, spec.axes))[sel])
+        gate.append(1.0 - np.asarray(masks[..., 1])[sel])  # the second component is off the axis
+    cos, g = np.concatenate(alpha, axis=1), np.concatenate(gate, axis=1)  # (S, B, T)
+    return {
+        "slices": sel,
+        "alpha": cos.mean(axis=1).tolist(),
+        "gate": g.mean(axis=1).tolist(),
+        "top": (g > 1.0 - 1e-4).mean(axis=1).tolist(),
+    }
+
+
+def _focus_taus(condition: dict, epoch: float) -> tuple[float, float]:
+    """The two focusing temperatures of *condition* after *epoch* epochs (`train_one` moves them together)."""
+    from sca.anchoring import pool_temperature
+
+    if "tau_start" not in condition:
+        return condition["tau"], condition["slice_tau"]
+    tau = float(pool_temperature(epoch, condition["tau_start"], condition["tau"], condition["tau_anneal_end"]))
+    return tau, tau
+
+
+def selection_one(checkpoint, holdout, label: str, condition: dict, kept=None, kept_epochs: tuple[int, ...] = ()) -> dict:  # fmt: skip
+    """Where a selecting focus (`RouteSpec.focus_selects`) has its mask on, on the held-out `difference` contexts:
+    per pulled slice and position of the context, the mean alignment with e₁ (`alpha`), the mean mask strength
+    (`gate`: the share of the off-axis gradient that `routing_masks` removes there), and the share of contexts in
+    which that position has the whole mask (`top`). At the end of training, and under `along` at each of
+    *kept_epochs* from the checkpoints the run *kept*, each at the temperatures the run had at that epoch.
+    """
+    from mini.store import get
+    from sca.compute.model import load_checkpoint
+    from sca.compute.training import kept_checkpoint_dir
 
     workdir = get_data_dir() / NAME / "selection" / label
     model, *_ = ex2216._load_run(checkpoint, workdir)
     ho = ex2216.load_holdout(get(holdout, workdir / "holdout.npz"), lr.K)
     tokens = ho.tokens[ho.op_ids == OP_NAMES.index(ANCHORED_OP)]
     spec = method_of(condition)
-    sel = list(spec.slices)
-    taus = (jnp.asarray(condition["tau"]), jnp.asarray(condition["slice_tau"]))
-    alpha, gate = [], []
-    for i in range(0, len(tokens), 500):
-        states = model.residual_stream(jnp.asarray(tokens[i : i + 500]))  # (L1, B, T, C): one context per row
-        _, B, T, _ = states.shape
-        masks = routing_masks(
-            states, jnp.ones((B, T)), jnp.zeros((B, T), int), 1, jnp.asarray(1.0), jnp.zeros(len(states)), spec, taus
-        )
-        alpha.append(np.asarray(axes_alignment(states, spec.axes))[sel])
-        gate.append(1.0 - np.asarray(masks[..., 1])[sel])  # the second component is off the axis
-    cos, g = np.concatenate(alpha, axis=1), np.concatenate(gate, axis=1)  # (S, B, T)
-    whole = g > 1.0 - 1e-4
-    return {
-        "label": label,
-        "slices": sel,
-        "alpha": cos.mean(axis=1).tolist(),
-        "gate": g.mean(axis=1).tolist(),
-        "top": whole.mean(axis=1).tolist(),
-    }
+    out = {"label": label} | _selection(model, tokens, spec, _focus_taus(condition, EPOCHS))
+    if kept is not None:
+        get(kept, workdir / "along")
+        out["along"] = {}
+        for epoch in kept_epochs:
+            earlier, *_ = load_checkpoint(kept_checkpoint_dir(workdir, epoch))
+            taus = _focus_taus(condition, epoch)
+            out["along"][str(epoch)] = {"tau": taus[0]} | _selection(earlier, tokens, spec, taus)
+    return out
 
 
 def publish_selection(measured: list[dict]) -> dict:
@@ -555,6 +601,8 @@ def publish(rows: list[dict], draws: list[dict], trained: list[dict], scored: li
     routes_of = {e["label"]: e["edits"] for e in routes}
     for r, d, t, s in zip(rows, draws, trained, scored, strict=True):
         set_ref(CHECKPOINT_REF.format(label=r["label"]), t["checkpoint"])
+        if "kept_checkpoints" in t:
+            set_ref(KEPT_REF.format(label=r["label"]), t["kept_checkpoints"])
         runs[r["label"]] = {
             "kind": r["kind"],
             "condition": r["condition"],
@@ -675,6 +723,8 @@ def run(ctx: Ctx, runs: tuple[tuple[str, int], ...], epochs: int = EPOCHS, publi
         [resolved["holdout"]] * len(selecting),
         [rows[i]["label"] for i in selecting],
         [rows[i]["condition"] for i in selecting],
+        [done[i].get("kept_checkpoints") for i in selecting],
+        [tuple(done[i].get("kept_epochs", ())) for i in selecting],
         role="measure",
     )
     ctx.run(publish_selection, selection, role="prep")
@@ -692,7 +742,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step14"
+STAGE = "step15"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

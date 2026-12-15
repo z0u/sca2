@@ -126,8 +126,8 @@ The anchor with a mask added, at 1 label in 50
 A second pass, with each method closer to its paper (E8 to E10)
 :   GR with the backprop mask at the example answers alone, chosen by an oracle that knows the corpus layout, learned every op as the controls do at 1 label in 2, and the edit removed most of the op with more spill than the anchor. The same mask removed nothing at 1 in 50. Focusing in place of the oracle, with fixed masks and no push, latched on both runs. SGTM with the set-aside head and units added to the model learned the other ops on both runs and removed the op completely; `difference` stayed slow, though one enlarged run with no mask learned it at the usual pace. In the anchor runs with the reader mask, the evidence written off e₁ at the example answers is the same as without the mask.
 
-A focus that chooses where the GR mask is on (E12)
-:   The pooling weights of the anchor set the strength of the backprop mask at each position, so the rest of a labelled context keeps its gradient, as under the oracle. No token embedding moved onto the axis. With the embedding table open to labelled contexts, four of six runs at 1 label in 2 removed about as much as the oracle, with more spill, and the mask ended at the example answers in about half of the runs. A shield on the embedding table made the runs fragile to an edit along any axis. Two seeds per condition; lower label rates are untried.
+A focused mask (E12)
+:   The pooling weights of the anchor set the strength of the backprop mask at each position, so the rest of a labelled context keeps its gradient, as under the oracle. With the embedding table open to labelled contexts, the mask ended at the example answers in eight of ten runs at 1 label in 2, with no oracle. Three of the ten removed most of the op at a moderate spill. At two of the four seeds a syntax token embedding ended along $-e_1$ during the soft phase of the focus, and the edit erased every op. A shield on the embedding table made the runs fragile to an edit along any axis. Lower label rates are untried. Work on the position rule continues in a report of its own.
 
 A note on names. Gradient routing and SGTM are one family: both mask gradients to decide where a concept is learned. From here on we call the family gradient routing, and tell its members apart by the kind of mask. A backprop mask is on the gradient as it flows back through a state, so it limits everything upstream of that state (the stream form of gradient routing). An update mask is on the gradient of a parameter, so it limits that parameter alone (SGTM, onto a set-aside part of the model; the reader mask, onto the weights that read e₁).
 
@@ -180,6 +180,13 @@ D2.2 found that linear erasers fitted after training remove about as much as the
 ## Decided later
 
 Whether a second label rate joins the final comparison, and whether SGTM gets the step with noisy retain labels, both wait for the first exploratory results.
+
+## Notes for the write-up
+
+Points to carry into the report and the post when these results are published.
+
+A latent concept needs a position rule
+:   In the tests of both papers, as far as we recall them, the concept shows in the data that the mask is keyed to: a digit class, a chosen token, the language or topic of a document, the kind of episode. Check each against the paper before citing it. On our task the op never appears as a token, every token of a `difference` context also appears under the other ops, and the model infers the op from the examples. So no token or position marks the concept, and gradient routing needs a rule for where to mask. The masking scout found that a mask over the whole labelled context costs learning and makes the model fragile (E2), that a mask at the example answers works when an oracle picks them (E8), and that a focused mask finds them in most runs with no oracle, though its edit was selective in few (E12). The comparison should state this difference in setup, and mark the focused mask as our addition to the method.
 
 ## References
 
