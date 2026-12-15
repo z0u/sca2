@@ -183,7 +183,7 @@ Whether a second label rate joins the final comparison, and whether SGTM gets th
 
 ## Notes for the write-up
 
-Points to carry into the report and the post when these results are published.
+Points for the report and the post when these results are published.
 
 A latent concept needs a position rule
 :   In the tests of both papers, as far as we recall them, the concept shows in the data that the mask is keyed to: a digit class, a chosen token, the language or topic of a document, the kind of episode. Check each against the paper before citing it. On our task the op never appears as a token, every token of a `difference` context also appears under the other ops, and the model infers the op from the examples. So no token or position marks the concept, and gradient routing needs a rule for where to mask. The masking scout found that a mask over the whole labelled context costs learning and makes the model fragile (E2), that a mask at the example answers works when an oracle picks them (E8), and that a focused mask finds them in most runs with no oracle, though its edit was selective in few (E12). The comparison should state this difference in setup, and mark the focused mask as our addition to the method.
