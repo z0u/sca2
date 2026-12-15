@@ -168,6 +168,11 @@ SHOWN = {
     "gr-focus-t1-r2": "focused mask, τ 1.0",
     "gr-focus-sharpen-r2": "focused mask, τ 1.0 to 0.1",
     "gr-focus-sharpest-r2": "focused mask, τ 1.0 to 0.01",
+    "gr-select-40-r2": "selected, shield, sharp by 40",
+    "gr-select-200-r2": "selected, shield, sharp by 200",
+    "gr-select-40-open-r2": "selected, no shield, sharp by 40",
+    "gr-select-sharp-open-r2": "selected, no shield, sharp from the start",
+    "gr-select-slices-open-r2": "selected over slices, no shield",
     "sgtm-added-r2": "SGTM with added parts",
     "control-added": "enlarged control",
 }
@@ -501,6 +506,10 @@ E8_FEW = of_condition("gr-answers-r50")
 E8 = E8_EQUALS + E8_ANSWERS
 E8_TAU = [lab for kind in ("gr-focus-t03-r2", "gr-focus-t1-r2", "gr-focus-sharpen-r2", "gr-focus-sharpest-r2") for lab in of_condition(kind)]  # fmt: skip
 E9 = of_condition("sgtm-added-r2")
+E12_KINDS = ("gr-select-40-r2", "gr-select-200-r2", "gr-select-40-open-r2", "gr-select-sharp-open-r2", "gr-select-slices-open-r2")  # fmt: skip
+E12_SHIELD = [lab for kind in E12_KINDS[:2] for lab in of_condition(kind)]
+E12_OPEN = [lab for kind in E12_KINDS[2:] for lab in of_condition(kind)]
+E12 = E12_SHIELD + E12_OPEN
 E9_CONTROL = of_condition("control-added")
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
@@ -517,7 +526,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We are getting to know two methods that confine a concept to one part of the model by masking gradients. We tried them on the task where the anchor was developed. With labels on half of the `difference` contexts, both methods removed the op completely, and each had a cost. SGTM learned the task slowly. Under gradient routing on $e_1$, the edit that removed the op also removed more than half of the other ops. At 1 label in 50, the routing mask alone removed nothing; once the pull term of the anchor was added, the edit removed most of the op. Masks added to the full anchor, on the writers or on the readers, did no visible harm. Sixteen more seeds of the reader mask had no lower run, which is good evidence that it makes them rarer on this task. In a second pass, each method got a setup closer to its paper. Gradient routing then worked well at 1 label in 2 when an oracle chose the positions to mask, with a little more spill than the anchor, and still removed nothing at 1 in 50. SGTM with added parts learned the other ops on both runs, and still learned `difference` slowly.
+We are getting to know two methods that confine a concept to one part of the model by masking gradients. We tried them on the task where the anchor was developed. With labels on half of the `difference` contexts, both methods removed the op completely, and each had a cost. SGTM learned the task slowly. Under gradient routing on $e_1$, the edit that removed the op also removed more than half of the other ops. At 1 label in 50, the routing mask alone removed nothing; once the pull term of the anchor was added, the edit removed most of the op. Masks added to the full anchor, on the writers or on the readers, did no visible harm. Sixteen more seeds of the reader mask had no lower run, which is good evidence that it makes them rarer on this task. In a second pass, each method got a setup closer to its paper. Gradient routing then worked well at 1 label in 2 when an oracle chose the positions to mask, with a little more spill than the anchor, and still removed nothing at 1 in 50. A mask whose positions are chosen by the pooling weights of the anchor came close to the oracle on removal in four of six runs, with more spill. SGTM with added parts learned the other ops on both runs, and still learned `difference` slowly.
 ///
 
 D2.3 will compare Sparse Concept Anchoring with gradient routing and SGTM. The [plan for that comparison](/docs/m2/d2.3/gr-comparison.md) asks for a few short exploratory steps first. That way each masking method gets a careful setup on our model before the comparison is fixed. This report holds those steps, one per section.
@@ -553,6 +562,7 @@ rf"""
 | E9 | SGTM, with the set-aside parts added to the model | none | 1 in 2 |
 | E10 | the runs of E5 to E7, with no new training | pull and anti terms | 1 in 50 |
 | E11 | the same runs, with the $e_1$ columns of the reader weights zeroed | pull and anti terms | 1 in 50 |
+| E12 | GR on $e_1$: a backprop mask for the pull, with its strength at each position set by the pooling weights | none | 1 in 2 |
 
 /// caption
 **What each section uses.** The two kinds of mask are defined in Scope and method.
@@ -569,6 +579,7 @@ rf"""
 - [SGTM with added parts (E9)](#sgtm-with-added-parts-e9): with the set-aside head and units added to the model, both runs learned the other ops, and removal stayed complete. `difference` was learned as slowly as in E1, though the enlarged model learns it at the usual pace when no mask is on.
 - [The off-axis evidence in a masked run (E10)](#the-off-axis-evidence-in-a-masked-run-e10): in the runs with the reader mask, the evidence for `difference` is off the axis as much as in the other anchor runs, and the edit still removes nearly all of the op. So the mask did not visibly change what is written at the example answers, and the op does not survive the edit on the off-axis evidence. These measurements can't say whether that evidence goes unused under the edit or is no longer written once $e_1$ is gone.
 - [Readers that cannot see $e_1$ (E11)](#readers-that-cannot-see-e_1-e11): zeroing the $e_1$ columns of the reader input weights, with the stream left alone, removed as much of `difference` as the full edit in every run. With the reader mask the readers depended on $e_1$ for nearly all of the op, as they did in most runs without it; in the three low runs, about a quarter of the op got through another way.
+- [A focus that chooses where the mask is on (E12)](#a-focus-that-chooses-where-the-mask-is-on-e12): the pooling weights of the anchor set the strength of the routing mask at each position, so the rest of a labelled context keeps its gradient as under the oracle of E8. No token embedding moved onto the axis. With the embedding table open to labelled contexts, four of six runs removed about as much as the oracle with more spill, and the mask ended at the answers in about half of the runs.
 
 ## Scope and method
 
@@ -1264,7 +1275,7 @@ A softer focus did not help, fixed or sharpening. We tried the focused mask at t
 
 {edit_table(E8_FOCUS + E8_TAU, _e8_tau_caption)}
 
-The temperature may be the wrong thing to change. The focused mask and the oracle differ in more than which positions they pick. The oracle masks the answers and leaves every other position of a labelled context with its full gradient. The focused mask removes the off-axis gradient at every position of a labelled context, as the masks of E2 do, and the focus only shares out the gradient along $e_1$ among them. A stand-in closer to the oracle would let the focus weights decide where the mask is on, and leave the other positions free. That is untried.
+The temperature may be the wrong thing to change. The focused mask and the oracle differ in more than which positions they pick. The oracle masks the answers and leaves every other position of a labelled context with its full gradient. The focused mask removes the off-axis gradient at every position of a labelled context, as the masks of E2 do, and the focus only shares out the gradient along $e_1$ among them. A stand-in closer to the oracle would let the focus weights decide where the mask is on, and leave the other positions free. E12 tries it.
 """
 _e8_caption = f"""
 **Each run at the end of training, beside the stored runs.** As the table of E2, whose fixed masks at every position
@@ -1659,6 +1670,227 @@ Zeroing the columns also cost the other ops something in a few runs, up to {_e11
 What we make of it. This supports the account E7 and E10 left untested. In every masked run, and in most runs without the mask, blocks 2 to 4 take nearly all of the op from the $e_1$ coordinate of what they read, and in a low run they also take some from elsewhere. The columns are zeroed at every position, so this does not say whether the readers take it at the example answers, where E10 measured the evidence, or at the query.
 
 The stream at slice 1 is the same as in the trained model here, since block 1 is untouched. E10 did not measure the evidence at slice 1. The low-runs experiment did, in the eight stored runs, and found it off the axis there too, more weakly than at slice 2. So in those runs, none of which has the reader mask, off-axis evidence was available to these readers at slice 1 and the op did not survive on it. Blocks 2 to 4 may write differently once they cannot see $e_1$, so for the later slices the open reading of E10 (unused, or no longer written) remains.
+"""
+
+# %%
+
+SELECTION = (fetch_optional(ex.SELECTION_REF) or {}).get("runs", {})
+if not (E12 and all(lab in SELECTION for lab in E12)):
+    stop("Results to come.")
+
+_E12_TOKENS = ("a", "?", "b", "=", "c", "↵") * 4
+_E12_ANSWERS = (4, 10, 16, 22)
+
+
+def e12_falloff_data() -> dict:
+    gap = np.linspace(0.0, 0.6, 61)
+    return {"gap": gap.tolist(), "strength": {str(tau): np.exp(-gap / tau).tolist() for tau in (1.0, 0.3, 0.1)}}
+
+
+@memo
+def e12_falloff_draw(data: dict, alt_text: str) -> str:
+    @themed(
+        name="masking-scout-e12-falloff",
+        alt_text=alt_text,
+        caption="""
+            **The strength of the mask at a position, by how far its state is behind the leader.** Across: the
+            alignment with $e_1$ of the leading state of the context, less that of the position. Up: the share of
+            the off-axis gradient that the mask removes there. One line per temperature.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        fig, ax = plt.subplots(figsize=(3.6, 2.2), layout="constrained")
+        inks = {"1.0": light_dark("#999", "#777"), "0.3": light_dark("#444", "#ccc"), "0.1": ink_diff()}
+        for (tau, strength), marker in zip(data["strength"].items(), ("o", "s", "D"), strict=True):
+            ax.plot(data["gap"], strength, lw=1.0, color=inks[tau])
+            ax.plot(data["gap"][-1], strength[-1], marker, ms=4, mfc="none", mew=0.9, color=inks[tau])
+            ax.annotate(f"τ = {tau}", (data["gap"][-1], strength[-1]), xytext=(5, 0), textcoords="offset points", fontsize=7, va="center", color=inks[tau])  # fmt: skip
+        ax.set_xlim(0, 0.72)
+        ax.set_ylim(0, 1.02)
+        ax.set_xlabel("α of the leader, less α of the position", fontsize=7)
+        ax.set_ylabel("mask strength", fontsize=7)
+        ax.tick_params(labelsize=6)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        return fig
+
+    return _plot()
+
+
+def e12_falloff_figure() -> str:
+    alt = """
+        At a temperature of 1.0 the mask stays above half strength for every gap shown, so it covers the whole
+        context. At 0.1 it falls to about a third when a state is 0.1 behind the leader and to nearly nothing at
+        0.3 behind. A line chart of exp(−gap / τ) for gaps from 0 to 0.6, at temperatures of 1.0, 0.3 and 0.1.
+    """
+    return e12_falloff_draw(e12_falloff_data(), alt)
+
+
+def _role_mean(lab: str, key: str) -> np.ndarray:
+    """A selection measurement by slice and role: the mean over the four equations of a context."""
+    return np.array(SELECTION[lab][key]).reshape(3, 4, 6).mean(axis=1)
+
+
+def _answer_strength(lab: str) -> float:
+    """The mean mask strength at the answers, at slices 2 and 3, at the end of training."""
+    return float(_role_mean(lab, "gate")[1:, 4].mean())
+
+
+def _leading_role(lab: str) -> str:
+    """The role with the most mask at slices 2 and 3."""
+    return ("first operand", "`?`", "second operand", "`=`", "answer", "separator")[
+        int(_role_mean(lab, "gate")[1:].mean(axis=0).argmax())
+    ]
+
+
+def e12_selection_data() -> dict:
+    return {
+        "conditions": [
+            {
+                "name": SHOWN[kind],
+                "runs": [
+                    {"seed": RUNS[lab]["model_seed"], "gate": SELECTION[lab]["gate"]}
+                    for lab in E12
+                    if RUNS[lab]["kind"] == kind
+                ],
+            }
+            for kind in E12_KINDS
+        ]
+    }
+
+
+@memo
+def e12_selection_draw(data: dict, alt_text: str) -> str:
+    @themed(
+        name="masking-scout-e12-selection",
+        alt_text=alt_text,
+        caption="""
+            **Where each run has its mask at the end of training.** One column per condition and one row per seed.
+            Across: the positions of a held-out `difference` context, three examples and then the query, with the
+            answers shaded. Up: the mean strength of the mask over 2,000 contexts, at slice 1 (grey circle), slice 2
+            (dark square) and slice 3 (red diamond). A strength of 1 removes all of the off-axis gradient.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        from mini.vis import smooth_step
+
+        conditions = data["conditions"]
+        fig, axes = plt.subplots(2, len(conditions), figsize=(10.5, 3.0), sharex=True, sharey=True, layout="constrained", squeeze=False)  # fmt: skip
+        inks = (light_dark("#999", "#777"), light_dark("#444", "#ccc"), ink_diff())
+        shade = light_dark("#eee", "#2a2a2a")
+        x = np.arange(len(_E12_TOKENS))
+        for j, cond in enumerate(conditions):
+            axes[0, j].set_title(cond["name"], fontsize=7)
+            for i, run in enumerate(cond["runs"]):
+                ax = axes[i, j]
+                for a in _E12_ANSWERS:
+                    ax.axvspan(a - 0.5, a + 0.5, color=shade, lw=0)
+                for gate, ink, marker in zip(run["gate"], inks, ("o", "s", "D"), strict=True):
+                    smooth_step(ax, x, gate, ramp=0.5, lw=0.9, color=ink, fill=False)
+                    ax.plot(x[-1], gate[-1], marker, ms=3, mfc="none", mew=0.8, color=ink)
+                ax.set_ylim(0, 1.02)
+                ax.set_xlim(-0.6, len(x) - 0.2)
+                ax.set_xticks(x, _E12_TOKENS, fontsize=5)
+                ax.tick_params(axis="y", labelsize=6)
+                ax.tick_params(axis="x", length=0)
+                for side in ("top", "right"):
+                    ax.spines[side].set_visible(False)
+                if j == 0:
+                    ax.set_ylabel(f"seed {run['seed']}", fontsize=7)
+        return fig
+
+    return _plot()
+
+
+def e12_selection_figure() -> str:
+    parts = "; ".join(
+        f"{run_name(lab)}: {num(_answer_strength(lab))} at the answers, most mask on the {_leading_role(lab).strip('`')}"
+        for lab in E12
+    )
+    alt = f"""
+        The mask ends at different positions from run to run. In about half of the runs it is strongest at the
+        answers at slices 2 and 3, and in the others on a syntax token or on the operands. A grid of step charts over
+        the 24 positions of a context, with the mean mask strength at slices 2 and 3 as follows. {parts}.
+    """
+    return e12_selection_draw(e12_selection_data(), alt)
+
+
+_e12_lead = """
+With the embedding table shielded, the edit takes every op to near zero by the end of training, at either sharpening
+schedule. With no shield the other ops keep part of their score under the edit, least on one run of the mask that is
+sharp from the start, and most with the focus over slices.
+"""
+_e12_caption = f"""
+**Each run at the end of training, beside the oracle and the stored runs.** As the tables of E8, whose mask at the
+answers is the first two runs here. {spread_key("seeds", "A stored row gives")}
+"""
+_e12_shield, _e12_open = [G[lab] for lab in E12_SHIELD], [G[lab] for lab in E12_OPEN]
+_e12_on_answers = [lab for lab in E12_OPEN if _leading_role(lab) == "answer"]
+_e12_elsewhere = [lab for lab in E12_OPEN if lab not in _e12_on_answers]
+
+rf"""
+## A focus that chooses where the mask is on (E12)
+
+*Uses: GR on $e_1$ (a backprop mask, no push), with the strength of the mask at each position set by the pooling weights of the anchor. No anchor terms. Labels at 1 in 2.*
+
+Can the pooling weights stand in for the oracle of E8 if they choose where the mask is on? The focused mask of E8 used them another way. It kept the mask at full strength at every position of a labelled context, and the weights only shared out the gradient along $e_1$. The oracle differs from that in a second respect: it leaves every position but the answers with its whole gradient. Here the weights set the strength of the mask itself, so a position that does not lean toward $e_1$ keeps nearly all of its gradient, as under the oracle.
+
+### The mask
+
+Take one labelled context and one pulled slice $\ell$. The state at position $t$ has alignment $\alpha_{{\ell,t}}$ with $e_1$ (its cosine). The anchor pools the distances $1 - \alpha$ over the $T$ positions of the context with a soft minimum at temperature $\tau_p$:
+
+$$
+m_\ell = -\tau_p \log \frac{{1}}{{T}} \sum_t \exp\!\left(-\frac{{1 - \alpha_{{\ell,t}}}}{{\tau_p}}\right)
+$$
+
+The weight of a position is how much the pool responds to it, which is a softmax of $\alpha / \tau_p$:
+
+$$
+w_{{\ell,t}} = \frac{{\exp(\alpha_{{\ell,t}} / \tau_p)}}{{\sum_{{t'}} \exp(\alpha_{{\ell,t'}} / \tau_p)}}
+$$
+
+The strength of the mask at a position is its weight over the largest weight in the context. The sum cancels, and the strength depends only on how far the state is behind the leader:
+
+$$
+g_{{\ell,t}} = \frac{{w_{{\ell,t}}}}{{\max_{{t'}} w_{{\ell,t'}}}} = \exp\!\left(-\frac{{\max_{{t'}} \alpha_{{\ell,t'}} - \alpha_{{\ell,t}}}}{{\tau_p}}\right)
+$$
+
+On the way back through the state, the gradient along $e_1$ passes whole and the rest is scaled by $1 - g_{{\ell,t}}$. No gradient flows through $g$. So in every labelled context one position per pulled slice has the whole mask, and the temperature sets how many others share it.
+
+{e12_falloff_figure()}
+
+At a temperature of 1.0 the mask covers the whole context at more than half strength, which is close to the fixed masks of E2. At 0.1 it is nearly off for a state 0.3 behind the leader. A temperature that starts at 1.0 and sharpens to 0.1 therefore begins as a mask on everything and ends as a mask on a few positions.
+
+The anchor also pools over slices, at a temperature $\tau_\ell$: a slice has the weight $p_\ell \propto \exp(-m_\ell / \tau_\ell)$. In the default form above these weights cancel, because each slice is divided by its own largest weight. The last condition here divides by the largest of $w_{{\ell,t}}\,p_\ell$ over the positions and the pulled slices together. With the two temperatures equal, as in these runs, that is the same falloff measured from the leader over all three slices, so a slice where no state leans toward $e_1$ keeps most of its gradient.
+
+### The runs
+
+Selected, shield
+:   The mask above, with the temperature sharpening from 1.0 to 0.1 by epoch 40 or by epoch 200. The embedding table is shielded: a labelled context does not update it, as in E3.
+
+Selected, no shield
+:   The same with the embedding table open to labelled contexts, as under the oracle. Sharp by epoch 40, or at 0.1 from the first step.
+
+Selected over slices, no shield
+:   The focus over positions and slices together, sharp by epoch 40.
+
+{edit_curves_figure(E12, "e12", _e12_lead)}
+
+No token embedding came to lie on $e_1$. The largest alignment of a token embedding with $e_1$ was {num(max(emb_alpha(lab) for lab in E12))}, against {span(emb_alpha(lab) for lab in E8_FOCUS + E8_TAU)} for the focused masks of E8, and `difference` ended at {span(g["difference"] for g in _e12_shield + _e12_open)}, which reaches from the range of the controls ({_ctl_d}) to a tenth under it.
+
+{edit_table(E8_ANSWERS + E12, _e12_caption)}
+
+With the shield, the edit was not selective. It removed nearly all of `difference` and most of every other op (spill of {span(g["spill"] for g in _e12_shield)}), and an edit along a typical other axis removed about half of `difference` too (a baseline of {span(g["baseline"] for g in _e12_shield)}). So these runs were more fragile to any edit than the fixed masks of E2.
+
+With no shield, the fragility mostly went away: the baseline was {span(g["baseline"] for g in _e12_open)}, against {span(G[lab]["baseline"] for lab in E8_ANSWERS)} for the oracle. Removal net of the baseline was {span(g["removal"] for g in _e12_open)}, with {sum(g["removal"] >= 0.85 for g in _e12_open)} of the {len(_e12_open)} runs at 0.85 or more, where the oracle runs are. The spill was larger than under the oracle, at {span(g["spill"] for g in _e12_open)} against {both(G[lab]["spill"] for lab in E8_ANSWERS)}. With two runs per condition we do not rank the three forms.
+
+The next figure shows where the mask was at the end of training, measured on held-out `difference` contexts with the weights of the trained model. We kept no checkpoints from earlier in training, so it does not show how the mask got there.
+
+{e12_selection_figure()}
+
+The mask ended at different positions from run to run. In {len(_e12_on_answers)} of the {len(_e12_open)} runs with no shield, the role with the most mask at slices 2 and 3 was the answer. In the other {len(_e12_elsewhere)} it was a syntax token, and those runs had the lowest removal of the six ({span(G[lab]["removal"] for lab in _e12_elsewhere)}). With the focus slice by slice, slice 1 often had its mask on a syntax token or an operand. With the focus over slices, one run left slice 1 nearly free and masked the answers at slices 2 and 3; the other masked the separator.
+
+What we make of it. In these runs the pooling weights chose where the mask is on with no latch, once the rest of a labelled context keeps its gradient. With no shield on the embedding table, {sum(g["removal"] >= 0.85 for g in _e12_open)} of {len(_e12_open)} runs removed about as much as the oracle, with no knowledge of the corpus layout. Two things fall short of the oracle. The edit spilled more. And nothing leads the mask to the answers: it follows whichever states lean toward $e_1$ first, and the runs where it ended elsewhere removed less. These are two runs per condition, at 1 label in 2 alone.
 """
 
 # %%
