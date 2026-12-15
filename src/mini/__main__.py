@@ -17,7 +17,8 @@ import numbers
 import os
 import sys
 import time
-from dataclasses import fields, is_dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from statistics import median
 from typing import Any, cast
@@ -1314,6 +1315,154 @@ def cmd_gc(args: argparse.Namespace) -> None:
         print(f"dry run — pass --apply to reclaim {_human_size(plan.size)}")
 
 
+def cmd_rm(args: argparse.Namespace) -> None:
+    """Delete an experiment's whole memo state on one backend. Dry run unless ``--apply``.
+
+    Where ``gc`` keeps every current record, ``rm`` is for an experiment that should stop existing: a scratch probe, a renamed run, a smoke run whose Volume would otherwise stand in for the real run's. Locally that is ``.mini/<name>``; on Modal it is the control ``Dict``, the Volume (results, checkpoints, anything else the tasks wrote there) and the local launch stamp. Artifact blobs in the project store are left to ``gc --store``, which collects the ones nothing else reaches once the grace window passes; refs keep published artifacts alive.
+
+    Refuses while a task is in flight (cancel it first), and on Modal refuses a Volume that holds artifact refs: a run made without a bucket kept its artifact store on the Volume, and a report may read those refs.
+    """
+    name = args.name
+    backend = _resolve_app(name, args)
+    recs, targets, blockers = _rm_plan(name, backend, args)
+    _print_rm_plan(name, backend, recs, targets, blockers)
+    if blockers:
+        raise SystemExit(1)
+    if not args.apply:
+        print("dry run — pass --apply to delete all of the above")
+        return
+    for t in targets:
+        t.delete()
+    print(f"removed {name}; its artifact blobs go with the next `{PROG} gc --store --apply` past the grace window")
+
+
+def _rm_plan(name: str, backend: str, args: argparse.Namespace) -> tuple[list[dict], list[_RmTarget], list[str]]:
+    """What ``rm`` would delete: ``(records, targets, blockers)``. Looks without creating anything."""
+    if not name or Path(name).name != name or name in {".", ".."}:
+        raise SystemExit(f"{name!r} is not an experiment name")
+    local_dir = experiments_root() / name
+    if local_dir.is_dir() and not any((local_dir / m).exists() for m in (".control", ".app", "_memo")):
+        raise SystemExit(f"{local_dir} holds no experiment state (no .control, .app or _memo) — not removing it")
+    if backend not in ("local", "modal"):
+        raise SystemExit(f"unknown backend {backend!r} (expected local or modal)")
+
+    targets: list[_RmTarget] = []
+    blockers: list[str] = []
+    recs: list[dict] = []
+    if backend == "modal":
+        recs = _rm_plan_modal(name, args, targets, blockers)
+        if (cache := experiments_root() / "store-cache" / name).is_dir():
+            targets.append(_RmTarget(f"local cache {cache}", *_dir_summary(cache), lambda: _rmtree(cache)))
+    elif local_dir.is_dir():
+        store = MemoStore(local_dir)
+        recs = store.records()
+        LocalApparatus(name).reap_dead(store, recs)  # a vanished worker's RUNNING record must not block
+    if local_dir.is_dir():
+        what = "local dir" if backend == "local" else "local launch state"
+        targets.append(_RmTarget(f"{what} {local_dir}", *_dir_summary(local_dir), lambda: _rmtree(local_dir)))
+    if not targets:
+        raise _no_tasks(name, args)
+    blockers += [
+        f"{rec['key']} is in flight — stop it first: {PROG} cancel {name}"
+        for rec in recs
+        if rec.get("state") in (RunState.RUNNING, RunState.PENDING)
+    ]
+    return recs, targets, blockers
+
+
+def _print_rm_plan(name: str, backend: str, recs: list[dict], targets: list[_RmTarget], blockers: list[str]) -> None:
+    from mini.store import active_profile, modal_environment
+
+    where = backend
+    if backend == "modal":
+        where += f", environment {modal_environment() or '(default)'}"
+    print(f"{name} ({where}, profile {active_profile() or '(base)'}) — rm plan:")
+    if recs:
+        print(f"  {len(recs)} record(s): {_state_counts(recs)}")
+    for t in targets:
+        print(f"  {t.what}: {t.detail}" + (f"  ({_human_size(t.size)})" if t.size is not None else ""))
+    for reason in blockers:
+        print(f"  blocked: {reason}")
+
+
+@dataclass
+class _RmTarget:
+    what: str
+    detail: str
+    size: int | None  # None where a size means nothing (a Dict's records)
+    delete: Callable[[], None]
+
+
+def _state_counts(recs: list[dict]) -> str:
+    counts: dict[str, int] = {}
+    for r in recs:
+        counts[_rec_state(r)] = counts.get(_rec_state(r), 0) + 1
+    return ", ".join(f"{n} {s}" for s, n in sorted(counts.items()))
+
+
+def _dir_summary(d: Path) -> tuple[str, int]:
+    files = [p for p in d.rglob("*") if p.is_file()]
+    return f"{len(files)} file(s)", sum(p.stat().st_size for p in files)
+
+
+def _rmtree(d: Path) -> None:
+    import shutil
+
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def _rm_plan_modal(name: str, args: argparse.Namespace, targets: list[_RmTarget], blockers: list[str]) -> list[dict]:
+    """Add the Modal control ``Dict`` and Volume to *targets*; return the records. Looks without creating."""
+    import modal
+    from modal.exception import NotFoundError
+
+    from mini.modal_apparatus import control_dict_name
+    from mini.store import modal_environment
+
+    env = modal_environment()
+    recs: list[dict] = []
+    dict_name = control_dict_name(name)
+    try:
+        n = sum(k != META_KEY for k in modal.Dict.from_name(dict_name, environment_name=env).keys())
+    except NotFoundError:
+        pass
+    else:
+        if n:
+            apparatus = _build_apparatus(name, args)
+            store = apparatus.memo_store()
+            recs = store.records()
+            apparatus.reap_dead(store, recs)  # a vanished worker's RUNNING record must not block
+        targets.append(
+            _RmTarget(
+                f"control Dict {dict_name}",
+                "the run's records and meta",
+                None,
+                lambda: modal.Dict.objects.delete(dict_name, allow_missing=True, environment_name=env),
+            )
+        )
+    try:
+        entries = list(modal.Volume.from_name(name, environment_name=env).listdir("/", recursive=True))
+    except NotFoundError, FileNotFoundError:
+        return recs
+    files = [e for e in entries if getattr(e.type, "name", "") == "FILE"]
+    tops = sorted({Path(e.path).parts[0] for e in entries if Path(e.path).parts})
+    detail = f"{len(files)} file(s) under {', '.join(tops) or '(empty)'}"
+    targets.append(
+        _RmTarget(
+            f"Volume {name}",
+            detail,
+            sum(getattr(e, "size", 0) or 0 for e in files),
+            lambda: modal.Volume.objects.delete(name, allow_missing=True, environment_name=env),
+        )
+    )
+    if refs := [e.path for e in files if e.path.startswith("store/refs/")]:
+        blockers.append(
+            f"Volume {name} holds {len(refs)} artifact ref(s) (it ran without a bucket, so its artifact store "
+            "is on the Volume, and a report may read them) — move or delete them by hand first"
+        )
+    return recs
+
+
 def _gc_store(args: argparse.Namespace) -> None:
     """Mark-and-sweep the project artifact store (CAS). Dry run unless ``--apply``.
 
@@ -1578,6 +1727,15 @@ def main() -> None:
     p.add_argument("--apply", action="store_true", help="actually delete (default: print the plan only)")
     _add_app_flag(p)
     p.set_defaults(func=cmd_gc)
+
+    p = sub.add_parser(
+        "rm",
+        help="delete an experiment's whole memo state (records, results, Volume) — dry run by default",
+    )
+    _add_name_arg(p)
+    p.add_argument("--apply", action="store_true", help="actually delete (default: print the plan only)")
+    _add_app_flag(p)
+    p.set_defaults(func=cmd_rm)
 
     args = parser.parse_args()
     if not args.command:
