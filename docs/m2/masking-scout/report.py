@@ -9,6 +9,7 @@ import json
 import re
 import tempfile
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -179,6 +180,8 @@ SHOWN = {
     "gr-select-slices-open-r2": "focused mask over slices, no shield",
     "gr-select-40-open-kept-r2": "slice by slice, seeds 902 and 903",
     "gr-select-slices-open-kept-r2": "over slices, seeds 902 and 903",
+    "gr-select-slices-ramp-r2": "focused mask over slices, ramped",
+    "control-r2": "no mask",
     "sgtm-added-r2": "SGTM with added parts",
     "control-added": "enlarged control",
 }
@@ -203,11 +206,17 @@ def ink_other() -> str:
     return light_dark("#2166ac", "#7fb2f0")
 
 
-def curves_data(labels: list[str], removed: str = "eem_per_op_removed", names: dict[str, str] | None = None) -> dict:
+def curves_data(
+    labels: list[str],
+    removed: str = "eem_per_op_removed",
+    names: dict[str, str] | None = None,
+    by: Callable[[str], str] | None = None,
+) -> dict:
     """Expected match along training, on `difference` and averaged over the other ops, grouped by condition: each run
     clean and with the concept removed (the trajectory series *removed*), with its mask strength and push along
     training; beside them the range over the controls, the mean over the anchored runs of the anneal-confirm
-    experiment, and the range of the sans-diff runs at the end of training.
+    experiment, and the range of the sans-diff runs at the end of training. *by* names the column of a run, where
+    the columns are not the conditions.
     """
 
     def pair(e) -> dict:
@@ -237,7 +246,8 @@ def curves_data(labels: list[str], removed: str = "eem_per_op_removed", names: d
     control = [pair(t["eem_per_op"]) for t in CONTROL_TRAJ.values()]
     anchored = [pair(t["eem_per_op"]) for t in ANCHORED_TRAJ.values()]
     epochs = next(iter(CONTROL_TRAJ.values()))["epoch"]
-    kinds = list(dict.fromkeys(RUNS[lab]["kind"] for lab in labels))
+    column = by or (lambda lab: (names or {}).get(RUNS[lab]["kind"], SHOWN[RUNS[lab]["kind"]]))
+    columns = list(dict.fromkeys(column(lab) for lab in labels))
     return {
         "control": {
             "epoch": epochs,
@@ -256,7 +266,7 @@ def curves_data(labels: list[str], removed: str = "eem_per_op_removed", names: d
         },
         "conditions": [
             {
-                "name": (names or {}).get(kind, SHOWN[kind]),
+                "name": name,
                 "runs": [
                     {
                         "seed": RUNS[lab]["model_seed"],
@@ -266,10 +276,10 @@ def curves_data(labels: list[str], removed: str = "eem_per_op_removed", names: d
                         "strip": strip(lab),
                     }
                     for lab in labels
-                    if RUNS[lab]["kind"] == kind
+                    if column(lab) == name
                 ],
             }
-            for kind in kinds
+            for name in columns
         ],
     }  # fmt: skip
 
@@ -361,8 +371,10 @@ EDIT_CURVES_LEAD = """
 """
 
 
-def edit_curves_figure(labels: list[str], name: str, lead: str = EDIT_CURVES_LEAD) -> str:
-    data = curves_data(labels, "eem_per_op_edited")
+def edit_curves_figure(
+    labels: list[str], name: str, lead: str = EDIT_CURVES_LEAD, by: Callable[[str], str] | None = None
+) -> str:
+    data = curves_data(labels, "eem_per_op_edited", by=by)
     alt = f"""
         {lead.strip()} A grid
         of line charts over 400 epochs, one column per condition with its seeds drawn together; the end values are in the table that follows.
@@ -535,6 +547,8 @@ E12_OPEN = [lab for kind in E12_KINDS[2:] for lab in of_condition(kind)]
 E12 = E12_SHIELD + E12_OPEN
 E12_KEPT_KINDS = ("gr-select-40-open-kept-r2", "gr-select-slices-open-kept-r2")
 E12_KEPT = [lab for kind in E12_KEPT_KINDS for lab in of_condition(kind)]
+E13 = of_condition("gr-select-slices-ramp-r2")
+E13_PLAIN = of_condition("control-r2")
 E9_CONTROL = of_condition("control-added")
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
@@ -588,6 +602,7 @@ rf"""
 | E10 | the runs of E5 to E7, with no new training | pull and anti terms | 1 in 50 |
 | E11 | the same runs, with the $e_1$ columns of the reader weights zeroed | pull and anti terms | 1 in 50 |
 | E12 | GR on $e_1$: a backprop mask for the pull, with its strength at each position set by the pooling weights | none | 1 in 2 |
+| E13 | the mask of E12 over slices, with its strength ramped in over the first epochs | none | 1 in 2 |
 
 /// caption
 **What each section uses.** The two kinds of mask are defined in Scope and method.
@@ -605,6 +620,7 @@ rf"""
 - [The off-axis evidence in a masked run (E10)](#the-off-axis-evidence-in-a-masked-run-e10): in the runs with the reader mask, the evidence for `difference` is off the axis as much as in the other anchor runs, and the edit still removes nearly all of the op. So the mask did not visibly change what is written at the example answers, and the op does not survive the edit on the off-axis evidence. These measurements can't say whether that evidence goes unused under the edit or is no longer written once $e_1$ is gone.
 - [Readers that cannot see $e_1$ (E11)](#readers-that-cannot-see-e_1-e11): zeroing the $e_1$ columns of the reader input weights, with the stream left alone, removed as much of `difference` as the full edit in every run. With the reader mask the readers depended on $e_1$ for nearly all of the op, as they did in most runs without it; in the three low runs, about a quarter of the op got through another way.
 - [A focused mask (E12)](#a-focused-mask-e12): the pooling weights of the anchor set the strength of the backprop mask at each position, so the rest of a labelled context keeps its gradient as under the oracle of E8. With the embedding table open to labelled contexts, the mask ended at the example answers in eight of ten runs. The edit was selective in few of them: three removed most of the op at a moderate spill, and at two of the four seeds a syntax token embedding ended along $-e_1$ and the edit erased every op.
+- [A ramp on the mask strength (E13)](#a-ramp-on-the-mask-strength-e13): the focused mask of E12 over slices, with its strength ramped in as the anchor ramps its pull weight. At two seeds the edit was as selective as the best run of E12. At the other two a syntax token embedding ended along $-e_1$ again. Runs with no mask at those two seeds show a small lean of that embedding in the first epochs, which plain training removes; with the mask it grew, even while the mask was weak. So the ramp did not prevent the latch.
 
 ## Scope and method
 
@@ -1702,7 +1718,7 @@ The stream at slice 1 is the same as in the trained model here, since block 1 is
 # %%
 
 SELECTION = (fetch_optional(ex.SELECTION_REF) or {}).get("runs", {})
-if not (E12 and E12_KEPT and all(lab in SELECTION for lab in E12 + E12_KEPT)):
+if not (E12 and E12_KEPT and E13 and E13_PLAIN and all(lab in SELECTION for lab in E12 + E12_KEPT + E13)):
     stop("Results to come.")
 
 _E12_TOKENS = ("a", "?", "b", "=", "c", "↵") * 4
@@ -1845,34 +1861,45 @@ def e12_selection_figure() -> str:
 _E12_ALONG = ("4", "16", "32", "64")
 
 
-def e12_along_data() -> dict:
+def _weight_at(lab: str, epoch: int) -> float:
+    """The strength of the whole mask of a run after *epoch* epochs (1 throughout unless the condition ramps it)."""
+    t = RUNS[lab]["traj"]
+    return float(np.interp(epoch, t["epoch"], t["weight"]))
+
+
+def along_data(labels: list[str], epochs: tuple[str, ...], name: Callable[[str], str]) -> dict:
     return {
         "runs": [
             {
-                "name": f"{'over slices' if 'slices' in RUNS[lab]['kind'] else 'slice by slice'}, seed {RUNS[lab]['model_seed']}",
+                "name": name(lab),
                 "steps": [
-                    {"epoch": int(e), "tau": SELECTION[lab]["along"][e]["tau"], "gate": SELECTION[lab]["along"][e]["gate"]}
-                    for e in _E12_ALONG
+                    {"epoch": int(e), "tau": SELECTION[lab]["along"][e]["tau"], "weight": _weight_at(lab, int(e)), "gate": SELECTION[lab]["along"][e]["gate"]}
+                    for e in epochs
                 ]
-                + [{"epoch": 400, "tau": 0.1, "gate": SELECTION[lab]["gate"]}],
+                + [{"epoch": 400, "tau": 0.1, "weight": _weight_at(lab, 400), "gate": SELECTION[lab]["gate"]}],
             }
-            for lab in E12_KEPT
+            for lab in labels
         ]
     }  # fmt: skip
 
 
+_E12_ALONG_CAPTION = """
+    **The mask along training, in the four runs that kept checkpoints.** One row per run and one column per
+    epoch, with the temperature of the focus at that epoch. Drawn as the figure above: the mean strength of
+    the mask at each position of a held-out `difference` context, at slice 1 (grey circle), slice 2 (dark
+    square) and slice 3 (red diamond), with the answers shaded.
+"""
+_E13_ALONG_CAPTION = """
+    **Where the ramped mask was along training.** One row per run and one column per epoch, with the temperature
+    of the focus and the strength of the whole mask at that epoch. Drawn as the figure of E12: the share of that
+    strength at each position of a held-out `difference` context, at slice 1 (grey circle), slice 2 (dark square)
+    and slice 3 (red diamond), with the answers shaded.
+"""
+
+
 @memo
-def e12_along_draw(data: dict, alt_text: str) -> str:
-    @themed(
-        name="masking-scout-e12-along",
-        alt_text=alt_text,
-        caption="""
-            **The mask along training, in the four runs that kept checkpoints.** One row per run and one column per
-            epoch, with the temperature of the focus at that epoch. Drawn as the figure above: the mean strength of
-            the mask at each position of a held-out `difference` context, at slice 1 (grey circle), slice 2 (dark
-            square) and slice 3 (red diamond), with the answers shaded.
-        """,
-    )
+def along_draw(data: dict, name: str, caption: str, alt_text: str) -> str:
+    @themed(name=f"masking-scout-{name}-along", alt_text=alt_text, caption=caption)
     def _plot() -> plt.Figure:
         from mini.vis import smooth_step
 
@@ -1886,7 +1913,9 @@ def e12_along_draw(data: dict, alt_text: str) -> str:
             for j, step in enumerate(run["steps"]):
                 ax = axes[i, j]
                 if i == 0:
-                    ax.set_title(f"epoch {step['epoch']}, τ {step['tau']:.2f}", fontsize=7)
+                    ramped = any(s["weight"] < 0.99 for s in run["steps"][:-1])
+                    strength = f", strength {step['weight']:.2f}" if ramped else ""
+                    ax.set_title(f"epoch {step['epoch']}, τ {step['tau']:.2f}{strength}", fontsize=6 if ramped else 7)
                 for a in _E12_ANSWERS:
                     ax.axvspan(a - 0.5, a + 0.5, color=shade, lw=0)
                 for gate, ink, marker in zip(step["gate"], inks, ("o", "s", "D"), strict=True):
@@ -1913,7 +1942,128 @@ def e12_along_figure() -> str:
         slice. A grid of step charts over the 24 positions of a context, four runs by five epochs (4, 16, 32, 64 and
         400), as the temperature falls from 0.98 to 0.1.
     """
-    return e12_along_draw(e12_along_data(), alt)
+    name = lambda lab: (
+        f"{'over slices' if 'slices' in RUNS[lab]['kind'] else 'slice by slice'}, seed {RUNS[lab]['model_seed']}"
+    )  # noqa: E731
+    return along_draw(along_data(E12_KEPT, _E12_ALONG, name), "e12", _E12_ALONG_CAPTION, alt)
+
+
+_E13_ALONG = ("4", "8", "16", "32", "64")
+
+
+def e13_along_figure() -> str:
+    alt = """
+        In all four runs the mask is spread over the whole context while its strength is small, and by epoch 32
+        most of it is at the answers. At seeds 900, 901 and 902 it stays at the answers to the end, mostly at
+        slice 3; at seed 903 it ends at the operands at slice 3. A grid of step charts over the
+        24 positions of a context, four runs by six epochs (4, 8, 16, 32, 64 and 400).
+    """
+    return along_draw(
+        along_data(E13, _E13_ALONG, lambda lab: f"seed {RUNS[lab]['model_seed']}"), "e13", _E13_ALONG_CAPTION, alt
+    )
+
+
+_LEAN_ROLES = (("`?`", 1, "o"), ("`=`", 3, "s"), ("separator", 5, "D"))
+
+
+def lean_data(labels: list[str], name: Callable[[str], str]) -> dict:
+    """The alignment with e₁ at the embedding slice along training, by role, with the schedules of the mask."""
+
+    def run(lab: str) -> dict:
+        t = RUNS[lab]["traj"]
+        a = np.asarray(t["alpha_other"])[:, 0, :6]
+        c = ex.CONDITIONS[RUNS[lab]["kind"]]
+        tau = None
+        if "tau_start" in c and not c.get("no_mask"):
+            tau = pool_temperature(t["epoch"], c["tau_start"], c["tau"], c["tau_anneal_end"])
+        return {
+            "name": name(lab),
+            "epoch": t["epoch"],
+            "syntax": {role: a[:, i].tolist() for role, i, _ in _LEAN_ROLES},
+            "colors": [a[:, i].tolist() for i in (0, 2, 4)],
+            "weight": t["weight"],
+            "tau": None if tau is None else np.asarray(tau).tolist(),
+        }
+
+    return {"runs": [run(lab) for lab in labels]}
+
+
+@memo
+def lean_draw(data: dict, alt_text: str) -> str:
+    @themed(
+        name="masking-scout-e13-lean",
+        alt_text=alt_text,
+        caption="""
+            **The lean of the token embeddings along training, with the schedules of the mask.** One column per
+            run: seeds 902 and 903 with no mask, with the mask of E12 over slices, and with that mask ramped,
+            then the ramped runs at seeds 900 and 901. Top: the alignment with $e_1$ at the embedding slice, for `?` (circle), `=` (square) and the
+            separator (diamond); the thin grey lines are the means over the color tokens at the operands and the
+            answer. Bottom: the strength of the whole mask (solid) and the temperature of its focus (dashed). The
+            epochs are on a log scale, because the lean starts early.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        runs = data["runs"]
+        fig, axes = plt.subplots(
+            2, len(runs), figsize=(max(1.32 * len(runs), 5.0), 3.0), layout="constrained", sharex=True, sharey="row",
+            squeeze=False, height_ratios=(3, 1.1),
+        )  # fmt: skip
+        inks = (ink_diff(), light_dark("#444", "#ccc"), light_dark("#888", "#888"))
+        for j, run in enumerate(runs):
+            top, low = axes[0, j], axes[1, j]
+            x = np.asarray(run["epoch"])
+            keep = x >= 4
+            top.axhline(0, color=ghost(), lw=0.5)
+            for y in run["colors"]:
+                top.plot(x[keep], np.asarray(y)[keep], color=ghost(), lw=0.6)
+            for (role, _, marker), ink in zip(_LEAN_ROLES, inks, strict=True):
+                y = np.asarray(run["syntax"][role])
+                top.plot(x[keep], y[keep], color=ink, lw=1.0)
+                top.plot(x[-1], y[-1], marker, ms=3.5, mfc="none", mew=0.9, color=ink, clip_on=False)
+            top.set_title(run["name"], fontsize=6.5)
+            top.set_ylim(-1.02, 1.02)
+            low.plot(x[keep], np.asarray(run["weight"])[keep], color=light_dark("#444", "#ccc"), lw=1.0)
+            if run["tau"] is not None:
+                low.plot(x[keep], np.asarray(run["tau"])[keep], color=light_dark("#444", "#ccc"), lw=0.8, ls="--")
+            low.set_ylim(0, 1.05)
+            low.set_xscale("log")
+            low.set_xticks([4, 16, 64, 400], ["4", "16", "64", "400"])
+            low.minorticks_off()
+            low.set_xlabel("epoch", fontsize=7)
+            for ax in (top, low):
+                ax.tick_params(labelsize=6)
+                for side in ("top", "right"):
+                    ax.spines[side].set_visible(False)
+        axes[0, 0].set_ylabel("α at the embedding", fontsize=7)
+        axes[1, 0].set_ylabel("strength, τ", fontsize=7)
+        return fig
+
+    return _plot()
+
+
+def _lean_name(lab: str) -> str:
+    kind = RUNS[lab]["kind"]
+    form = "no mask" if kind.startswith("control") else "ramped" if "ramp" in kind else "no ramp"
+    return f"seed {RUNS[lab]['model_seed']}, {form}"
+
+
+_E13_NO_RAMP = [lab for lab in E12_KEPT if "slices" in RUNS[lab]["kind"]]
+E13_LEAN = [
+    *(lab for seed in (902, 903) for lab in E13_PLAIN + _E13_NO_RAMP + E13 if RUNS[lab]["model_seed"] == seed),
+    *(lab for lab in E13 if RUNS[lab]["model_seed"] in (900, 901)),
+]
+
+
+def e13_lean_figure() -> str:
+    alt = """
+        At seed 902 the embedding of the question mark starts at about −0.16 in all three runs. With no mask it
+        dips to about −0.3 by epoch 8 and returns to zero by epoch 64. With the mask, ramped or not, it falls to
+        about −0.8 by epoch 16 and stays near −0.95. At seed 903 the embedding of the equals sign starts at −0.16;
+        with no mask it decays to zero, and with the mask it falls to about −0.9, later under the ramp. At seeds
+        900 and 901 under the ramp the syntax embeddings stay within 0.5 of zero and end near it. A grid of line
+        charts over 400 epochs on a log scale, one column per run, with the mask strength and temperature underneath.
+    """
+    return lean_draw(lean_data(E13_LEAN, _lean_name), alt)
 
 
 _e12_lead = """
@@ -2018,6 +2168,77 @@ All four runs latched, in the other direction. A syntax token embedding ended al
 The focus did not respond to that latch, because it follows the signed alignment: a state along $-e_1$ is as far behind the leader as a state can be, so it gets no mask. The mask stayed on the answers while the token lay on the axis. Routing itself does not set the sign, as E8 noted. A labelled context sends the embedding table only the gradient along $e_1$ at masked positions, in either direction, and in the soft phase nearly every position is masked. That is the setup of E2, where a token embedding also moved onto the axis. The runs that were sharp from the first step had no soft phase. A token embedding still leaned part of the way toward the axis in both (α of {both(emb_alpha(lab) for lab in E12_OPEN if RUNS[lab]["kind"] == "gr-select-sharp-open-r2")}), and one of them spilled nearly as much as a latched run.
 
 What we make of it. The focus does what it was built to do: with the rest of a labelled context left its gradient, it put the mask on the answers in {len(_e12_on_answers) + len(E12_KEPT)} of the {len(_e12_all_open)} runs with no shield, with no knowledge of the corpus layout. That did not make the edit selective. {len(_e12_good)} of those {len(_e12_all_open)} runs removed most of the op at a spill under 0.35, and none matched the spill of the oracle on its better run. The others either had the mask elsewhere and removed less, or had a token embedding on the axis and lost every op under the edit. Two things are untried and may matter: a shield or a cost that keeps the embedding table off the axis without the fragility the full shield brought, and a focus on the size of the alignment in place of its signed value. These are four seeds, at 1 label in 2 alone.
+"""
+
+# %%
+
+
+def _lean_at(lab: str, role: int, epoch: int) -> float:
+    """The alignment with e₁ at the embedding slice for the token at position *role*, after *epoch* epochs."""
+    t = RUNS[lab]["traj"]
+    i = int(np.argmin(np.abs(np.asarray(t["epoch"]) - epoch)))
+    return float(np.asarray(t["alpha_other"])[i, 0, role])
+
+
+def _lean_peak(lab: str) -> float:
+    """The largest size of that alignment over the syntax tokens and the whole run."""
+    return float(np.abs(np.asarray(RUNS[lab]["traj"]["alpha_other"])[:, 0, [1, 3, 5]]).max())
+
+
+_e13 = [G[lab] for lab in E13]
+_e13_ok = [lab for lab in E13 if RUNS[lab]["model_seed"] in (900, 901)]
+_e13_latched = [lab for lab in E13 if RUNS[lab]["model_seed"] in (902, 903)]
+_e13_902, _e13_903 = _e13_latched
+_plain_902, _plain_903 = E13_PLAIN
+_noramp_902, _noramp_903 = _E13_NO_RAMP
+_e13_lead = """
+At seeds 900 and 901 the runs learn every op as the controls do, the edit takes difference to near zero, and the other
+ops keep most of their score under the edit. At seeds 902 and 903 the edit takes every op to zero from about epoch 64
+on.
+"""
+_e13_caption = f"""
+**The ramped runs and the two runs with no mask, at the end of training.** As the tables of E12, beside the oracle of
+E8. {spread_key("seeds", "A stored row gives")}
+"""
+
+rf"""
+## A ramp on the mask strength (E13)
+
+*Uses: the focused mask of E12 over slices, no shield, with the strength of the whole mask ramped in. No anchor terms. Labels at 1 in 2. Two runs with no mask and no term for reference.*
+
+Does the latch of E12 need a strong mask while the focus is still soft? In the kept runs of E12 a syntax token embedding moved toward $-e_1$ over the first 32 epochs, when the mask was at full strength and covered most of the context. The anchor has no strong term that early. Its pull weight $\lambda_a$ starts near zero and rises over the first 40 epochs. Here the mask follows that schedule: the strength of E12 at each position is multiplied by a weight of {num(_weight_at(E13[0], 4))} after epoch 4, {num(_weight_at(E13[0], 8))} after epoch 8, {num(_weight_at(E13[0], 16))} after epoch 16, and 1 by epoch 40, when the focus is sharp. The weight then holds at 1 and, as in the anchor schedule, drops to {num(_weight_at(E13[0], 400), ".1f")} over the last epochs.
+
+Focused mask over slices, ramped
+:   The mask of E12 with the focus over positions and slices together, sharp by epoch 40, times the ramp. Four runs, at seeds 900 to 903, with checkpoints.
+
+No mask
+:   Plain training with no mask and no term, on the same labels and batches, at seeds 902 and 903. These show what the token embeddings do at those seeds when nothing is routed.
+
+{edit_curves_figure(E13, "e13", _e13_lead, by=lambda lab: "seeds 900 and 901" if lab in _e13_ok else "seeds 902 and 903")}
+
+All four runs learned every op as the controls do (`difference` at {span(g["difference"] for g in _e13)}). The edit differed by seed.
+
+{edit_table(E8_ANSWERS + E13 + E13_PLAIN, _e13_caption)}
+
+At seeds 900 and 901 the edit was selective. Net of the baseline it removed {both(G[lab]["removal"] for lab in _e13_ok)} of `difference`, where the oracle removed {both(G[lab]["removal"] for lab in E8_ANSWERS)}. The spill was {both(G[lab]["spill"] for lab in _e13_ok)}, and that of the oracle {both(G[lab]["spill"] for lab in E8_ANSWERS)}. These two runs are as selective as the best run of E12.
+
+At seeds 902 and 903 a syntax token embedding ended along $-e_1$ again (α at the embedding of {both(emb_alpha(lab) for lab in _e13_latched)}), and the edit removed most of every op (spill of {both(G[lab]["spill"] for lab in _e13_latched)}), as in the runs of E12 at those seeds. The next figure shows how the token embeddings got there, beside the same seeds with no ramp and with no mask.
+
+{e13_lean_figure()}
+
+The lean starts before any mask. At seed 902 the `?` embedding had an alignment of {num(_lean_at(_plain_902, 1, 4))} with $e_1$ after epoch 4 in the run with no mask, and at seed 903 the `=` embedding had {num(_lean_at(_plain_903, 3, 4))}. The three runs at each seed agree on those values, so they come from the seed and from the first epochs of plain training. With no mask the lean went away: by epoch 64 both embeddings were within {num(max(abs(_lean_at(_plain_902, 1, 64)), abs(_lean_at(_plain_903, 3, 64))))} of zero, and the edit of those runs removed almost nothing.
+
+With the mask the lean grew, and a weak mask was enough. At seed 902 the ramped run had `?` at {num(_lean_at(_e13_902, 1, 16))} after epoch 16, when the mask had reached {num(_weight_at(_e13_902, 16))} of its strength; the run with the mask at full strength from the start had {num(_lean_at(_noramp_902, 1, 16))}, and the run with no mask {num(_lean_at(_plain_902, 1, 16))}. At seed 903 the ramp delayed the move. The `=` embedding held near its starting value until about epoch 16 and was at {num(_lean_at(_e13_903, 3, 32))} after epoch 32, against {num(_lean_at(_noramp_903, 3, 32))} with no ramp. By epoch 64 the two runs were level, and both ended along $-e_1$.
+
+Seeds 900 and 901 began with a lean of a similar size in the other direction: the `=` embedding was at {both(_lean_at(lab, 3, 4) for lab in _e13_ok)} after epoch 4. It grew too, to about {num(max(_lean_peak(lab) for lab in _e13_ok), ".1f")} at its largest in both runs, and then came back toward zero.
+
+{e13_along_figure()}
+
+The mask itself found the answers in three of the four runs. At seeds 900, 901 and 902 it was spread over the context while it was weak and had drawn back to the answers by epoch 32, mostly at slice 3. At seed 903 it was at the answers at epoch 32 and ended at the operands at slice 3. As in E12, a token along $-e_1$ gets no mask, so the mask figure does not show the latch.
+
+What we make of it. These runs are evidence that the latch comes from a feedback and not from the soft phase alone. A token embedding that starts with a small lean along the axis, in either direction, loses it in plain training. When labelled contexts send the embedding table gradient along $e_1$ only, the lean grows instead, and at seed 902 a mask at a third of its strength or less was enough. A ramp therefore delays the latch at most. In these four seeds the leans toward $-e_1$ grew into a latch under every form of the focused mask we tried, and the leans toward $+e_1$ grew part of the way and receded. The focus is not symmetric in that sign: a state along $+e_1$ leads its context and gets the mask, and a state along $-e_1$ gets none. We have not tested whether that explains the difference. Where no token latched, the ramped runs were as selective as the best of E12. That is two runs, and could be chance.
+
+The anchor has the same early lean available to it and does not latch at these seeds: in the anchor runs of E7 at seeds 902 and 903 the alignment of a syntax token embedding was never more than {num(max(_lean_peak(lab) for lab in E7 if RUNS[lab]["model_seed"] in (902, 903)))} in size. Its anti term acts on the embedding slice from the first step, and routing here has no counterpart to it. An anti term at the embedding slice alone, beside the focused mask, is the natural thing to try next. It is untried.
 """
 
 # %%
