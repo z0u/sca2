@@ -305,6 +305,20 @@ def test_a_shielded_embedding_table_takes_no_update_from_a_labelled_context():
     assert float(jnp.abs(m1.transformer.readout - m0.normalize_weights().transformer.readout).max()) > 1e-6
 
 
+def test_a_clean_embedding_table_has_no_component_on_the_axis_after_a_step():
+    m0 = build_model(model_config().model_copy(update={"tie_embeddings": False}), key=jr.key(0))
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    step = make_routed_train_step(opt, RouteSpec(clean_embedding=True), n_lines=1)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    m1, *_ = step(m0, opt.init(params), x, y, jnp.ones(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0), jnp.zeros(4))  # fmt: skip
+    wte = np.asarray(m1.transformer.wte)
+    np.testing.assert_allclose(wte[:, 0], 0.0, atol=1e-7)
+    np.testing.assert_allclose(np.linalg.norm(wte, axis=1), 1.0, atol=1e-5)
+    assert float(np.abs(wte - np.asarray(m0.normalize_weights().transformer.wte))[:, 1:].max()) > 1e-6
+
+
 def test_the_anti_term_moves_the_update_and_leaves_the_task_loss_reported():
     m0 = model()
     x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))

@@ -31,6 +31,7 @@ from sca.anchoring import (
     _take_slices,
     anti_subspace_term,
     axes_alignment,
+    clean_embedding_rows,
     pooled_anchor_term,
 )
 from sca.config import DataConfig, ModelConfig
@@ -120,6 +121,10 @@ class RouteSpec:
     has a position with the whole mask, and a slice with no lean keeps nearly all of its gradient. Needs
     `slice_tau`."""
     shield_embedding: bool = False
+    clean_embedding: bool = False
+    """Hold the embedding table off the axis for the whole run: after every step the anchor-axis component of every
+    token embedding is zeroed and the embeddings are put back on the sphere (`clean_embedding_rows`).
+    `train_routed` does the same to the initial table, so no token embedding ever has a component on the axis."""
     anti_term: bool = False
     reader_mask: bool = False
 
@@ -340,6 +345,8 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
         updates, opt_state = optimizer.update(grads, opt_state, eqx.filter(model, eqx.is_inexact_array))
         model = eqx.apply_updates(model, updates)
         model = model.normalize_weights()
+        if spec.clean_embedding:
+            model = clean_embedding_rows(model, jnp.arange(model.transformer.wte.shape[0]))
 
         states = jax.lax.stop_gradient(states)
         cos = axes_alignment(states, spec.axes)  # (L1, B, T)

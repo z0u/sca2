@@ -139,6 +139,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # The focused mask over slices with its strength ramped as the anchor ramps its pull weight (no `flat`), so
     # little is routed while the focus is still soft. No shield; checkpoints kept.
     "gr-select-slices-ramp-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "keep": True, "push_scale": 0.0, "rate": "r2"},
+    # The ramped focused mask over slices with the embedding table held off the axis for the whole run: every token
+    # embedding starts with no component on e₁ and is put back to none after every step.
+    "gr-select-slices-clean-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "clean": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
     # No mask and no term, at the seeds where the focused mask latched: whether a token embedding leans toward the
     # axis there in plain training. Checkpoints kept.
     "control-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "no_mask": True, "keep": True, "rate": "r2"},
@@ -201,6 +204,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step16": tuple(("gr-select-slices-ramp-r2", s) for s in (900, 901, 902, 903)),
     # Plain training at the two seeds where the focused mask latched.
     "step17": (("control-r2", 902), ("control-r2", 903)),
+    # The ramped focused mask over slices, embedding table held off the axis.
+    "step18": tuple(("gr-select-slices-clean-r2", s) for s in (900, 901, 902, 903)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -242,6 +247,7 @@ def method_of(c: dict[str, Any]):
             tau=c["tau"],
             slice_tau=c["slice_tau"],
             shield_embedding=c.get("shield", False),
+            clean_embedding=c.get("clean", False),
             anti_term=c.get("anti_term", False),
             reader_mask=c.get("readers", False),
             scheduled_focus="tau_start" in c,
@@ -752,7 +758,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step17"
+STAGE = "step18"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

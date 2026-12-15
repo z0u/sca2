@@ -13,7 +13,17 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-from sca.anchoring import PROMPT_SPAN, AnchorSpec, AntiSpec, Crop, LabelSpec, alignment, margin, softmin_weights
+from sca.anchoring import (
+    PROMPT_SPAN,
+    AnchorSpec,
+    AntiSpec,
+    Crop,
+    LabelSpec,
+    alignment,
+    clean_embedding_rows,
+    margin,
+    softmin_weights,
+)
 from sca.compute.data_pipelines import load_data
 from sca.compute.model import save_checkpoint
 from sca.compute.training import (
@@ -111,6 +121,8 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     assert metadata.tokenizer_config.vocab_size <= config.model.vocab_size, "Vocab size mismatch"
 
     model = build_model(config.model, key=jr.key(config.seed))
+    if isinstance(method, RouteSpec) and method.clean_embedding:
+        model = clean_embedding_rows(model, jnp.arange(model.transformer.wte.shape[0]))
     rng = np.random.default_rng(config.seed)
     train_data, val_data = split_data(data, config.data.train_split)
     epoch_length = batches_per_epoch(len(train_data), config.data, config.model)
