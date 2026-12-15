@@ -1,7 +1,8 @@
 ---
-status: partial
+status: done
 tags: [reports]
 opened: 2026-10-28
+closed: 2026-12-15
 ---
 # Writing tics to remove from report prose
 
@@ -19,3 +20,4 @@ Rewrite prose to remove (or massively reduce) them. These are all listed in the 
 
 **2026-12-13, housekeeping** — The guides and docstrings are done, and new prose is checked. A style pass removed these tics from the skills and agent specs (#392, #395) and from the `sca` and `mini` docstrings (#398, #399). `scripts/tics.py` (#394) names them in added lines, through an edit hook, the pre-push hook, and CI, so new report text no longer adds them. The report prose already written still has them: `uv run python scripts/tics.py --files $(git ls-files 'docs/*.py')` lists about 2,100 hits today, one per line with its path. Two of the tics above are outside the check: "gap", which `tics.py` leaves to reviewers because it is often literal, and "readable", which is in neither `tics.py` nor the `text-lint` list (about 40 uses in `docs/`). Rewriting published reports means re-publishing them, so this could go with [the D2.1 prose pass](./run-writing-style-prose-simlifier-text-lint.md), which already plans a batch.
 
+**2026-12-15, closed** — Set aside for the older report prose. Those reports are published and long, so a rewrite isn't worth re-publishing them all. The guides, docstrings and new prose are covered, as the note above says.
