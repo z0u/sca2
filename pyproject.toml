@@ -167,6 +167,16 @@ missing-union-attribute = "ignore"
 unused-ignore-comment = "ignore"
 renamed-rule-in-ignore-comment = "ignore"
 
+[[tool.ty.overrides]]
+# ty 1.x finds no `ndarray.mean` overload for the result of `np.delete` in
+# `other_diag`. The report is published, and CI asks for a republish whenever a
+# report's source changes, so the rule is off for this file until the report is
+# next edited and republished for another reason.
+include = ["docs/m2/ex-2.2.21/report.py"]
+
+[tool.ty.overrides.rules]
+no-matching-overload = "ignore"
+
 [tool.ruff]
 line-length = 120
 # Markdown is excluded because ruff 0.16 began formatting fenced code blocks in
