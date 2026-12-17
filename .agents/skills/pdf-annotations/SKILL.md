@@ -9,7 +9,7 @@ Sandy reviews reports on a reMarkable: the published page is printed to PDF (nar
 
 1. **Find the file.** Attachments land under `/root/.claude/uploads/<session-id>/`; `fd -e pdf /root/.claude/uploads` finds it. If the human says they attached a file and nothing is there, they forgot; ask.
 
-2. **Render.** `pymupdf` is in the `dev` dependency group, so run the bundled script with `uv run`:
+2. **Render.** `pymupdf` is in the `local` dependency group, so run the bundled script with `uv run`:
 
    ```bash
    uv run python .claude/skills/pdf-annotations/render_strips.py review.pdf "$SCRATCHPAD/review"

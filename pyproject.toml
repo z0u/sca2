@@ -53,7 +53,6 @@ dev = [
     "pandas-stubs",
     "pikepdf>=10.13.0.post1",
     "playwright>=1.62.0",
-    "pymupdf>=2.2",
     "pypdfium2>=5.13.0",
     "pytest-asyncio>=0.25.3",
     "pytest-timeout>=2.3",
@@ -70,7 +69,10 @@ dev = [
     "ty>=1.4.0",
     "vulture>=2.14",  # dead code detection
 ]
+# Local tools with large dependency trees, kept apart from `dev`. Like `dev`,
+# the Modal image leaves this group out.
 local = [
+    "pymupdf>=2.2",  # pdf-annotations skill; 2.x brings in onnxruntime
 ]
 # GPU support for remote (Modal) execution only. Locally we install plain
 # (CPU) jax; the Modal image includes this group to get the CUDA plugin.

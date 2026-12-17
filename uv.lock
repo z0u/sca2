@@ -2116,7 +2116,6 @@ dev = [
     { name = "pandas-stubs" },
     { name = "pikepdf" },
     { name = "playwright" },
-    { name = "pymupdf" },
     { name = "pypdfium2" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -2127,6 +2126,9 @@ dev = [
     { name = "segno" },
     { name = "ty" },
     { name = "vulture" },
+]
+local = [
+    { name = "pymupdf" },
 ]
 
 [package.metadata]
@@ -2162,7 +2164,6 @@ dev = [
     { name = "pandas-stubs" },
     { name = "pikepdf", specifier = ">=10.13.0.post1" },
     { name = "playwright", specifier = ">=1.62.0" },
-    { name = "pymupdf", specifier = ">=2.2" },
     { name = "pypdfium2", specifier = ">=5.13.0" },
     { name = "pytest", specifier = ">=8.3.5" },
     { name = "pytest-asyncio", specifier = ">=0.25.3" },
@@ -2174,7 +2175,7 @@ dev = [
     { name = "ty", specifier = ">=1.4.0" },
     { name = "vulture", specifier = ">=2.14" },
 ]
-local = []
+local = [{ name = "pymupdf", specifier = ">=2.2" }]
 
 [[package]]
 name = "scikit-learn"

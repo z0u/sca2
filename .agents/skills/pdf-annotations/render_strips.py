@@ -1,6 +1,6 @@
 r"""Render an annotated PDF into strips a vision model can read, plus a manifest.
 
-Usage (pymupdf is in the `dev` dependency group):
+Usage (pymupdf is in the `local` dependency group):
 
     uv run python .claude/skills/pdf-annotations/render_strips.py in.pdf outdir
 
