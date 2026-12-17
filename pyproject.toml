@@ -2,6 +2,7 @@
 name = "sca2"
 version = "2.0"
 description = "AI experiments"
+license = "MIT"
 readme = "README.md"
 # The floor names a patch version on purpose: uv discards prerelease information from
 # a `requires-python` bound inside the same minor series, so `>=3.14` and `>=3.14.0` are

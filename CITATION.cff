@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "SCA2: Concept control in transformers with Sparse Concept Anchoring"
+abstract: >-
+  Experiments on Sparse Concept Anchoring (SCA) in transformers: a
+  training-time method that guides a concept toward a known location in the
+  residual stream, so that removing it has predictable efficacy and bounded
+  side-effects. Code, reports and posts for milestone M2.
+type: software
+authors:
+  - family-names: Fraser
+    given-names: Sandy
+    orcid: "https://orcid.org/0009-0001-1026-1162"
+repository-code: "https://github.com/z0u/sca2"
+url: "https://z0u.github.io/sca2/"
+license: MIT
+version: "d2.2"
+date-released: 2026-12-01
+# doi: "10.5281/zenodo.XXXXXXX"  # add the Zenodo concept DOI once archived
