@@ -142,6 +142,10 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # The ramped focused mask over slices with the embedding table held off the axis for the whole run: every token
     # embedding starts with no component on e₁ and is put back to none after every step.
     "gr-select-slices-clean-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "clean": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
+    # With the table held off the axis: the oracle mask at the answers, and the ramped focused mask sharpening more
+    # slowly (by epoch 100), so the focus commits to its positions later.
+    "gr-answers-clean-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "clean": True, "keep": True, "rate": "r2"},
+    "gr-select-slices-clean-100-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 100, "selects": "slices", "clean": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
     # No mask and no term, at the seeds where the focused mask latched: whether a token embedding leans toward the
     # axis there in plain training. Checkpoints kept.
     "control-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "no_mask": True, "keep": True, "rate": "r2"},
@@ -206,6 +210,12 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step17": (("control-r2", 902), ("control-r2", 903)),
     # The ramped focused mask over slices, embedding table held off the axis.
     "step18": tuple(("gr-select-slices-clean-r2", s) for s in (900, 901, 902, 903)),
+    # Table held off the axis: the oracle at the answers, and the focused mask sharpening by epoch 100.
+    "step19": (
+        ("gr-answers-clean-r2", 900),
+        ("gr-answers-clean-r2", 901),
+        *(("gr-select-slices-clean-100-r2", s) for s in (900, 901, 902, 903)),
+    ),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -758,7 +768,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step18"
+STAGE = "step19"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
