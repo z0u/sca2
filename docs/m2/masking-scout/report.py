@@ -2035,7 +2035,8 @@ def e15_slow_along_figure() -> str:
     alt = """
         In all four runs the mask is spread over the whole context up to epoch 16. At epoch 32 it is still on every
         position at about half strength or more, and strongest at the answers. By epoch 64 it has drawn back to
-        the answers, and it ends there in all four runs, mostly at slices 2 and 3. A grid of step charts over the
+        the answers, and it ends there in all four runs, mostly at slices 2 and 3. At seed 902 a smaller part
+        stays on the operands and the equals signs at slice 3. A grid of step charts over the
         24 positions of a context, four runs by six epochs (4, 8, 16, 32, 64 and 400).
     """
     data = along_data(E15_ABS_SLOW, _E13_ALONG, lambda lab: f"seed {RUNS[lab]['model_seed']}")
@@ -2499,19 +2500,19 @@ The four runs got to their masks by different routes. By epoch 16 the mask at se
 
 At epoch 8 the states that lead do so equally in `difference` contexts and in the others. At seed 902 the first operand had an alignment of {num(_role_alpha(_abs_miss[0], 8, 0))} at slice 3 in `difference` contexts and {num(_role_alpha(_abs_miss[0], 8, 0, "alpha_other"))} in the rest, and the answers {num(_role_alpha(_abs_miss[0], 8, 4))} and {num(_role_alpha(_abs_miss[0], 8, 4, "alpha_other"))}. So an early lead says nothing about the op. The alignment at the answers became larger in `difference` contexts than in the others between epochs 16 and 32, in the runs where the mask reached them. A focus that settles before then settles on a lean that the first epochs left by chance.
 
-At seed {RUNS[_abs_miss[0]]["model_seed"]}, where the mask stayed at the operands, the answers ended with almost no alignment, and the operands were aligned with $-e_1$. The edit removed {num(G[_abs_miss[0]]["removal"])} of `difference` net of a baseline of {num(G[_abs_miss[0]]["baseline"])}, and cost the other ops more than in any other run with the table off the axis (spill of {num(G[_abs_miss[0]]["spill"])}). Through the middle of training the edit left a third of `difference` in place; it removed nearly all of it only in the last 100 epochs. With the signed focus this seed had its mask at the answers, so the change of focus moved it.
+At seed {RUNS[_abs_miss[0]]["model_seed"]}, where the mask stayed at the operands, the answers ended with almost no alignment, and the operands were aligned with $-e_1$. The edit removed {num(G[_abs_miss[0]]["removal"])} of `difference` net of a baseline of {num(G[_abs_miss[0]]["baseline"])}, the highest of this section (the other runs have {span(G[lab]["baseline"] for lab in E15 if lab != _abs_miss[0])}), and cost the other ops more than in any other run with the table off the axis (spill of {num(G[_abs_miss[0]]["spill"])}). Through the middle of training the edit left a third of `difference` in place; it removed nearly all of it only in the last 100 epochs. With the signed focus this seed had its mask at the answers, so the change of focus moved it.
 
 With the focus on $|\alpha|$ and sharp by epoch 100, the mask ended at the answers in all four runs, two with the answers along $e_1$ and two along $-e_1$. The edit removed {span(g["removal"] for g in _e15_as)} of `difference` at a spill of {span(g["spill"] for g in _e15_as)}.
 
 {e15_slow_along_figure()}
 
-At epoch 32 the mask in these runs was still on every position at about half strength or more, and strongest at the answers. It drew back to the answers over the next epochs, after the alignment there had become larger in `difference` contexts. No run settled on the operands, and none kept part of the mask elsewhere.
+At epoch 32 the mask in these runs was still on every position at about half strength or more, and strongest at the answers. It drew back to the answers over the next epochs, after the alignment there had become larger in `difference` contexts. No run settled on the operands. At seed 902 a part of the mask stayed on the operands and the `=` at slice 3, at half the strength it had at the answers or less; the other three runs ended with the mask at the answers alone.
 
 {edit_table(E15, _e15_caption, controls=E13_PLAIN)}
 
 What we make of it. The sign seems to account for the misses of the signed focus in these runs: eight of eight follow it. A focus on the magnitude of the alignment removed that cause, and the runs where it found the answers are the closest to the oracle of any condition with no oracle. But with the focus sharp by epoch 40 it was not reliable. One run of four put the mask on the operands, where the edit is less selective, and one kept part of it off the answers. The sign of the placement is also not fixed by the seed: seed 903 placed the op along $-e_1$ under the signed focus and along $e_1$ under the focus on $|\alpha|$. The focus and the placement act on each other from the first epochs, and small early differences decide where a run ends. With single runs per seed and condition, a change of condition and a change of chance look alike, so cause and effect are hard to assign here.
 
-With the focus on the magnitude and sharp by epoch 100, four runs of four ended at the answers with scores near those of the oracle. That fits the account above: a focus that stays soft until the alignment at the answers is specific to the op has something to choose on. Four runs cannot tell a reliable rule from a good draw, though, and the same slower sharpening did not rescue the signed focus. More seeds of this condition would say how often it finds the answers. These runs are at 1 label in 2.
+With the focus on the magnitude and sharp by epoch 100, four runs of four ended at the answers with scores near those of the oracle. That fits the account above: a focus that stays soft until the alignment at the answers is specific to the op has something to choose on. Four runs cannot tell a reliable rule from a good draw, though. The same slower sharpening did not rescue the signed focus, as expected: a focus on the signed alignment cannot follow a negative placement at any pace. More seeds of this condition would say how often it finds the answers. These runs are at 1 label in 2.
 """
 
 # %%
