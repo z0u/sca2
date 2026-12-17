@@ -146,6 +146,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # slowly (by epoch 100), so the focus commits to its positions later.
     "gr-answers-clean-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "flat": True, "roles": (4,), "clean": True, "keep": True, "rate": "r2"},
     "gr-select-slices-clean-100-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 100, "selects": "slices", "clean": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
+    # The focus on the size of the alignment, so a state along −e₁ can lead: the mask of `gr-select-slices-clean-r2`
+    # with `abs`, and with the mask weight held to the end of training (`hold`: no end anneal).
+    "gr-select-slices-abs-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
     # No mask and no term, at the seeds where the focused mask latched: whether a token embedding leans toward the
     # axis there in plain training. Checkpoints kept.
     "control-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "no_mask": True, "keep": True, "rate": "r2"},
@@ -216,6 +219,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
         ("gr-answers-clean-r2", 901),
         *(("gr-select-slices-clean-100-r2", s) for s in (900, 901, 902, 903)),
     ),
+    # The focus on |α|, table off the axis, no end anneal.
+    "step20": tuple(("gr-select-slices-abs-r2", s) for s in (900, 901, 902, 903)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -258,6 +263,7 @@ def method_of(c: dict[str, Any]):
             slice_tau=c["slice_tau"],
             shield_embedding=c.get("shield", False),
             clean_embedding=c.get("clean", False),
+            focus_abs=c.get("abs", False),
             anti_term=c.get("anti_term", False),
             reader_mask=c.get("readers", False),
             scheduled_focus="tau_start" in c,
@@ -349,6 +355,8 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
     anchor_kw: dict[str, Any] = dict(anchor)
     if condition.get("flat"):
         anchor_kw["shape"] = "flat"  # the pull mask at full strength for the whole run
+    if condition.get("hold"):
+        anchor_kw["floor"] = 1.0  # no anneal over the last epochs, as the recipe of record since the cooldown test
     if "tau_start" in condition:  # the focus of the mask sharpens over training, positions and slices alike
         end, start, until = condition["tau"], condition["tau_start"], condition["tau_anneal_end"]
         anchor_kw |= {"tau": end, "slice_tau": end, "tau_start": start, "slice_tau_start": start, "tau_anneal_end": until, "slice_tau_late": None}  # fmt: skip
@@ -768,7 +776,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step19"
+STAGE = "step20"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

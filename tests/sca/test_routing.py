@@ -590,3 +590,8 @@ def test_a_selecting_focus_masks_the_leading_position_and_leaves_the_axis_gradie
     both = RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, focus_selects=True, focus_selects_slices=True)
     over = routing_masks(*args, both)[1:, 1, :, 1]
     assert int((over < 1e-6).sum()) == 1 and bool((over >= off[1:, 1] - 1e-6).all())
+    # A focus on the size of the alignment gives the whole mask to the position that leans most in either direction.
+    sized = routing_masks(*args, RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, focus_selects=True, focus_abs=True))
+    for sl in (1, 2):
+        line = np.asarray(sized[sl, 1, :, 1])
+        assert int(line.argmin()) == int(np.abs(cos[sl, 1]).argmax())

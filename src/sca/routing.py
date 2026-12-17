@@ -120,6 +120,9 @@ class RouteSpec:
     default divides slice by slice. The weights of the slices then count: only the slice that leans most toward e₁
     has a position with the whole mask, and a slice with no lean keeps nearly all of its gradient. Needs
     `slice_tau`."""
+    focus_abs: bool = False
+    """Focus on the size of the alignment in place of its signed value, so that a state along −e₁ can lead its
+    context as one along e₁ can. Routing does not set the sign of what it places on the axis."""
     shield_embedding: bool = False
     clean_embedding: bool = False
     """Hold the embedding table off the axis for the whole run: after every step the anchor-axis component of every
@@ -214,6 +217,8 @@ def routing_masks(
     else:
         sel = tuple(sorted(spec.slices))
         cos = axes_alignment(jax.lax.stop_gradient(states[jnp.asarray(sel)]), spec.axes)  # (S, B, T)
+        if spec.focus_abs:
+            cos = jnp.abs(cos)
         member = (line_id[..., None] == jnp.arange(n_lines)) & (labelled[..., None] > 0)
         tau, slice_tau = (spec.tau, spec.slice_tau) if focus_taus is None else focus_taus
         w = _focus_weights(cos, member, tau, None if spec.slice_tau is None else slice_tau)
