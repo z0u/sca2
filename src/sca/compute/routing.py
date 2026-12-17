@@ -96,6 +96,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     stop_epoch: int | None = None,
     keep_epochs: tuple[int, ...] = (),
     resume_from: Path | None = None,
+    focus_delay: float = 0.0,
 ) -> tuple[LanguageModel, list[TrainingMetrics], dict[str, np.ndarray]]:
     """Train with GR on e₁ (*method* a `RouteSpec`) or SGTM (a `SetAside`), recording the anchored loop's trajectory.
 
@@ -166,7 +167,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
         source = pull if pull is not None else anchor if focus_scheduled else None
         if source is None:
             return [1.0, 1.0, 1.0]
-        tau, slice_tau = source.taus(epoch)
+        tau, slice_tau = source.taus(epoch if pull is not None else max(epoch - focus_delay, 0.0))
         return [float(pull(epoch)) if pull is not None else 1.0, tau, 1.0 if np.isnan(slice_tau) else slice_tau]
 
     val_rng = np.random.default_rng(config.seed + 10_000)

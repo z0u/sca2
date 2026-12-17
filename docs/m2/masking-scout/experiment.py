@@ -152,6 +152,12 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # The focus on |α| sharpening by epoch 100, so it settles after the alignment at the answers has become specific
     # to the labelled contexts.
     "gr-select-slices-abs-100-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 100, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
+    # When the focus decides and when the mask arrives, with the focus on |α| and the table off the axis. The focus
+    # stays soft until epoch 64 and then sharpens within 8 epochs (a step); or the mask is off until epoch 128, then
+    # ramps in as usual with the focus sharpening over the next 100 epochs (the mask arrives after most of the op
+    # is learned).
+    "gr-select-slices-abs-step64-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 8, "focus_delay": 64, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
+    "gr-select-slices-abs-from128-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 100, "focus_delay": 128, "mask_from": 128, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
     # No mask and no term, at the seeds where the focused mask latched: whether a token embedding leans toward the
     # axis there in plain training. Checkpoints kept.
     "control-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "no_mask": True, "keep": True, "rate": "r2"},
@@ -226,6 +232,12 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step20": tuple(("gr-select-slices-abs-r2", s) for s in (900, 901, 902, 903)),
     # The focus on |α|, sharp by epoch 100.
     "step21": tuple(("gr-select-slices-abs-100-r2", s) for s in (900, 901, 902, 903)),
+    # When the focus decides (a step at epoch 64) and when the mask arrives (from epoch 128).
+    "step22": tuple(
+        (c, s)
+        for c in ("gr-select-slices-abs-step64-r2", "gr-select-slices-abs-from128-r2")
+        for s in (900, 901, 902, 903)
+    ),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -362,6 +374,8 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         anchor_kw["shape"] = "flat"  # the pull mask at full strength for the whole run
     if condition.get("hold"):
         anchor_kw["floor"] = 1.0  # no anneal over the last epochs, as the recipe of record since the cooldown test
+    if "mask_from" in condition:  # the mask waits: its ramp starts at this epoch and takes as long as the usual one
+        anchor_kw |= {"warmup_start": condition["mask_from"], "warmup_epochs": condition["mask_from"] + anchor_kw["warmup_epochs"]}  # fmt: skip
     if "tau_start" in condition:  # the focus of the mask sharpens over training, positions and slices alike
         end, start, until = condition["tau"], condition["tau_start"], condition["tau_anneal_end"]
         anchor_kw |= {"tau": end, "slice_tau": end, "tau_start": start, "slice_tau_start": start, "tau_anneal_end": until, "slice_tau_late": None}  # fmt: skip
@@ -387,6 +401,7 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         traj_stride=traj_stride,
         on_record=on_record,
         keep_epochs=KEEP_EPOCHS if condition.get("keep") else (),
+        focus_delay=condition.get("focus_delay", 0.0),
     )
     kept = sorted(int(p.name.removeprefix("epoch-")) for p in (workdir / "along").glob("epoch-*"))
     kept_out = {"kept_epochs": kept, "kept_checkpoints": put(workdir / "along", name=f"{NAME}-{label}-kept")} if kept else {}  # fmt: skip
@@ -563,6 +578,7 @@ def _focus_taus(condition: dict, epoch: float) -> tuple[float, float]:
 
     if "tau_start" not in condition:
         return condition["tau"], condition["slice_tau"]
+    epoch = max(epoch - condition.get("focus_delay", 0.0), 0.0)
     tau = float(pool_temperature(epoch, condition["tau_start"], condition["tau"], condition["tau_anneal_end"]))
     return tau, tau
 
@@ -781,7 +797,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step21"
+STAGE = "step22"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
