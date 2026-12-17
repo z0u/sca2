@@ -151,6 +151,10 @@ include = ["src/sca/**/*.py"]
 [tool.ty.overrides.rules]
 unsound-assignment = "ignore"
 
+# The next two overrides are stopgaps for files that can't change without a
+# re-run or a republish. They are not a pattern: don't add files to them, don't
+# copy them for new code, and don't carry them into mini. New code fixes the
+# error, or suppresses one line with the rule's current name.
 [[tool.ty.overrides]]
 # ty 1.0 split an attribute that is missing from only some members of a union
 # out of `unresolved-attribute` into `missing-union-attribute`, so the old
