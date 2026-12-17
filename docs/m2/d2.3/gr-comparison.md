@@ -135,6 +135,9 @@ A ramp on the mask strength (E13)
 The embedding table held off the axis (E14)
 :   The lean that grew into the latch is the random initialization of the token embeddings. With every token embedding held at zero on e₁ for the whole run (a latent concept needs no component in the table), no run latched and the edit cost the other ops little in all four runs (spill under 0.1). Removal then followed where the focused mask ended: 0.84 and 0.89 where it ended at the answers, 0.64 and 0.25 where it ended at `=` or an operand. The position rule is still to fix.
 
+The sign of the placement (E15)
+:   Routing places the op at the answers along e₁ in some runs and along −e₁ in others, and a focus on the signed alignment cannot follow a negative placement: in eight of eight runs with the table off the axis, the signed focus ended at the answers when they leaned positive and elsewhere when they leaned negative. The oracle with the table off the axis did well with either sign (removal 0.86 and 0.90, spill 0.11 and −0.01). With the focus on the size of the alignment, the mask ended at the answers in three of four runs (removal 0.84 to 0.92, spill 0.01 to 0.15) and at the operands in the fourth (spill 0.32). The mask weight in these runs holds to the end of training; later steps should do the same.
+
 A note on names. Gradient routing and SGTM are one family: both mask gradients to decide where a concept is learned. From here on we call the family gradient routing, and tell its members apart by the kind of mask. A backprop mask is on the gradient as it flows back through a state, so it limits everything upstream of that state (the stream form of gradient routing). An update mask is on the gradient of a parameter, so it limits that parameter alone (SGTM, onto a set-aside part of the model; the reader mask, onto the weights that read e₁).
 
 What this changes in the plan:

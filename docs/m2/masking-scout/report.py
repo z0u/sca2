@@ -194,6 +194,9 @@ SHOWN = {
     "gr-select-slices-ramp-r2": "focused mask over slices, ramped",
     "control-r2": "control",
     "gr-select-slices-clean-r2": "ramped, table off the axis",
+    "gr-answers-clean-r2": "oracle, table off the axis",
+    "gr-select-slices-clean-100-r2": "focus on α, sharp by 100",
+    "gr-select-slices-abs-r2": "focus on |α|",
     "sgtm-added-r2": "SGTM with added parts",
     "control-added": "enlarged control",
 }
@@ -568,6 +571,10 @@ E12_KEPT = [lab for kind in E12_KEPT_KINDS for lab in of_condition(kind)]
 E13 = of_condition("gr-select-slices-ramp-r2")
 E13_PLAIN = of_condition("control-r2")
 E14 = of_condition("gr-select-slices-clean-r2")
+E15_ORACLE = of_condition("gr-answers-clean-r2")
+E15_SLOW = of_condition("gr-select-slices-clean-100-r2")
+E15_ABS = of_condition("gr-select-slices-abs-r2")
+E15 = E15_ORACLE + E15_SLOW + E15_ABS
 E9_CONTROL = of_condition("control-added")
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
@@ -623,6 +630,7 @@ rf"""
 | E12 | GR on $e_1$: a backprop mask for the pull, with its strength at each position set by the pooling weights | none | 1 in 2 |
 | E13 | the mask of E12 over slices, with its strength ramped in over the first epochs | none | 1 in 2 |
 | E14 | the mask of E13, with the embedding table held off $e_1$ for the whole run | none | 1 in 2 |
+| E15 | the setup of E14 with the oracle mask, with a slower sharpening, and with the focus on the size of the alignment | none | 1 in 2 |
 
 /// caption
 **What each section uses.** The two kinds of mask are defined in Scope and method.
@@ -642,6 +650,7 @@ rf"""
 - [A focused mask (E12)](#a-focused-mask-e12): the pooling weights of the anchor set the strength of the backprop mask at each position, so the rest of a labelled context keeps its gradient as under the oracle of E8. With the embedding table open to labelled contexts, the mask ended at the example answers in eight of ten runs. The edit was selective in few of them: three removed most of the op at a moderate spill, and at two of the four seeds a syntax token embedding ended along $-e_1$ and the edit erased every op.
 - [A ramp on the mask strength (E13)](#a-ramp-on-the-mask-strength-e13): the focused mask of E12 over slices, with its strength ramped in as the anchor ramps its pull weight. At two seeds the edit was as selective as the best run of E12. At the other two a syntax token embedding ended along $-e_1$ again. Controls at those two seeds show a small lean of that embedding in the first epochs, which plain training removes; with the mask it grew, even while the mask was weak. So the ramp did not prevent the latch.
 - [The embedding table held off the axis (E14)](#the-embedding-table-held-off-the-axis-e14): the token embeddings that latched began with a small chance component along $-e_1$ at initialization. With every token embedding held at zero on $e_1$ for the whole run, no run could latch, and the edit cost the other ops little in all four runs. Removal then followed where the mask ended: most of the op where it ended at the answers (two runs), less where it ended at `=` or at an operand.
+- [The sign of the placement (E15)](#the-sign-of-the-placement-e15): routing placed `difference` at the answers along $e_1$ in some runs and along $-e_1$ in others, and the focus of E12 to E14 follows the signed alignment, so it missed the answers where they leaned negative. With the focus on the size of the alignment, the mask ended at the answers in three of four runs, of either sign, and the edit there removed most of the op at a spill near that of the oracle. In the fourth run the mask ended at the operands.
 
 ## Scope and method
 
@@ -1739,7 +1748,15 @@ The stream at slice 1 is the same as in the trained model here, since block 1 is
 # %%
 
 SELECTION = (fetch_optional(ex.SELECTION_REF) or {}).get("runs", {})
-if not (E12 and E12_KEPT and E13 and E13_PLAIN and E14 and all(lab in SELECTION for lab in E12 + E12_KEPT + E13 + E14)):
+if not (
+    E12
+    and E12_KEPT
+    and E13
+    and E13_PLAIN
+    and E14
+    and E15_ABS
+    and all(lab in SELECTION for lab in E12 + E12_KEPT + E13 + E14 + E15_SLOW + E15_ABS)
+):
     stop("Results to come.")
 
 _E12_TOKENS = ("a", "?", "b", "=", "c", "↵") * 4
@@ -1987,6 +2004,22 @@ def e14_along_figure() -> str:
     return along_draw(
         along_data(E14, _E13_ALONG, lambda lab: f"seed {RUNS[lab]['model_seed']}"), "e14", _E14_ALONG_CAPTION, alt
     )
+
+
+_E15_ALONG_CAPTION = """
+    **Where the mask was along training, with the focus on the size of the alignment.** As the figure of E13.
+"""
+
+
+def e15_along_figure() -> str:
+    alt = """
+        In all four runs the mask is spread over the whole context while it is weak. At seeds 900, 901 and 903 it
+        has drawn back to the answers by epoch 32, mostly at slices 2 and 3, and stays there. At seed 902 it goes to
+        the operands and stays there. A grid of step charts over the 24 positions of a context, four runs by six
+        epochs (4, 8, 16, 32, 64 and 400).
+    """
+    data = along_data(E15_ABS, _E13_ALONG, lambda lab: f"seed {RUNS[lab]['model_seed']}")
+    return along_draw(data, "e15", _E15_ALONG_CAPTION, alt)
 
 
 def e13_along_figure() -> str:
@@ -2346,7 +2379,88 @@ Removal varied a lot: {span(g["removal"] for g in _e14)} net of the baseline. Th
 
 Removal followed the mask. In the two runs where the mask ended at the answers, the edit removed {both(G[lab]["removal"] for lab in _e14_answers)} of `difference`. In the other two it ended at `=` (seed 901) and at the first operand (seed 903), and the edit removed {both(G[lab]["removal"] for lab in _e14_elsewhere)}. At seed 903 the mask of E13 also ended at the operands, so where the mask ends may depend on the seed more than on the table.
 
-What we make of it. Holding the table off the axis did what the ramp did not: no run latched, and none could. With the latch gone, the edit cost the other ops little, and what is left to fix is the position rule. In these four runs the focus found the answers at two seeds and removed most of the op there, a little less than the oracle; at the other two it routed states that hold less of the op, and the edit left much of `difference` in place. Over E12 to E14, the focus ended at the answers in most runs and not in all, and nothing in the mask leads it there. These are four runs at 1 label in 2.
+What we make of it. Holding the table off the axis did what the ramp did not: no run latched, and none could. With the latch gone, the edit cost the other ops little, and what is left to fix is the position rule. In these four runs the focus found the answers at two seeds and removed most of the op there, a little less than the oracle; at the other two it routed states that hold less of the op, and the edit left much of `difference` in place. Over E12 to E14, the focus ended at the answers in most runs and not in all. E15 looks at why. These are four runs at 1 label in 2.
+"""
+
+# %%
+
+
+def _placed(lab: str, epoch: int = 400) -> float:
+    """Mean alignment with e₁ at the three example answers of `difference` contexts, over slices 2 and 3."""
+    t = RUNS[lab]["traj"]
+    i = int(np.argmin(np.abs(np.asarray(t["epoch"]) - epoch)))
+    return float(np.asarray(t["alpha_anchored"])[i][2:4][:, [4, 10, 16]].mean())
+
+
+def _where(lab: str) -> str:
+    return "oracle: answers" if lab in E15_ORACLE else _leading_role(lab)
+
+
+def sign_table(labels: list[str], caption: str) -> str:
+    head = ["run", "α at the answers, epoch 32", "at the end", "most mask at", "removal ↑", "spill ↓"]
+    rows = [
+        [run_name(lab), num(_placed(lab, 32)), num(_placed(lab)), _where(lab), num(G[lab]["removal"]), num(G[lab]["spill"])]
+        for lab in labels
+    ]  # fmt: skip
+    return table_html(head, rows, caption)
+
+
+_e15_o, _e15_s, _e15_a = ([G[lab] for lab in labs] for labs in (E15_ORACLE, E15_SLOW, E15_ABS))
+_signed = E14 + E15_SLOW
+_signed_pos = [lab for lab in _signed if _placed(lab, 32) > 0]
+_signed_neg = [lab for lab in _signed if _placed(lab, 32) <= 0]
+_abs_hit = [lab for lab in E15_ABS if _leading_role(lab) == "answer"]
+_abs_miss = [lab for lab in E15_ABS if lab not in _abs_hit]
+assert (len(_signed_pos), len(_signed_neg), len(_abs_hit)) == (4, 4, 3), "the E15 text counts these runs in words"
+_e15_lead = """
+With the oracle mask and the table off the axis, the edit takes difference to near zero and leaves the other ops
+nearly whole. With the focus on the signed alignment and a slower sharpening, two runs do the same and two lose
+part of the removal after epoch 100. With the focus on the size of the alignment, three runs remove difference for
+the whole run at little cost to the other ops; in the fourth the edit removes part of difference for most of the
+run and costs the other ops more.
+"""
+_e15_sign_caption = """
+**The sign of the placement and where the mask ended.** One row per run with the table held off the axis: the four
+of E14 and the runs of this section. The alignment is the mean over the three example answers of held-out
+`difference` contexts at slices 2 and 3.
+"""
+_e15_caption = f"""
+**The runs of this section at the end of training.** As the tables of E14. {spread_key("seeds", "A stored row gives")}
+"""
+
+rf"""
+## The sign of the placement (E15)
+
+*Uses: the setup of E14 (ramped mask, embedding table held off $e_1$) with three changes, one at a time: the oracle mask at the answers, a focus that sharpens by epoch 100, and a focus on the size of the alignment. No anchor terms. Labels at 1 in 2.*
+
+Why did the focus of E14 miss the answers in two runs of four? Routing asks the model to use the axis and does not say which way: under the oracle of E8 the answers were aligned with $e_1$ in one run and with $-e_1$ in the other. The focus of E12 to E14 follows the signed alignment. A state along $-e_1$ is as far behind the leader as a state can be, so it gets no mask. If a run starts to place the op at the answers along $-e_1$, the focus cannot follow it there.
+
+Oracle, table off the axis
+:   The mask at the example answers alone, as in E8, with the table held off the axis. Seeds 900 and 901. It shows what the mask can do in this setup when the positions are right.
+
+Focus on α, sharp by 100
+:   The condition of E14 with the temperature of the focus reaching 0.1 at epoch 100 in place of epoch 40, so the focus settles on its positions later. Seeds 900 to 903.
+
+Focus on |α|
+:   The condition of E14 with the focus on the size of the alignment: $|\alpha|$ takes the place of $\alpha$ in the weights, so a state along either direction can lead. Seeds 900 to 903. In these four runs the mask weight also holds at 1 to the end of training, as the recipe of record now does.
+
+{edit_curves_figure(E15, "e15", _e15_lead)}
+
+{sign_table(E14 + E15, _e15_sign_caption)}
+
+With the signed focus, the mask ended at the answers where they leaned toward $e_1$ and elsewhere where they leaned toward $-e_1$. That holds for all eight runs of E14 and of the slower sharpening: the four with a positive alignment at the answers at epoch 32 ended with removal of {span(G[lab]["removal"] for lab in _signed_pos)}, and the four with a negative one with {span(G[lab]["removal"] for lab in _signed_neg)}. The slower sharpening raised removal in the negative runs and did not close the gap. In those two runs the edit removed nearly all of `difference` up to about epoch 64, while the soft focus still covered the answers, and less once it had sharpened onto other positions.
+
+The oracle did well with either sign. Its two runs placed the op in opposite directions, and removal was {both(g["removal"] for g in _e15_o)} at a spill of {both(g["spill"] for g in _e15_o)}.
+
+With the focus on $|\alpha|$, the mask ended at the answers in three of the four runs, one of them with the answers along $-e_1$. In those runs the edit removed {span(G[lab]["removal"] for lab in _abs_hit)} of `difference` at a spill of {span(G[lab]["spill"] for lab in _abs_hit)}, close to the oracle.
+
+{e15_along_figure()}
+
+The fourth run, at seed {RUNS[_abs_miss[0]]["model_seed"]}, went another way. Its mask was at the operands by epoch 32 and stayed there, the answers ended with almost no alignment, and the operands were aligned with $-e_1$. The edit removed {num(G[_abs_miss[0]]["removal"])} of `difference` net of a baseline of {num(G[_abs_miss[0]]["baseline"])}, and cost the other ops more than in any other run with the table off the axis (spill of {num(G[_abs_miss[0]]["spill"])}). Through the middle of training the edit left a third of `difference` in place; it removed nearly all of it only in the last 100 epochs. With the signed focus this seed had its mask at the answers, so the change of focus moved it.
+
+{edit_table(E15, _e15_caption, controls=E13_PLAIN)}
+
+What we make of it. The sign accounts for the misses of the signed focus in these runs: eight of eight follow it. A focus on the size of the alignment removed that cause, and the runs where it found the answers are the closest to the oracle of any condition with no oracle. It did not make the focus reliable. One run of four put the mask on the operands, where the edit is less selective. The sign of the placement is also not fixed by the seed: seed 903 placed the op along $-e_1$ under the signed focus and along $e_1$ under the focus on $|\alpha|$. So the focus and the placement shape each other early in training, and a state that leads by chance in the first epochs can keep the mask. These are single runs per seed and condition, at 1 label in 2.
 """
 
 # %%
