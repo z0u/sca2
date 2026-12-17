@@ -2034,7 +2034,7 @@ def lean_data(labels: list[str]) -> dict:
 
 
 @memo
-def lean_draw(data: dict, alt_text: str) -> str:
+def lean_draw(data: dict, alt_text: str) -> str:  # noqa: C901 — one figure
     @themed(
         name="masking-scout-e13-lean",
         alt_text=alt_text,
@@ -2045,7 +2045,7 @@ def lean_draw(data: dict, alt_text: str) -> str:
             are on a log scale, because the lean starts early. No run with no mask was made at seeds 900 and 901.
         """,
     )
-    def _plot() -> plt.Figure:
+    def _plot() -> plt.Figure:  # noqa: C901 — a grid of panels drawn in one pass
         from matplotlib.lines import Line2D
 
         runs = data["runs"]
