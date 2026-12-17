@@ -149,6 +149,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # The focus on the size of the alignment, so a state along −e₁ can lead: the mask of `gr-select-slices-clean-r2`
     # with `abs`, and with the mask weight held to the end of training (`hold`: no end anneal).
     "gr-select-slices-abs-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 40, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
+    # The focus on |α| sharpening by epoch 100, so it settles after the alignment at the answers has become specific
+    # to the labelled contexts.
+    "gr-select-slices-abs-100-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 100, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
     # No mask and no term, at the seeds where the focused mask latched: whether a token embedding leans toward the
     # axis there in plain training. Checkpoints kept.
     "control-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "no_mask": True, "keep": True, "rate": "r2"},
@@ -221,6 +224,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     ),
     # The focus on |α|, table off the axis, no end anneal.
     "step20": tuple(("gr-select-slices-abs-r2", s) for s in (900, 901, 902, 903)),
+    # The focus on |α|, sharp by epoch 100.
+    "step21": tuple(("gr-select-slices-abs-100-r2", s) for s in (900, 901, 902, 903)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -776,7 +781,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step20"
+STAGE = "step21"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
