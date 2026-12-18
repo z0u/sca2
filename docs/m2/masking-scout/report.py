@@ -2619,7 +2619,7 @@ On when the mask has to be there: a mask that arrived at epoch 128 still moved t
 rf"""
 ## Discussion
 
-This study set out to learn how to set up the masking methods on our task, ahead of a comparison with the anchor. It does not rank them. The anchor was tuned over months and the masks over about ten days; the anchor scores come from stored runs of other experiments; and most conditions have one to four runs. What follows is what we think the runs support, strongest first.
+This study set out to learn how to set up the masking methods on our task, ahead of a comparison with the anchor. It does not rank them. The anchor was tuned over months and the masks over about ten days; the anchor scores come from stored runs of other experiments; and most conditions have one to four runs. The points below are ordered from the best supported to the least.
 
 Where the mask is decides the outcome. A backprop mask over the whole of a labelled context removed `difference` and damaged the other ops (E2). The same mask at the example answers alone removed it at a small cost to them (E8). This was a large difference, and every later run agreed with it: removal and spill followed where the mask ended.
 
@@ -2633,9 +2633,9 @@ The masks met the same obstacles in training that the anchor did. Anchored runs 
 
 A mask that arrives late still localizes the op. With no mask until epoch 128, the edit removed nearly all of `difference` within some 30 epochs of the mask coming on, at more cost to the other ops (E15). The runs cannot say whether the model moved what it had or learned the op again on the axis. Either way, it is a first sign that routing could be applied to a model that already knows the concept, and that doing so early is cleaner.
 
-What is still missing is a push. Nothing in these runs keeps the other ops off the axis: the one attempt at a mask-based push used the whole-context mask of E3, before any of the later additions. The spill of the best form was {span(g["spill"] for g in _e15_as)}, against 0.02 or less in the stored runs of the anchor. That gap could come from the missing push, from the mask, from the additions, or from the difference in tuning, and the spill of the anchor was measured in other experiments. Holding the embedding table off the axis might also help the anchor, which we have not tried.
+A push is still missing. Nothing in these runs keeps the other ops off the axis: the one attempt at a mask-based push used the whole-context mask of E3, before any of the later additions. The spill of the best form was {span(g["spill"] for g in _e15_as)}, against 0.02 or less in the stored runs of the anchor. That gap could come from the missing push, from the mask, from the additions, or from the difference in tuning, and the spill of the anchor was measured in other experiments. Holding the embedding table off the axis might also help the anchor, which we have not tried.
 
-The limits are those of a scout: one synthetic task, one concept, the position rule developed and scored at the same four seeds, and SGTM run only as published and with added parts. With those in mind, the arm of gradient routing we would carry forward is the last one that worked: the embedding table held off the axis, the mask focused over positions and slices on the magnitude of the alignment, sharp by epoch 100, with the usual ramp on its strength.
+The limits are those of a scout: one synthetic task, one concept, the position rule developed and scored at the same four seeds, and SGTM run only as published and with added parts. With those in mind, the arm of gradient routing we would use next is the last one that worked: the embedding table held off the axis, the mask focused over positions and slices on the magnitude of the alignment, sharp by epoch 100, with the usual ramp on its strength.
 """
 
 # %%
