@@ -371,7 +371,7 @@ def alpha_draw(data: dict, alt_text: str) -> str:
             for run in data["runs"]:
                 ink = inks[run["name"]]
                 y = run["alpha"][s]
-                ax.plot(run["epoch"], run["diff"][s], ":", lw=0.8, color=ink, label=f"{run['name']}, `difference`")
+                ax.plot(run["epoch"], run["diff"][s], ":", lw=0.8, color=ink, label=f"{run['name']}, difference")
                 ax.plot(run["epoch"], y, "-", lw=0.9, color=ink, label=f"{run['name']}, other ops")
                 ax.plot(run["epoch"][-1], y[-1], SEED_MARKS[run["seed"]], ms=3, color=ink, clip_on=False)
             ax.set_title(f"slice {s}", fontsize=7)
