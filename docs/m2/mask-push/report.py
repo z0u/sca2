@@ -9,7 +9,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-TODO: what we tried (a push on the contexts with no label, beside the best focused mask of the masking scout) and which way it came out.
+We turned down the gradient through $e_1$ on every context with no label, beside the best focused mask of the masking scout, hoping to keep the other ops off the axis. It did the opposite: the other ops moved onto $e_1$, and the edit cost them far more.
 ///
 
 The masking scout found a form of gradient routing[^routing] on $e_1$ that needs no oracle and places the op at the example answers. Its edit removed nearly all of `difference` in all four runs, with a little spill on the other ops that grew over the second half of training.
@@ -32,7 +32,7 @@ import numpy as np
 import experiment as ex
 from mini.lit import memo, stop
 from mini.store import project_store
-from mini.vis import figure_html, light_dark, spread, themed
+from mini.vis import figure_html, light_dark, spread, spread_key, themed
 
 ms = ex.ms
 ac = ms.fc.ac
@@ -160,8 +160,8 @@ def reach_epoch(lab: str, level: float = 0.6) -> float:
 r"""
 ## Observations
 
-- [The push and the edit (E1)](#the-push-and-the-edit-e1): TODO.
-- [Other ops on the axis along training (E2)](#other-ops-on-the-axis-along-training-e2): TODO.
+- [The push and the edit (E1)](#the-push-and-the-edit-e1): with the push, the edit still removed most of `difference`, but it took most of the other ops with it, in all four runs.
+- [Other ops on the axis along training (E2)](#other-ops-on-the-axis-along-training-e2): the other ops came to lie largely along $e_1$ within the first 32 epochs, at every slice, and the focus of the mask moved from the answers to the separators.
 
 ## Scope and method
 
@@ -180,8 +180,6 @@ So the push is heaviest on the early blocks and early in training, more steeply 
 The push also reaches the unlabelled half of the `difference` contexts, and a labelled context that the training window cuts short. Two costs could follow: the model may learn the op more slowly, or it may learn a copy of the op off the axis from those contexts, which the edit would then leave in place.
 
 The two conditions share seeds, but a shared seed fixes only the start, so we compare the runs as two independent groups. With four runs each, only a difference larger than the spread over seeds counts as a lead; the scout also found that a few early epochs can send a run one way or another.
-
-The push is light where and when the scout runs had their spill: late in training, and at the last slice. So if it changes nothing, that tells us about an early push on the early blocks, not a late one.
 
 Left out: a push at a lower weight, a push focused on the positions where the pull mask is on, slice weights taken batch by batch from the labelled contexts, and lower label rates.
 
@@ -212,7 +210,7 @@ Where the mask is
 
 # %%
 
-if not (len(NO_PUSH) == 4 and len(PUSH) == 4 and all(lab in G for lab in NO_PUSH + PUSH)):
+if not (len(NO_PUSH) == 4 and len(PUSH) == 4 and all(lab in G and lab in SELECTION for lab in NO_PUSH + PUSH)):
     stop("Results to come.")
 
 E1 = NO_PUSH + PUSH + FLAT
@@ -397,30 +395,73 @@ def alpha_data(labels: list[str]) -> dict:
 
 # %%
 
-r"""
+_e1_alt = """
+    Without the push, the edit takes difference to near zero from about epoch 64 and leaves the other ops close to
+    their trained curve. With the push, the edit also takes difference to near zero, but the other ops under the
+    edit fall far below their trained curve from early in training, and the gap widens to the end. A grid of line
+    charts over 400 epochs, one column per condition with four seeds each; the end values are in the table below.
+"""
+_e1_caption = f"""
+    **Each run at the end of training, on the whole held-out set.** Removal is net of the same edit along other
+    axes; raw removal is not. Task is the mean expected match over the other six ops, as trained and under the edit.
+    The last column is the role with the most pull mask at slices 2 and 3 of held-out `difference` contexts.
+    {spread_key("seeds", "The control row gives")}
+"""
+
+rf"""
 ## The push and the edit (E1)
 
 Does the push make the edit more selective? The main measure is spill, with removal beside it. If the push keeps other ops off the axis, spill falls and removal stays where it was. If the unlabelled `difference` contexts teach the op off the axis, removal falls.
 
 The remaining spill may instead come from what the labelled contexts put on the axis, which the other contexts then use. A push on the unlabelled contexts cannot reach that, so spill would stay where it was, as with the unfocused mask in E3 of the masking scout.
 
-TODO: curves of expected match along training, with and without the edit, one column per condition; a table of the end scores per run.
+{curves_draw(curves_data(E1), "e1", _e1_alt)}
 
-TODO: what we saw, and what we make of it.
+The push made the edit far less selective. Without it, the edit cost the other ops little: spill was {span(G[lab]["spill"] for lab in NO_PUSH)}. With it, spill was {span(G[lab]["spill"] for lab in PUSH)}, and the edit left the other ops at {span(G[lab]["task, edited"] for lab in PUSH)}, where they had been trained to about {num(float(np.mean([G[lab]["task"] for lab in PUSH])))}. That held in all four runs, and the gap is many times the spread over seeds.
+
+The cost appeared early and grew. By epoch 100 the edit already took more from the other ops with the push than it did at the end of training without it, and the gap widened to the end.
+
+Removal changed less: {span(G[lab]["removal"] for lab in PUSH)} with the push against {span(G[lab]["removal"] for lab in NO_PUSH)} without. The edit took all of `difference` in every run with the push, so the lower net figure comes from the edit along other axes, which also took more here. The model learned `difference` and the other ops as well as without the push.
+
+{end_table(E1, _e1_caption)}
+
+So the push did not keep the other ops off the axis; it went the other way. E2 follows where they went.
 """
 
 # %%
 
-r"""
+
+def _end_alpha(labels: list[str]) -> list[float]:
+    """The size of the alignment of the other ops at slices 2 to 4 at the end of training, every run and slice."""
+    return [float(v) for lab in labels for v in other_alpha(lab)[-1, 2:]]
+
+
+def _reach(labels: list[str]) -> list[float]:
+    return [reach_epoch(lab) for lab in labels]
+
+
+_e2_alt = """
+    Without the push, the other ops stay near zero alignment with e1 at every slice for the whole run. With the push,
+    their alignment rises to between a third and two thirds by epoch 32, to between a half and three quarters by
+    epoch 100, and stays there to the end. Line charts over 400 epochs, one panel per slice (1 to 4), one line per run.
+"""
+
+rf"""
 ## Other ops on the axis along training (E2)
 
 Does the push keep other ops off $e_1$, and what does it cost? We follow the alignment of the other ops with $e_1$ along training, slice by slice, in both conditions, and check two costs: how soon the model learns `difference`, and whether the pull mask still ends at the answers.
 
 In the scout runs that alignment was mostly in place by epoch 32 and changed little afterwards, while spill grew. So it is open whether the late spill comes from more of the other ops on the axis or from more use of what is already there.
 
-TODO: the alignment of the other ops along training, by slice; where the mask ends.
+{alpha_draw(alpha_data(E1), _e2_alt)}
 
-TODO: what we saw, and what we make of it.
+With the push, the other ops lay largely along $e_1$ at every slice. At the end of training their alignment at slices 2 to 4 was {span(_end_alpha(PUSH))}, against {span(_end_alpha(NO_PUSH))} without the push. Most of the rise came within the first 32 epochs, while the push was at its strongest and the mask was still ramping in, and stayed high to the end.
+
+The focus of the pull mask followed. With the push, it ended with the most mask at the separators of `difference` contexts in all four runs, where without the push it ended at the answers. So the states that lead on $|\alpha|$ in a `difference` context were no longer those that hold the op.
+
+The model learned `difference` about as fast with the push as without it: expected match reached 0.6 at epoch {span(_reach(PUSH), ".0f")} with the push and {span(_reach(NO_PUSH), ".0f")} without.
+
+What we make of it. In the runs with no push, the other ops stayed off $e_1$, and the task gradient from their contexts may be what kept them there. Whatever the labelled contexts teach the shared weights to write onto $e_1$ also reaches the other contexts, and if it does not help them, their loss pulls it back off. The push turned that gradient down, so nothing pulled the other ops back, and $e_1$ became a direction where anything could collect. This fits all four runs, and E3 of the masking scout, where a push at full strength did no better than no push, but we have not tested it.
 """
 
 # %%
@@ -428,7 +469,11 @@ TODO: what we saw, and what we make of it.
 r"""
 ## Discussion
 
-TODO.
+A mask that mutes the gradient through $e_1$ on the unlabelled contexts did not act like the anti term. The anti term asks every state to move off the axis. The push only stops the unlabelled contexts from asking for anything along it, in either direction, and in these runs that request seems to have been what kept the other ops off. With it turned down, the other ops came onto the axis early and stayed.
+
+So a push for gradient routing has to act on the states, as the anti term does, if it is to keep other ops off the axis. A mask can only decide which contexts get a say. If that holds, the hybrid of the masking scout (the pull mask with the anti term in the loss) is the form to try with the newer focus, and a gentler mute would at best do less harm.
+
+These are four runs per condition at one label rate, with one push schedule. The effect is large and the same in every run, so we are fairly sure of the direction. The account of why rests on what we saw along training, and we have not run a test that separates it from others.
 """
 
 # %%
