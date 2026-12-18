@@ -96,10 +96,60 @@ Pull as a mask
 :   On a labelled `difference` context, the gradient at slices 1 to 3 reaches the blocks only through the e₁ component of each state; the other 63 components get a weight of zero. So whatever the task asks the blocks to write for a labelled context goes onto e₁. The anchor adds a loss term, which moves the states toward e₁ even where the task doesn't ask for it. The mask adds nothing to the loss: it only decides where the update for the task goes.
 
 Push as a mask
-:   On every context, the gradient through the e₁ component is scaled by a weight. A weight of zero stops other contexts from teaching the blocks to write e₁. A negative weight pushes them away from it, as ERA does with its weight of −0.75 on the original neurons. The weights can follow the anti schedule (falling off with depth, annealed). A mask changes nothing in the forward pass, so if labelled training leads early blocks to write e₁ on other ops, a zero weight leaves that in place. I expect a negative weight to be needed.
+:   On every context, the gradient through the e₁ component is scaled by a weight. A weight of zero stops other contexts from teaching the blocks to write e₁. A negative weight pushes them away from it, as ERA does with its weight of −0.75 on the original neurons. The weights can follow the anti schedule (falling off with depth, annealed). A mask changes nothing in the forward pass, so if labelled training leads early blocks to write e₁ on other ops, a zero weight leaves that in place. The plan expected a negative weight to be needed; the first steps found that neither a zero nor a negative weight makes the edit selective (see below).
 
 Focusing
 :   The anchor pools its pull over positions, weighting each by how far its state already leans toward e₁. The same weights can scale the pull mask per position, so routing concentrates where the evidence for the op is gathering. It needs no role labels. Without focusing, the pull mask is the same at every position of a labelled context, since a label covers the whole context. Focusing is unlikely to match an oracle that knows which positions carry the evidence, but such an oracle needs role labels, which a real corpus lacks. The exploratory steps try GR on e₁ with and without focusing, and the final comparison keeps whichever form works better. If focused routing works well, it may be worth writing up on its own. Weights from the frequency of each token in forget and retain data, as in ERA, would do almost nothing here, since every op uses the same tokens, so they are left out.
+
+## Findings of the exploratory steps so far
+
+The [masking scout](/docs/m2/masking-scout/report.py) holds the steps, one section each. Four have run, at two seeds, so each line below is a lead to plan with and may change.
+
+SGTM as published, at 1 label in 2
+:   Removal was complete on held-out contexts, from the first epochs on. The cost was in learning: `difference` ended under the controls on both runs, and on one run the other ops did too. With every `difference` context labelled the op was never learned, so the set-aside parts are too small to learn it alone. A partial removal costs every op, so SGTM removal can't be graded. A smaller set-aside part, or one in fewer blocks, is the first thing to try against the slow learning.
+
+GR on e₁, at 1 label in 2
+:   The pull mask worked: the e₁ edit removed the whole op, and a quarter of the edit already did. The edit was not selective, since the other ops came to use e₁ too. With our schedules and focusing, the query `=` embedding moved onto e₁ and the edit erased the token (a latch).
+
+The push
+:   A mask on the other contexts, with a weight of zero or of −0.75, did not make the edit selective. A mask changes no state, so it cannot take off e₁ what the labelled contexts taught the writers to put there. The anti term of the anchor can, and a hybrid of the pull mask with the anti term was selective through the middle of training. It lost that by the end, once through a latch.
+
+Fewer labels
+:   The same hybrid, with fixed masks, removed under half of the op at 1 in 10 (and was still gaining when training ended) and none at 1 in 50, with or without the anti term. The anchor removes most of the op at both rates. One explanation, not yet tested: the mask asks for nothing on e₁, it only limits what the labelled contexts teach, and the unlabelled contexts teach the op freely elsewhere.
+
+Who the mask acts on
+:   The stream mask limits the writers only: a block that reads the routed slices keeps its full gradient. Pressure on the readers would need a change to the forward pass, as SGTM makes when it zeroes the set-aside parts on retain-labelled contexts.
+
+The anchor with a mask added, at 1 label in 50
+:   Adding the pull term of the anchor to the hybrid took removal from nothing to most of the op on both runs, which is evidence that the pull does most of the placing at this rate. Adding the pull mask to the full anchor did no visible harm. So did a mask on the readers: on a labelled context, the task loss updates the input weights of the blocks that read slices 1 to 3 only in the column that reads e₁. All six masked runs ended with most of the op removed, and one of the two runs of the anchor alone ended lower (0.67 net). That leans toward the masks and is within chance at two seeds. One run with the reader mask spilled a little (0.04). Sixteen more seeds of the reader mask followed: all eighteen masked runs ended at 0.87 net or more, where three of ten anchor runs with no mask ended at 0.67 or less. Five of the eighteen spilled more than the D2.2 criterion; the anti weights were tuned without the mask.
+
+A second pass, with each method closer to its paper (E8 to E10)
+:   GR with the backprop mask at the example answers alone, chosen by an oracle that knows the corpus layout, learned every op as the controls do at 1 label in 2, and the edit removed most of the op with more spill than the anchor. The same mask removed nothing at 1 in 50. Focusing in place of the oracle, with fixed masks and no push, latched on both runs. SGTM with the set-aside head and units added to the model learned the other ops on both runs and removed the op completely; `difference` stayed slow, though one enlarged run with no mask learned it at the usual pace. In the anchor runs with the reader mask, the evidence written off e₁ at the example answers is the same as without the mask.
+
+A focused mask (E12)
+:   The pooling weights of the anchor set the strength of the backprop mask at each position, so the rest of a labelled context keeps its gradient, as under the oracle. With the embedding table open to labelled contexts, the mask ended at the example answers in eight of ten runs at 1 label in 2, with no oracle. Three of the ten removed most of the op at a moderate spill. At two of the four seeds a syntax token embedding ended along $-e_1$ during the soft phase of the focus, and the edit erased every op. A shield on the embedding table made the runs fragile to an edit along any axis. Lower label rates are untried. Work on the position rule continues in a report of its own.
+
+A ramp on the mask strength (E13)
+:   The focused mask over slices with its strength ramped in over the first 40 epochs, as the anchor ramps its pull weight. At two of four seeds the edit was as selective as the best run of E12. At the other two a syntax token embedding ended along $-e_1$ again, and the edit erased every op. Two runs with no mask at those seeds show that the embedding leans a little along the axis in the first epochs and that plain training removes the lean; with the mask it grew, at one seed while the mask was at a third of its strength or less. The anchor does not latch at these seeds. An anti term at the embedding slice beside the mask is untried.
+
+The embedding table held off the axis (E14)
+:   The lean that grew into the latch is the random initialization of the token embeddings. With every token embedding held at zero on e₁ for the whole run (a latent concept needs no component in the table), no run latched and the edit cost the other ops little in all four runs (spill under 0.1). Removal then followed where the focused mask ended: 0.84 and 0.89 where it ended at the answers, 0.64 and 0.25 where it ended at `=` or an operand. The position rule is still to fix.
+
+The sign of the placement (E15)
+:   Routing places the op at the answers along e₁ in some runs and along −e₁ in others, and a focus on the signed alignment cannot follow a negative placement: in eight of eight runs with the table off the axis, the signed focus ended at the answers when they leaned positive and elsewhere when they leaned negative. The oracle with the table off the axis did well with either sign (removal 0.86 and 0.90, spill 0.11 and −0.01). With the focus on the magnitude of the alignment, the mask ended at the answers in three of four runs (removal 0.84 to 0.92, spill 0.01 to 0.15) and at the operands in the fourth (spill 0.32). With that focus sharpening by epoch 100 in place of epoch 40, it ended at the answers in four of four runs (removal 0.87 to 0.90, spill 0.05 to 0.11), close to the oracle; four runs do not yet say how reliable that is. The mask weight in these runs holds to the end of training; later steps should do the same.
+
+When the focus decides and when the mask arrives (E16)
+:   Timing changes to the best condition of E15. With no mask until epoch 128, after most of the op is learned, the edit still removed 0.89 to 0.93, at more spill (0.08 to 0.31): the edit comes to remove the op within some 30 epochs of the mask coming on, less cleanly. A focus that steps from soft to sharp at epoch 64 did less evenly than the slow sharpening (removal 0.80 to 0.91, spill 0.03 to 0.20). A ramp of 100 epochs on the mask strength beside the slow sharpening changed little in three runs and spilled in the fourth (0.36).
+
+A note on names. Gradient routing and SGTM are one family: both mask gradients to decide where a concept is learned. From here on we call the family gradient routing, and tell its members apart by the kind of mask. A backprop mask is on the gradient as it flows back through a state, so it limits everything upstream of that state (the stream form of gradient routing). An update mask is on the gradient of a parameter, so it limits that parameter alone (SGTM, onto a set-aside part of the model; the reader mask, onto the weights that read e₁).
+
+What this changes in the plan:
+
+- At 1 in 50, the rate of the final comparison, GR on e₁ as first proposed removes nothing, so that row would be a known null. The forms that work at that rate are the anchor with a mask added (on the writers, the readers, or both). Whether a mask makes runs that end with little removal rarer needs more seeds than the exploratory steps use; it is the next question, and it may reshape the rows of the comparison.
+- Focusing and our schedules are untested at the lower rates. At 1 in 2 they came with a latch, and three things changed at once, so they should be tried one at a time.
+- SGTM has not been run below 1 in 2. Its retain labels stay at 1 in 10.
+- For SGTM, add the set-aside parts to the model (a ninth head and eight more units per block). For GR on e₁ with no anchor terms, masking every position of a labelled context is too broad; the mask at the answers works at 1 in 2 with an oracle, and a way to find those positions without one is still missing.
+- The e₁ edit is scored net of a baseline (the median over the other 63 axes) and at a quarter of the edit as well as in full, because routed runs can be fragile to an edit along any axis.
 
 ## Proposed conditions
 
@@ -110,7 +160,7 @@ The rows are the conditions of the final comparison. The last column lists the s
 | control | none | nothing |
 | sans-diff | trained without `difference` | nothing |
 | anchor | e₁ edit (and perhaps weight ablation) | nothing (fixed-labels covered the label rate) |
-| GR on e₁ | e₁ edit (and perhaps weight ablation) | label rate, mask weights, schedules, focusing |
+| GR on e₁ | e₁ edit (and perhaps weight ablation) | label rate, mask weights, schedules, focusing, and the anchor terms beside the masks (a hybrid) |
 | SGTM | zero the set-aside output weights | label rate, set-aside size and blocks |
 
 The anchor is the recipe of record, unchanged. GR on e₁ and SGTM take their settings from the exploratory steps. Weight ablation joins the stream rows if the experiment testing it shows it removes the op cleanly.
@@ -142,6 +192,13 @@ D2.2 found that linear erasers fitted after training remove about as much as the
 ## Decided later
 
 Whether a second label rate joins the final comparison, and whether SGTM gets the step with noisy retain labels, both wait for the first exploratory results.
+
+## Notes for the write-up
+
+Points for the report and the post when these results are published.
+
+A latent concept needs a position rule
+:   In the tests of both papers, as far as we recall them, the concept shows in the data that the mask is keyed to: a digit class, a chosen token, the language or topic of a document, the kind of episode. Check each against the paper before citing it. On our task the op never appears as a token, every token of a `difference` context also appears under the other ops, and the model infers the op from the examples. So no token or position marks the concept, and gradient routing needs a rule for where to mask. The masking scout found that a mask over the whole labelled context costs learning and makes the model fragile (E2), that a mask at the example answers works when an oracle picks them (E8), and that a focused mask finds them in most runs with no oracle, though its edit was selective in few (E12). The comparison should state this difference in setup, and mark the focused mask as our addition to the method.
 
 ## References
 

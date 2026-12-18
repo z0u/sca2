@@ -8,7 +8,7 @@ import numpy as np
 import optax
 import pytest
 
-from sca.anchoring import LabelSpec, make_anchored_train_step, sample_anchored_batches
+from sca.anchoring import AnchorSpec, LabelSpec, make_anchored_train_step, sample_anchored_batches
 from sca.config import DataConfig, ModelConfig
 from sca.model import build_model
 from sca.routing import (
@@ -291,6 +291,115 @@ def test_a_retain_labelled_batch_leaves_the_set_aside_parameters_alone():
     assert on < 1e-6
 
 
+def test_a_shielded_embedding_table_takes_no_update_from_a_labelled_context():
+    """With an untied readout, as the experiments have: a tied table would still learn through the readout."""
+    m0 = build_model(model_config().model_copy(update={"tie_embeddings": False}), key=jr.key(0))
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    step = make_routed_train_step(opt, RouteSpec(shield_embedding=True), n_lines=1)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    m1, *_ = step(m0, opt.init(params), x, y, jnp.ones(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0), jnp.zeros(4))  # fmt: skip
+    unmoved = m0.normalize_weights().transformer.wte  # the step puts the rows back on the sphere
+    np.testing.assert_allclose(np.asarray(m1.transformer.wte), np.asarray(unmoved), atol=1e-6)
+    assert float(jnp.abs(m1.transformer.readout - m0.normalize_weights().transformer.readout).max()) > 1e-6
+
+
+def test_a_clean_embedding_table_has_no_component_on_the_axis_after_a_step():
+    m0 = build_model(model_config().model_copy(update={"tie_embeddings": False}), key=jr.key(0))
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    step = make_routed_train_step(opt, RouteSpec(clean_embedding=True), n_lines=1)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    m1, *_ = step(m0, opt.init(params), x, y, jnp.ones(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0), jnp.zeros(4))  # fmt: skip
+    wte = np.asarray(m1.transformer.wte)
+    np.testing.assert_allclose(wte[:, 0], 0.0, atol=1e-7)
+    np.testing.assert_allclose(np.linalg.norm(wte, axis=1), 1.0, atol=1e-5)
+    assert float(np.abs(wte - np.asarray(m0.normalize_weights().transformer.wte))[:, 1:].max()) > 1e-6
+
+
+def test_the_anti_term_moves_the_update_and_leaves_the_task_loss_reported():
+    m0 = model()
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    args = (m0, opt.init(params), x, y, jnp.zeros(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0))
+    plain, _, task0, *_ = make_routed_train_step(opt, RouteSpec(), n_lines=1)(*args, jnp.zeros(4))
+    hybrid, _, task1, *_ = make_routed_train_step(opt, RouteSpec(anti_term=True), n_lines=1)(*args, jnp.full(4, 5.0))
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-6)
+    assert float(jnp.abs(hybrid.transformer.wte - plain.transformer.wte).max()) > 1e-6
+
+
+def reader_step(spec, mask, seed=1):
+    """One SGD step of the routed step with no stream mask, and the model it started from."""
+    m0 = build_model(model_config().model_copy(update={"tie_embeddings": False}), key=jr.key(0))
+    x = jnp.asarray(np.random.default_rng(seed).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    step = make_routed_train_step(opt, spec, n_lines=1)
+    state = opt.init(eqx.filter(m0, eqx.is_inexact_array))
+    out = step(m0, state, x, y, jnp.asarray(mask, jnp.float32), jnp.zeros(x.shape, int), jnp.asarray(0.0), jnp.zeros(4))
+    return m0, out[0], out[2]
+
+
+def test_the_reader_mask_with_no_labelled_context_is_the_plain_step():
+    _, plain, task0 = reader_step(RouteSpec(), np.zeros((2, 32)))
+    _, masked, task1 = reader_step(RouteSpec(reader_mask=True), np.zeros((2, 32)))
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-5)
+    leaves_close(masked, plain, atol=1e-5)
+
+
+def test_a_labelled_context_teaches_the_readers_of_a_pulled_slice_only_through_the_axis():
+    """With every context labelled, the readers' other input columns move only by the renormalization."""
+    m0, plain, _ = reader_step(RouteSpec(), np.ones((2, 32)))
+    _, masked, _ = reader_step(RouteSpec(reader_mask=True, slices=(1, 2)), np.ones((2, 32)))
+    for get in (
+        lambda m, i: m.transformer.blocks[i].attn.qkv.weight,
+        lambda m, i: m.transformer.blocks[i].mlp.fc.weight,
+    ):
+        for i in (1, 2):
+            before, after = np.asarray(get(m0, i)), np.asarray(get(masked, i))
+            # Off the axis, each row keeps its direction: only its length changed, when the row was renormalized.
+            cos = (before[:, 1:] * after[:, 1:]).sum(1) / (
+                np.linalg.norm(before[:, 1:], axis=1) * np.linalg.norm(after[:, 1:], axis=1)
+            )
+            np.testing.assert_allclose(cos, 1.0, atol=1e-6)
+            assert np.abs(after[:, 0] - before[:, 0]).max() > 1e-6
+        # A block that reads no pulled slice is updated as in the plain step.
+        np.testing.assert_allclose(np.asarray(get(masked, 0)), np.asarray(get(plain, 0)), atol=1e-5)
+
+
+def test_the_pull_term_with_the_anti_term_and_no_mask_is_the_anchored_step():
+    data, ops = corpus()
+    x, y, mask, line_id, line_w, _ = next(
+        sample_routed_batches(
+            data, data_config(), model_config(), 1, np.random.default_rng(3), spec_of(ops), NEWLINE, 8, crop="whole"
+        )
+    )
+    assert float(mask.sum()) > 0
+    opt = optax.sgd(1.0)
+    m0 = model()
+    state = opt.init(eqx.filter(m0, eqx.is_inexact_array))
+    n_lines = line_w.shape[1]
+    anchored = make_anchored_train_step(opt, tau=0.1, n_lines=n_lines, slices=(1, 2, 3), anti_slices=(0, 1, 2, 3))
+    want, _, task0, *_ = anchored(m0, state, x, y, mask, line_id, jnp.asarray(2.0), jnp.full(4, 0.3), line_w)
+    routed = make_routed_train_step(
+        opt,
+        RouteSpec(anti_term=True),
+        n_lines,
+        pull=AnchorSpec(peak=2.0, warmup_epochs=1, anneal_start=2, anneal_end=3, tau=0.1),
+    )
+    got, _, task1, *_ = routed(
+        m0, state, x, y, mask, line_id, jnp.asarray(0.0), jnp.full(4, 0.3), line_w, None,
+        taus=jnp.asarray([2.0, 0.1, 1.0]),
+    )  # fmt: skip
+    np.testing.assert_allclose(float(task0), float(task1), rtol=1e-6)
+    assert float(jnp.abs(want.transformer.wte - m0.transformer.wte).max()) > 1e-6
+    leaves_close(got, want, atol=1e-5)
+
+
 @pytest.mark.parametrize("tau", [None, 0.1])
 def test_routed_step_compiles_with_line_weights(tau):
     data, ops = corpus()
@@ -385,6 +494,12 @@ def test_train_routed_runs_and_records(data_dir, tmp_path, method):
     assert metrics[-1].train_loss < metrics[0].train_loss
 
 
+def test_train_routed_runs_with_the_pull_term(data_dir, tmp_path):
+    pull = AnchorSpec(peak=1.0, warmup_epochs=1, anneal_start=5, anneal_end=6, tau=0.1)
+    _, metrics, traj = run(data_dir, tmp_path / "run", RouteSpec(anti_term=True), crop="whole", pull=pull)
+    assert len(metrics) == 6 and np.isfinite(traj["val_loss"]).all()
+
+
 def test_a_resumed_routed_run_is_the_straight_run(data_dir, tmp_path):
     from sca.compute.training import resume_state_dir
 
@@ -402,3 +517,81 @@ def test_a_resumed_routed_run_is_the_straight_run(data_dir, tmp_path):
         np.testing.assert_array_equal(a, b)
     assert m1 == m2
     np.testing.assert_array_equal(t1["m_op1"], t2["m_op1"])
+
+
+def test_roles_limit_the_mask_to_some_positions_of_a_labelled_context():
+    data, ops = corpus()
+    mc, dc = model_config(), data_config()
+    args = (data, dc, mc, 4, np.random.default_rng(3), spec_of(ops), NEWLINE, 8)
+    whole = list(sample_routed_batches(*args))
+    args = (data, dc, mc, 4, np.random.default_rng(3), spec_of(ops), NEWLINE, 8)
+    some = list(sample_routed_batches(*args, roles=(3,), role_period=4))
+    assert sum(w[2].sum() for w in whole) > 0
+    for w, s in zip(whole, some, strict=True):
+        np.testing.assert_array_equal(w[0], s[0])  # the same batches
+        assert np.all(s[2] <= w[2])  # a subset of the labelled positions
+    kept = sum(s[2].sum() for s in some)
+    assert 0 < kept < sum(w[2].sum() for w in whole)
+
+
+def test_set_aside_parts_can_be_added_beside_a_full_model():
+    """A head and units beyond the usual sizes (attention wider than the stream) can be set aside and removed."""
+    mc = ModelConfig(vocab_size=64, block_size=32, n_embd=16, n_head=3, n_head_dim=8, n_ff=64, n_layer=3)
+    m = build_model(mc, key=jr.key(0))
+    spec = SetAside(heads=(2,), units=tuple(range(32, 40)))
+    idx = jnp.asarray(np.random.default_rng(1).integers(1, 30, size=(2, 32)))
+    _, full = m.stream_and_logits(idx)
+    _, off = stream_and_logits_set_aside(m, idx, spec, jnp.ones(idx.shape))
+    _, removed = remove_set_aside(m, spec).stream_and_logits(idx)
+    assert not np.allclose(np.asarray(full), np.asarray(off))
+    np.testing.assert_allclose(np.asarray(off), np.asarray(removed), atol=1e-5)
+
+
+def test_focus_temperatures_given_per_step_match_the_fixed_ones_and_soften_the_focus():
+    L1, B, T, C = 3, 1, 6, 4
+    rng = np.random.default_rng(0)
+    states = jnp.asarray(rng.normal(size=(L1, B, T, C)).astype(np.float32))
+    labelled, line_id = jnp.ones((B, T)), jnp.zeros((B, T), int)
+    args = (states, labelled, line_id, 1, jnp.asarray(1.0), jnp.zeros(L1))
+    spec = RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, scheduled_focus=True)
+    fixed = routing_masks(*args, spec)
+    same = routing_masks(*args, spec, (jnp.asarray(0.1), jnp.asarray(0.1)))
+    soft = routing_masks(*args, spec, (jnp.asarray(10.0), jnp.asarray(10.0)))
+    np.testing.assert_allclose(same, fixed, rtol=1e-5)
+    # A soft focus spreads the routed gradient: the axis weights at the pulled slices are closer to 1 everywhere.
+    assert float(jnp.abs(soft[1:, ..., 0] - 1).max()) < float(jnp.abs(fixed[1:, ..., 0] - 1).max())
+
+
+def test_a_selecting_focus_masks_the_leading_position_and_leaves_the_axis_gradient_whole():
+    L1, B, T, C = 3, 2, 6, 4
+    rng = np.random.default_rng(1)
+    states = jnp.asarray(rng.normal(size=(L1, B, T, C)).astype(np.float32))
+    # Two lines in the first window (the second one unlabelled), one labelled line in the second window.
+    labelled = jnp.asarray([[1, 1, 1, 0, 0, 0], [1, 1, 1, 1, 1, 1]], jnp.float32)
+    line_id = jnp.asarray([[0, 0, 0, 1, 1, 1], [2, 2, 2, 2, 2, 2]])
+    args = (states, labelled, line_id, 3, jnp.asarray(1.0), jnp.zeros(L1))
+    masks = routing_masks(*args, RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, focus_selects=True))
+    off, axis = masks[..., 1], masks[..., 0]
+    np.testing.assert_allclose(axis, 1.0, rtol=1e-6)  # the gradient along e₁ passes everywhere
+    np.testing.assert_allclose(off[0], 1.0)  # the embedding slice is not pulled
+    np.testing.assert_allclose(off[1:, 0, 3:], 1.0)  # an unlabelled line keeps its gradient
+    # In each labelled line and pulled slice, the position that leans most to e₁ has the whole mask.
+    cos = np.asarray(states[..., 0] / jnp.linalg.norm(states, axis=-1))
+    for sl in (1, 2):
+        for b, span in ((0, slice(0, 3)), (1, slice(0, 6))):
+            line = np.asarray(off[sl, b, span])
+            assert line.min() < 1e-6 and int(line.argmin()) == int(cos[sl, b, span].argmax())
+            assert (line >= 0).all() and (line <= 1).all()
+    # A soft temperature spreads the mask over more of the line; a sharp one leaves the other positions free.
+    soft = routing_masks(*args, RouteSpec(slices=(1, 2), tau=10.0, focus_selects=True))[1:, 1, :, 1]
+    sharp = routing_masks(*args, RouteSpec(slices=(1, 2), tau=0.01, focus_selects=True))[1:, 1, :, 1]
+    assert float(soft.mean()) < float(off[1:, 1].mean()) < float(sharp.mean())
+    # Over slices too: one position of the line has the whole mask at one slice, and no slice is masked more.
+    both = RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, focus_selects=True, focus_selects_slices=True)
+    over = routing_masks(*args, both)[1:, 1, :, 1]
+    assert int((over < 1e-6).sum()) == 1 and bool((over >= off[1:, 1] - 1e-6).all())
+    # A focus on the size of the alignment gives the whole mask to the position that leans most in either direction.
+    sized = routing_masks(*args, RouteSpec(slices=(1, 2), tau=0.1, slice_tau=0.1, focus_selects=True, focus_abs=True))
+    for sl in (1, 2):
+        line = np.asarray(sized[sl, 1, :, 1])
+        assert int(line.argmin()) == int(np.abs(cos[sl, 1]).argmax())

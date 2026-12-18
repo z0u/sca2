@@ -786,4 +786,12 @@ D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in e
 
     <!-- mini:figures ./m2/fixed-draw/report.py -->
 
+- [Gradient masking on our task: SGTM and gradient routing on e₁](./m2/masking-scout/report.py)
+
+    The exploratory steps of the comparison plan, one section per step. SGTM as published, with labels on half of the `difference` contexts, removed the op almost completely at every point in training, but the runs learned the task more slowly than the controls.
+
+    <span class="tags">`exploratory` `in-context` `labels`</span>
+
+    <!-- mini:figures ./m2/masking-scout/report.py -->
+
 </details>

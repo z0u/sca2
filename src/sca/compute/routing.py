@@ -13,7 +13,17 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-from sca.anchoring import PROMPT_SPAN, AnchorSpec, AntiSpec, Crop, LabelSpec, alignment, margin, softmin_weights
+from sca.anchoring import (
+    PROMPT_SPAN,
+    AnchorSpec,
+    AntiSpec,
+    Crop,
+    LabelSpec,
+    alignment,
+    clean_embedding_rows,
+    margin,
+    softmin_weights,
+)
 from sca.compute.data_pipelines import load_data
 from sca.compute.model import save_checkpoint
 from sca.compute.training import (
@@ -72,6 +82,8 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     anchor: AnchorSpec | None = None,
     anti: AntiSpec | None = None,
     push_scale: float = 1.0,
+    push_const: float | None = None,
+    pull: AnchorSpec | None = None,
     retain: np.ndarray | None = None,
     crop: Crop | None = None,
     checkpoint_every: int | None = None,
@@ -79,9 +91,12 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     n_val_batches: int = 4,
     on_record: Callable[[int, LanguageModel], None] | None = None,
     loss_mask: np.ndarray | None = None,
+    roles: tuple[int, ...] | None = None,
+    role_period: int = 0,
     stop_epoch: int | None = None,
     keep_epochs: tuple[int, ...] = (),
     resume_from: Path | None = None,
+    focus_delay: float = 0.0,
 ) -> tuple[LanguageModel, list[TrainingMetrics], dict[str, np.ndarray]]:
     """Train with GR on e₁ (*method* a `RouteSpec`) or SGTM (a `SetAside`), recording the anchored loop's trajectory.
 
@@ -89,6 +104,15 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     temperatures feed the trajectory's softmin profile as in the anchored loop), and *anti* times *push_scale*
     schedules the push (`push_vector`) on `method.push_slices`. For SGTM both are ignored; *retain* is the fixed
     draw of retain labels, one boolean per context (`sca.routing.retain_draw`), or `None` for none.
+
+    *push_const* holds the push at one value on every push slice for the whole run, in place of the anti schedule (a
+    fixed mask, as the gradient routing paper used).
+
+    *roles* and *role_period* limit the concept mask to some positions of each labelled context
+    (`sample_routed_batches`), an oracle that uses the layout of the corpus.
+
+    *pull* adds the anchor's own pull term to the loss beside the masks, on its own schedule of weight and pooling
+    temperatures (`make_routed_train_step`), so *anchor* can hold the mask fixed while the term follows the recipe.
 
     The rest is `train_anchored`'s: see its arguments. The trajectory's `weight` is the pull mask strength, its
     `anti_weight` the push vector, and its `anchor` and `anti` the two readings the masking steps return (for SGTM,
@@ -98,6 +122,8 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     assert metadata.tokenizer_config.vocab_size <= config.model.vocab_size, "Vocab size mismatch"
 
     model = build_model(config.model, key=jr.key(config.seed))
+    if isinstance(method, RouteSpec) and method.clean_embedding:
+        model = clean_embedding_rows(model, jnp.arange(model.transformer.wte.shape[0]))
     rng = np.random.default_rng(config.seed)
     train_data, val_data = split_data(data, config.data.train_split)
     epoch_length = batches_per_epoch(len(train_data), config.data, config.model)
@@ -111,15 +137,38 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     n_lines = config.model.block_size // min_line_tokens + 2
     n_slices = config.model.n_layer + 1
     if isinstance(method, RouteSpec):
-        inner = make_routed_train_step(optimizer, method, n_lines)
+        inner = make_routed_train_step(optimizer, method, n_lines, pull)
         push_slices = method.push_slices
         axes = method.axes
     else:
         inner = make_sgtm_train_step(optimizer, method)
-        anchor = anti = None
+        anchor = anti = pull = None
         push_slices = None
         axes = (0,)
-    train_steps = _scanned(lambda *a, **kw: (*inner(*a, **kw), 0.0, 0.0, 0.0), SCAN_STEPS)
+
+    def push_at(epoch: float) -> np.ndarray:
+        if push_const is None or not isinstance(method, RouteSpec):
+            return push_vector(anti, epoch, push_scale, push_slices, n_slices)
+        out = np.zeros(n_slices, np.float32)
+        out[list(range(n_slices)) if push_slices is None else sorted(set(push_slices))] = push_const
+        return out
+
+    focus_scheduled = isinstance(method, RouteSpec) and method.scheduled_focus
+    train_steps = _scanned(
+        lambda *a, **kw: (*inner(*a, **kw), 0.0, 0.0, 0.0),
+        SCAN_STEPS,
+        scheduled_tau=pull is not None or focus_scheduled,
+    )
+
+    def extras_at(epoch: float) -> list[float]:
+        """The pull term's weight and its two pooling temperatures, or under a scheduled focus the temperatures of
+        the mask (from *anchor*); ones when there is neither.
+        """
+        source = pull if pull is not None else anchor if focus_scheduled else None
+        if source is None:
+            return [1.0, 1.0, 1.0]
+        tau, slice_tau = source.taus(epoch if pull is not None else max(epoch - focus_delay, 0.0))
+        return [float(pull(epoch)) if pull is not None else 1.0, tau, 1.0 if np.isnan(slice_tau) else slice_tau]
 
     val_rng = np.random.default_rng(config.seed + 10_000)
     val_batches = list(sample_batches(val_data, config.data, config.model, max(n_val_batches, val_length), val_rng))
@@ -190,6 +239,8 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
             crop=crop,
             retain=retain,
             loss_mask=loss_mask,
+            roles=roles,
+            role_period=role_period,
         )
         sizes = _dispatch_sizes(step, epoch_length, traj_stride)
         drawn = _Prefetch(batches, sizes)
@@ -197,7 +248,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
             stacked = drawn.get()
             ats = [epoch + (len(train_losses) + i) / epoch_length for i in range(n)]
             routes = [route_strength(anchor, at) for at in ats]
-            pushes = [push_vector(anti, at, push_scale, push_slices, n_slices) for at in ats]
+            pushes = [push_at(at) for at in ats]
             pad = SCAN_STEPS - n
             model, opt_state, outs = train_steps(
                 model,
@@ -205,7 +256,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
                 stacked,
                 np.asarray(routes + [0.0] * pad, np.float32),
                 np.asarray(pushes + [np.zeros(n_slices, np.float32)] * pad, np.float32),
-                np.ones((SCAN_STEPS, 2), np.float32),
+                np.asarray([extras_at(at) for at in ats] + [[1.0, 1.0, 1.0]] * pad, np.float32),
                 np.arange(SCAN_STEPS) < n,
             )
             loss, pull_view, anti_view, *_ = np.asarray(outs[:n]).T.tolist()
@@ -257,7 +308,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     record(
         step,
         route_strength(anchor, end),
-        push_vector(anti, end, push_scale, push_slices, n_slices),
+        push_at(end),
         float(np.mean(pull_views)),
         float(np.mean(anti_views)),
     )
