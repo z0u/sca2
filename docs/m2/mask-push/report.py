@@ -421,7 +421,7 @@ The push made the edit far less selective. Without it, the edit cost the other o
 
 The cost appeared early and grew. By epoch 100 the edit already took more from the other ops with the push than it did at the end of training without it, and the gap widened to the end.
 
-Removal changed less: {span(G[lab]["removal"] for lab in PUSH)} with the push against {span(G[lab]["removal"] for lab in NO_PUSH)} without. The edit took all of `difference` in every run with the push, so the lower net figure comes from the edit along other axes, which also took more here. The model learned `difference` and the other ops as well as without the push.
+Removal changed less: {span(G[lab]["removal"] for lab in PUSH)} with the push against {span(G[lab]["removal"] for lab in NO_PUSH)} without. The edit took all of `difference` in every run with the push, so the lower net figure comes from the edit along other axes, which also took more here. The model ended with `difference` and the other ops about where it did without the push. In three runs with the push, though, the other ops stalled for a while in the middle of training before catching up.
 
 {end_table(E1, _e1_caption)}
 
