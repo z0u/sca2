@@ -295,7 +295,7 @@ def method_of(c: dict[str, Any]):
     return SetAside(heads=tuple(c["heads"]), units=tuple(c["units"]))
 
 
-def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels, probes, holdout, traj_stride: int,
+def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels, probes, holdout, traj_stride: int,  # noqa: C901
               label: str, model_seed: int) -> dict:  # fmt: skip
     """One run of *condition*, recording every *traj_stride* steps the alignment with e₁ at every slice over the
     anchored op's probes and the other ops' (`alpha_anchored`, `alpha_other`, each slice by position), and the

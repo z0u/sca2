@@ -200,6 +200,7 @@ SHOWN = {
     "gr-select-slices-abs-100-r2": "focus on |α|, sharp by 100",
     "gr-select-slices-abs-step64-r2": "focus on |α|, step at 64",
     "gr-select-slices-abs-from128-r2": "focus on |α|, mask from 128",
+    "gr-select-slices-abs-100-ramp100-r2": "focus on |α|, sharp by 100, ramp 100",
     "sgtm-added-r2": "SGTM with added parts",
     "control-added": "enlarged control",
 }
@@ -582,7 +583,8 @@ E15_ABS_SLOW = of_condition("gr-select-slices-abs-100-r2")
 E15_STEP = of_condition("gr-select-slices-abs-step64-r2")
 E15_LATE = of_condition("gr-select-slices-abs-from128-r2")
 E15 = E15_ORACLE + E15_SLOW + E15_ABS + E15_ABS_SLOW
-E15_WHEN = E15_ABS_SLOW + E15_STEP + E15_LATE
+E15_RAMP = of_condition("gr-select-slices-abs-100-ramp100-r2")
+E15_WHEN = E15_ABS_SLOW + E15_RAMP + E15_STEP + E15_LATE
 E9_CONTROL = of_condition("control-added")
 N_DIFF = next(iter(RUNS.values()))["n_anchored"] if RUNS else 0
 
@@ -1766,6 +1768,7 @@ if not (
     and E15_ABS_SLOW
     and E15_STEP
     and E15_LATE
+    and E15_RAMP
     and all(lab in SELECTION for lab in E12 + E12_KEPT + E13 + E14 + E15_SLOW + E15_ABS + E15_WHEN)
 ):
     stop("Results to come.")
@@ -2490,13 +2493,16 @@ assert (len(_signed_pos), len(_signed_neg), len(_abs_hit), len(_abs_slow_hit), l
     4,
     2,
 ), "the E15 text counts these runs in words"
-_e15_st, _e15_la = ([G[lab] for lab in labs] for labs in (E15_STEP, E15_LATE))
+_e15_st, _e15_la, _e15_ra = ([G[lab] for lab in labs] for labs in (E15_STEP, E15_LATE, E15_RAMP))
+_ramp_spilled = [lab for lab in E15_RAMP if G[lab]["spill"] > 0.2]
+assert [RUNS[lab]["model_seed"] for lab in _ramp_spilled] == [902], "the E15 text names this run"
 _step_hit = [lab for lab in E15_STEP if _leading_role(lab) == "answer"]
 _late_hit = [lab for lab in E15_LATE if _leading_role(lab) == "answer"]
 assert (len(_step_hit), len(_late_hit)) == (3, 4), "the E15 text counts these runs in words"
 _e15_when_lead = """
 With the focus sharp by epoch 100, all four runs remove difference from about epoch 64 on at little cost to the
-other ops. With the focus stepping at epoch 64, the edit removes difference for the whole run, and one run
+other ops. With the ramp of 100 epochs as well, the edit takes hold a little later, and in one run it costs
+the other ops much more. With the focus stepping at epoch 64, the edit removes difference for the whole run, and one run
 leaves a little of it at the end. With the mask from epoch 128, the edit removes little before the
 mask arrives and nearly all of difference within some 30 epochs after; the other ops lose more under the edit than in the
 other two conditions.
@@ -2506,7 +2512,7 @@ _e15_when_caption = f"""
 {spread_key("seeds", "A stored row gives")}
 """
 _e15_when_sign_caption = """
-**The sign of the placement and where the mask ended, for the three schedules.** As the table above.
+**The sign of the placement and where the mask ended, for the other schedules.** As the table above.
 """
 _e15_lead = """
 With the oracle mask and the table off the axis, the edit takes difference to near zero and leaves the other ops
@@ -2572,7 +2578,10 @@ At epoch 32 the mask in these runs was still on every position at about half str
 
 ### When the focus decides and when the mask arrives
 
-The focus that sharpened by epoch 100 did two things at once: it was present, and broad, while the op was learned, and it chose its positions late. Two more conditions take these apart. Both have the focus on $|\alpha|$, the table off the axis, and the mask weight held to the end, at seeds 900 to 903.
+The focus that sharpened by epoch 100 did two things at once: it was present, and broad, while the op was learned, and it chose its positions late. Three more conditions vary the timing. All have the focus on $|\alpha|$, the table off the axis, and the mask weight held to the end, at seeds 900 to 903.
+
+Ramp 100
+:   The focus sharpens by epoch 100 as before, and the mask strength takes 100 epochs to ramp in, in place of 40. The mask is then weaker while the focus is still broad.
 
 Step at 64
 :   The mask ramps in as before. The focus stays at its softest, a temperature of 1, until epoch 64, and then sharpens to 0.1 within 8 epochs. It asks whether the slow easing matters or only the time of the choice.
@@ -2582,7 +2591,9 @@ Mask from 128
 
 {edit_curves_figure(E15_WHEN, "e15-when", _e15_when_lead)}
 
-{sign_table(E15_STEP + E15_LATE, _e15_when_sign_caption)}
+{sign_table(E15_RAMP + E15_STEP + E15_LATE, _e15_when_sign_caption)}
+
+With the longer ramp, three runs of four ended like those with the ramp of 40: the mask at the answers, removal of {span(G[lab]["removal"] for lab in E15_RAMP if lab not in _ramp_spilled)}, and spill under 0.1. At seed 902 the first operand at slice 3 ended with as much mask as the answers, and the edit cost the other ops the most of any run in this section (spill of {num(G[_ramp_spilled[0]]["spill"])}). The same seed kept a part of its mask on the operands with the ramp of 40. The model also learned `difference` a little sooner under the weaker early mask.
 
 With the step at 64, the mask ended with most at the answers in three runs of four, and at the second operand in the fourth, where the answers had about half as much. Removal was {span(g["removal"] for g in _e15_st)} and spill {span(g["spill"] for g in _e15_st)}. That is a wider range than with the slow sharpening ({span(g["removal"] for g in _e15_as)} and {span(g["spill"] for g in _e15_as)}): at seed 901 the mask ended thin and spread out and removal was the lowest of the four, and at seed 903 the edit cost the other ops more.
 
@@ -2598,7 +2609,7 @@ What we make of it. The sign seems to account for the misses of the signed focus
 
 With the focus on the magnitude and sharp by epoch 100, four runs of four ended at the answers with scores near those of the oracle. That fits the account above: a focus that stays soft until the alignment at the answers is specific to the op has something to choose on. Four runs cannot tell a reliable rule from a good draw, though. The same slower sharpening did not rescue the signed focus, as expected: a focus on the signed alignment cannot follow a negative placement at any pace. More seeds of this condition would say how often it finds the answers.
 
-On when the mask has to be there: a mask that arrived at epoch 128 still moved the op onto the axis, so routing does not need to be present while the op is first learned for the edit to remove it. The edit then cost the other ops more in three runs of four. One account is that states learned with no mask already hold other things along with the op, and a late mask routes them together; we have not tested it. The step at epoch 64 did about as well as the slow sharpening in two runs and less well in two, so in these runs the easing looks worth keeping. Each condition has four runs, so these are leads to confirm with more seeds. These runs are at 1 label in 2.
+On when the mask has to be there: a mask that arrived at epoch 128 still moved the op onto the axis, so routing does not need to be present while the op is first learned for the edit to remove it. The edit then cost the other ops more in three runs of four. One account is that states learned with no mask already hold other things along with the op, and a late mask routes them together; we have not tested it. The step at epoch 64 did about as well as the slow sharpening in two runs and less well in two, so in these runs the easing looks worth keeping. The longer ramp on the strength changed little in three runs and cost one, so we see no gain from it here. Each condition has four runs, so these are leads to confirm with more seeds. These runs are at 1 label in 2.
 """
 
 # %%
