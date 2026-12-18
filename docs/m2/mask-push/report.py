@@ -9,7 +9,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We turned down the gradient through $e_1$ on every context with no label, beside the best focused mask of the masking scout, hoping to keep the other ops off the axis. It did the opposite: every state, on every op, came to lie partly along $e_1$, and the edit then broke every op.
+We turned down the gradient through $e_1$ on every context with no label, beside the best focused mask of the masking scout, hoping to keep the other ops off the axis. Turned down both ways, every state came to lie partly along $e_1$ and the edit broke every op. Turned down only where it pointed away from zero, nothing came onto the axis at all, the op included.
 ///
 
 The masking scout found a form of gradient routing[^routing] on $e_1$ that needs no oracle and places the op at the example answers. Its edit removed nearly all of `difference` in all four runs, with a little spill on the other ops that grew over the second half of training.
@@ -170,6 +170,7 @@ r"""
 
 - [The push and the edit (E1)](#the-push-and-the-edit-e1): with the push, the edit took `difference` and most of the other ops with it, in all four runs, so it no longer showed where the op was.
 - [Other ops on the axis along training (E2)](#other-ops-on-the-axis-along-training-e2): every state gained a large component along $e_1$, the same on `difference` contexts as on the others, mostly in the first few epochs, while the pull mask was still weak. The focus of the mask moved from the answers to the separators.
+- [An outward push (E3)](#an-outward-push-e3): turning down only the part of the gradient that points away from zero kept every state off $e_1$, `difference` included, so the edit had nothing of the op to remove, and the model learned every op more slowly.
 
 ## Scope and method
 
@@ -514,12 +515,47 @@ The early timing fits both. A push with no pull mask, or an optimizer that does 
 
 # %%
 
-r"""
+_e3_alt = """
+    With the outward push, the edit leaves difference where it is for the first 200 epochs, as if nothing were on
+    e1, and the model learns difference and the other ops more slowly than without the push and than the controls.
+    Late in training the edit starts to take part of difference in some runs. A grid of line charts over 400 epochs,
+    one column per condition with four seeds each; the end values are in the table below.
+"""
+_e3_caption = f"""
+    **The outward push at the end of training, beside the runs with no push.** As the table of E1.
+    {spread_key("seeds", "The control row gives")}
+"""
+
+
+def _alpha_23(labels: list[str]) -> list[float]:
+    """The size of the alignment at slices 2 and 3 at the end of training, on `difference` and on the other ops."""
+    return [
+        float(v)
+        for lab in labels
+        for series in ("alpha_other", "alpha_anchored")
+        for v in other_alpha(lab, series)[-1, 2:4]
+    ]
+
+
+assert max(_alpha_23(OUTWARD) or [0.0]) < 0.01, "the E3 text says below 0.01"
+
+if len(OUTWARD) != 4 or not all(lab in G and lab in SELECTION for lab in OUTWARD):
+    stop("Results to come.")
+
+rf"""
 ## An outward push (E3)
 
 Does a push that turns down only the outward part of the gradient keep the other ops off $e_1$? The first push gave the unlabelled contexts less say along the axis in both directions. This one leaves them their full say whenever it would pull a state back toward zero, and turns down only what would push it further out. If the first push failed because it took away that pull back, this one should keep the states near zero, and spill should fall to or below the no-push runs. If it failed because the optimizer handed the axis to the labelled contexts, a shared offset can still form here, since the outward part is still turned down.
 
-TODO: the runs, as in E1 and E2.
+{curves_draw(curves_data(NO_PUSH + OUTWARD), "e3", _e3_alt)}
+
+The outward push kept everything off $e_1$, `difference` included. At the end of training the alignment at slices 2 and 3 was below 0.01 on every op, against up to {num(max(_alpha_23(NO_PUSH)))} without the push. So the $e_1$ edit did little more than the same edit along any other axis: removal, net of those, was {span(G[lab]["removal"] for lab in OUTWARD)}, and the edit cost the other ops nothing (spill of {span(G[lab]["spill"] for lab in OUTWARD)}). These runs were also fragile to any edit: the edit along other axes took {span(G[lab]["baseline"] for lab in OUTWARD)} of `difference`, against {span(G[lab]["baseline"] for lab in NO_PUSH)} without the push.
+
+It also slowed learning. The model ended with `difference` at {span(G[lab]["difference"] for lab in OUTWARD)}, against {span(G[lab]["difference"] for lab in NO_PUSH)} without the push, and the other ops at {span(G[lab]["task"] for lab in OUTWARD)} against {span(G[lab]["task"] for lab in NO_PUSH)}; none of these runs reached the controls. For about the first 200 epochs the edit took none of `difference`. After that, as the push eased, it took part of it in some runs, so a little of the op came onto the axis late.
+
+{end_table(NO_PUSH + OUTWARD, _e3_caption)}
+
+What we make of it. Turning down only the outward part acted as a strong push toward zero, stronger than the pull mask on the labelled contexts. One account: along $e_1$ the gradient from most contexts points either way about equally often, and removing part of every outward step leaves a steady net pull toward zero. Under AdamW that pull is scaled up to a full-sized step for the weights that write onto $e_1$, much as a cost on the states would be. We have not tested this, and it does not say why the other ops were learned more slowly. If it holds, the outward push is a push toward zero whose strength is set by the weight, and this weight was far too strong.
 """
 
 # %%
@@ -530,11 +566,11 @@ TODO: the runs, as in E1 and E2.
 r"""
 ## Discussion
 
-A mask that mutes the gradient through $e_1$ on the unlabelled contexts did not act like the anti term. The anti term asks every state to move off the axis. This push only gave the unlabelled contexts less say along it, in either direction, and with that the states gained a shared component along $e_1$ early in training and kept it. The pull mask then followed that component to the separators.
+Neither push did what the anti term does, and they failed in opposite directions. Turning down the gradient through $e_1$ both ways gave the unlabelled contexts less say along the axis, and the states gained a shared component along it early in training. Turning down only the outward part left the pull back toward zero whole, and that alone kept everything off the axis, the op included. So the gradient that the unlabelled contexts send along $e_1$ matters a great deal here, in both directions, and the push decides which part of it reaches the model.
 
-So this form of push, at this weight and schedule, did not keep the other ops off the axis. A cost on the states remains the only form we have seen do that, and in the masking scout only for a while. If the optimizer account holds, the size of a mute matters less than which contexts it leaves in charge of the axis, and a push that only filters gradient pointing away from zero would keep the corrective part that this one took away.
+The outward push looks like a push toward zero with a strength that the weight sets, as the anti term has. At this weight it was much stronger than the pull mask, and it slowed the learning of every op. If the account in E3 holds, a much smaller weight would set a gentler push; how gentle it can be and still keep the other ops off, and whether the op can still be placed beside it, these runs do not say.
 
-These are four runs per condition at one label rate, with one push schedule. The effect is large and the same in every run, so we are fairly sure of the direction. Why it happened rests on the timing along training, and we have not run a test that separates the two accounts.
+These are four runs per condition at one label rate, with one push schedule and one weight for each form. Both effects are large and the same in every run, so we are fairly sure of their direction. The accounts of why rest on the timing along training, and we have not run tests that separate them.
 """
 
 # %%
