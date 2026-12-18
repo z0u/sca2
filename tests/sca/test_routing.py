@@ -126,6 +126,22 @@ def test_routing_masks_route_labelled_positions_onto_the_axis():
     np.testing.assert_allclose(h[1, 0, 2], [0.75, 0.5, 0.5, 0.5, 0.5])
 
 
+def test_push_on_unlabelled_contexts_leaves_labelled_ones_whole():
+    L1, B, T, C = 4, 1, 6, 5
+    labelled = jnp.array([[0, 1, 1, 1, 0, 0]], jnp.float32)
+    line_id = jnp.array([[0, 1, 1, 1, 2, 2]])
+    push = jnp.array([0.5, 0.5, 0.5, 0.5])
+    spec = RouteSpec(slices=(1, 2), push_unlabelled=True)
+    m = routing_masks(jnp.zeros((L1, B, T, C)), labelled, line_id, 3, jnp.asarray(0.5), push, spec)
+    # A labelled position at a slice the pull leaves alone keeps its whole gradient.
+    np.testing.assert_allclose(m[3, 0, 2], [1, 1, 1, 1, 1])
+    # At a pulled slice the axis keeps all of it and the rest loses the routed share, with no push.
+    np.testing.assert_allclose(m[1, 0, 2], [1, 0.5, 0.5, 0.5, 0.5])
+    # An unlabelled position is pushed as before.
+    np.testing.assert_allclose(m[1, 0, 0], [0.5, 1, 1, 1, 1])
+    np.testing.assert_allclose(m[0, 0, 5], [0.5, 1, 1, 1, 1])
+
+
 def test_focus_shares_the_routed_gradient_toward_aligned_positions():
     L1, B, T, C = 2, 1, 4, 3
     states = np.zeros((L1, B, T, C), np.float32)

@@ -128,6 +128,10 @@ class RouteSpec:
     """Hold the embedding table off the axis for the whole run: after every step the anchor-axis component of every
     token embedding is zeroed and the embeddings are put back on the sphere (`clean_embedding_rows`).
     `train_routed` does the same to the initial table, so no token embedding ever has a component on the axis."""
+    push_unlabelled: bool = False
+    """Whether the push acts on the unlabelled contexts alone. By default it turns down the e₁ gradient at every
+    position the pull mask leaves partly open, those of labelled contexts included; with this set, a labelled
+    context keeps its whole e₁ gradient wherever the pull mask does not act."""
     anti_term: bool = False
     reader_mask: bool = False
 
@@ -202,7 +206,8 @@ def routing_masks(
     elsewhere. *route* is the scheduled strength of the pull mask, from 0 (no routing) to 1 (the gradient off the
     axes removed). At a labelled position of a pulled slice the off-axis components keep `1 − r` of their gradient
     and the axis components `(1 − r)(1 − push) + r·focus`, where `r = route × labelled`; everywhere else the axis
-    components keep `1 − push` and the rest all of it. *push* has one entry per slice, zero where it does not act.
+    components keep `1 − push` (on unlabelled contexts alone, under `spec.push_unlabelled`) and the rest all of it.
+    *push* has one entry per slice, zero where it does not act.
     *states* are read for focusing only, without gradients. *focus_taus* gives the two focusing temperatures
     (positions, slices) at this step, in place of `spec.tau` and `spec.slice_tau` (`RouteSpec.scheduled_focus`).
     Under `spec.focus_selects` the focus scales `r` at each position and the focus in the formula is 1.
@@ -232,6 +237,8 @@ def routing_masks(
         else:
             focus = jnp.ones((L1, B, T)).at[jnp.asarray(sel)].set(w)
     keep = 1.0 - push[:, None, None]  # (L1, 1, 1)
+    if spec.push_unlabelled:
+        keep = jnp.where(labelled[None] > 0, 1.0, keep)  # (L1, B, T)
     axis_w = (1.0 - r) * keep + r * focus
     off_w = 1.0 - r
     masks = off_w[..., None] * (1.0 - on_axes) + axis_w[..., None] * on_axes
