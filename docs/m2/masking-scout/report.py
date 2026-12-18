@@ -2056,7 +2056,7 @@ def e15_slow_along_figure() -> str:
 
 _E15_WHEN_ALONG = ("32", "64", "128", "256")
 _E15_STEP_ALONG_CAPTION = """
-    **Where the mask was along training, with the focus stepping from soft to sharp at epoch 64.** As the figure
+    **Where the mask was along training, with the focus stepping from soft to sharp just after epoch 64.** As the figure
     of E13, at later epochs.
 """
 _E15_LATE_ALONG_CAPTION = """
@@ -2595,11 +2595,13 @@ Mask from 128
 
 With the longer ramp, three runs of four ended like those with the ramp of 40: the mask at the answers, removal of {span(G[lab]["removal"] for lab in E15_RAMP if lab not in _ramp_spilled)}, and spill under 0.1. At seed 902 the first operand at slice 3 ended with as much mask as the answers, and the edit cost the other ops the most of any run in this section (spill of {num(G[_ramp_spilled[0]]["spill"])}). The same seed kept a part of its mask on the operands with the ramp of 40. The model also learned `difference` a little sooner under the weaker early mask.
 
+The longer ramp shows the same late move as the mask from epoch 128, on a smaller scale. At epoch 32, with the mask at about a fifth of its strength, the edit removed little of `difference` in three of these four runs; by epoch 64 it removed nearly all of it in every run. So in those runs the op was first learned off the axis and its evidence moved on as the mask grew.
+
 With the step at 64, the mask ended with most at the answers in three runs of four, and at the second operand in the fourth, where the answers had about half as much. Removal was {span(g["removal"] for g in _e15_st)} and spill {span(g["spill"] for g in _e15_st)}. That is a wider range than with the slow sharpening ({span(g["removal"] for g in _e15_as)} and {span(g["spill"] for g in _e15_as)}): at seed 901 the mask ended thin and spread out and removal was the lowest of the four, and at seed 903 the edit cost the other ops more.
 
 {e15_step_along_figure()}
 
-With the mask from epoch 128, the edit removed nearly all of `difference` within the 40 epochs of the ramp in all four runs, and {span(g["removal"] for g in _e15_la)} of it at the end. Before the mask arrived the edit removed little, as in a control. So the op moved onto the axis quickly, after most of it had been learned elsewhere. The mask ended with most at the answers in all four runs, and in two of them an operand at slice 3 had about as much. The edit cost the other ops more here: spill was {span(g["spill"] for g in _e15_la)}, and above 0.2 in three runs of four.
+With the mask from epoch 128, the edit removed nearly all of `difference` within the 40 epochs of the ramp in all four runs, and {span(g["removal"] for g in _e15_la)} of it at the end. Before the mask arrived the edit removed little, as in a control. So the evidence for the op moved onto the axis quickly, after most of the op had been learned elsewhere. The mask ended with most at the answers in all four runs, and in two of them an operand at slice 3 had about as much. The edit cost the other ops more here: spill was {span(g["spill"] for g in _e15_la)}, and above 0.2 in three runs of four.
 
 {e15_late_along_figure()}
 
@@ -2609,7 +2611,7 @@ What we make of it. The sign seems to account for the misses of the signed focus
 
 With the focus on the magnitude and sharp by epoch 100, four runs of four ended at the answers with scores near those of the oracle. That fits the account above: a focus that stays soft until the alignment at the answers is specific to the op has something to choose on. Four runs cannot tell a reliable rule from a good draw, though. The same slower sharpening did not rescue the signed focus, as expected: a focus on the signed alignment cannot follow a negative placement at any pace. More seeds of this condition would say how often it finds the answers.
 
-On when the mask has to be there: a mask that arrived at epoch 128 still moved the op onto the axis, so routing does not need to be present while the op is first learned for the edit to remove it. The edit then cost the other ops more in three runs of four. One account is that states learned with no mask already hold other things along with the op, and a late mask routes them together; we have not tested it. The step at epoch 64 did about as well as the slow sharpening in two runs and less well in two, so in these runs the easing looks worth keeping. The longer ramp on the strength changed little in three runs and cost one, so we see no gain from it here. Each condition has four runs, so these are leads to confirm with more seeds. These runs are at 1 label in 2.
+On when the mask has to be there: a mask that arrived at epoch 128 still moved the op onto the axis, so routing does not strictly need to be present while the op is first learned for the edit to remove it. However, the edit then cost the other ops more in three runs of four. One account is that states learned with no mask already hold other things along with the op, and a late mask routes them together. Another is plainer: a late mask makes the model rearrange much of what it has already built, and side effects on the other ops are no surprise then. We have tested neither. The step at epoch 64 did about as well as the slow sharpening in two runs and less well in two, so in these runs the easing looks worth keeping. The longer ramp on the strength changed little in three runs and cost one, so we see no gain from it here. It also had the op learned off the axis first and moved afterwards, as the late mask did, which may be a reason to have the mask at strength early. Each condition has four runs, so these are leads to confirm with more seeds. These runs are at 1 label in 2.
 """
 
 # %%
