@@ -569,7 +569,7 @@ if len(OUTWARD) != 4 or not all(lab in G and lab in SELECTION for lab in OUTWARD
 rf"""
 ## An outward push (E3)
 
-The outward push leaves whole the pull back toward zero that the first push turned down. If the first push failed because it took away that pull, this one should keep the states near zero, with spill at or below the no-push runs. If it failed because the optimizer handed the axis to the labelled contexts, a shared offset can still form here, since the outward part is still turned down.
+The outward push leaves whole the pull back toward zero that the first push turned down. If the first push failed because it took away that pull, the outward push should keep the states near zero, with spill at or below the no-push runs. If the first push failed because the optimizer left the axis to the labelled contexts, a shared offset can still form here, since the outward part is still turned down.
 
 {curves_draw(curves_data(NO_PUSH + OUTWARD), "e3", _e3_alt, "with the outward push and with none")}
 
@@ -577,13 +577,13 @@ The outward push kept the states off $e_1$ before the last slice, `difference` i
 
 {alpha_draw(alpha_data(NO_PUSH + OUTWARD), _e3_alpha_alt, "e3", "outward push")}
 
-At the last slice, where the push is lightest, a small component remained ({span(_alpha_last(OUTWARD))}), about the same on `difference` as on the other ops. The runs without the push have one of a similar size there ({span(_alpha_last(NO_PUSH))}), so the push may not have caused it.
+At the last slice, where the push is lightest, a small component remained ({span(_alpha_last(OUTWARD))}), about the same on `difference` as on the other ops. The runs without the push have a component of a similar size there ({span(_alpha_last(NO_PUSH))}), so the push may not have caused it.
 
-At seeds 900 and 903 the edit took about a third of `difference` net ({span(G[lab]["removal"] for lab in OUTWARD if RUNS[lab]["model_seed"] in (900, 903))}). At seeds 901 and 902 it took no more than the same edit along any other axis (net removal of {span(G[lab]["removal"] for lab in OUTWARD if RUNS[lab]["model_seed"] in (901, 902))}). In all four it cost the other ops nothing (spill of {span(G[lab]["spill"] for lab in OUTWARD)}).
+At seeds 900 and 903 the edit took about a third of `difference` net ({span(G[lab]["removal"] for lab in OUTWARD if RUNS[lab]["model_seed"] in (900, 903))}). At seeds 901 and 902 it took no more of `difference` than the same edit along any other axis (net removal of {span(G[lab]["removal"] for lab in OUTWARD if RUNS[lab]["model_seed"] in (901, 902))}). In all four runs it cost the other ops nothing (spill of {span(G[lab]["spill"] for lab in OUTWARD)}).
 
 These runs were also fragile to any edit: the edit along other axes took {span(G[lab]["baseline"] for lab in OUTWARD)} of `difference`, against {span(G[lab]["baseline"] for lab in NO_PUSH)} without the push, so a net removal of a third rests on a large and varied baseline.
 
-For about the first 150 epochs the edit took none of `difference` (the dashed lines in the top right panel). After that it took part of it at seeds 900 and 903, so some of the op came onto the axis late. The push eases over the same stretch, but the last-slice component starts to rise earlier, near epoch 80, so the timing does not show that the easing let it in.
+For about the first 150 epochs the edit took none of `difference` (the dashed lines in the top right panel). After that it took part of it at seeds 900 and 903, so some of the op came onto the axis late. The push weight eases over the same stretch, but the last-slice component starts to rise earlier, near epoch 80, so the timing does not show that the easing let it in.
 
 The model also rose more slowly throughout, and ended lower: `difference` at {span(G[lab]["difference"] for lab in OUTWARD)} against {span(G[lab]["difference"] for lab in NO_PUSH)} without the push, and the other ops at {span(G[lab]["task"] for lab in OUTWARD)} against {span(G[lab]["task"] for lab in NO_PUSH)}. None of these runs reached the controls. With the learning rate at zero by the end, these runs cannot tell slower learning from learning less.
 
