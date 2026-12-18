@@ -13,6 +13,6 @@ Should this become part of how a report is written (the `science` and `sci-repor
 
 - When to use it: the Discussion and the lede, or each E section; exploratory reports only, or preregistered ones too.
 - The shape of the exchange. A subagent cannot be continued, so each round went to a new listener with a condensed summary, the earlier questions, and the answers. Two rounds worked. A fork, or a thread, might allow a real back-and-forth.
-- What the listener is given. Only the explanation, with no files, kept it honest about what the words alone get across. The claims reviewer needs the data; the listener should not have it.
+- The listener's inputs. Only the explanation, with no files, showed what the words alone get across. The claims reviewer needs the data; the listener should not have it.
 - Which model listens, and what it returns: a retelling, ranked questions, claims with their strength, concessions, wording that confused.
-- How it sits beside the prose-simplifier, the restructure pass, and the claims and style reviews, and what it costs (two listeners came to about 100k tokens).
+- How it fits with the prose-simplifier, the restructure pass, and the claims and style reviews, and what it costs (two listeners came to about 100k tokens).
