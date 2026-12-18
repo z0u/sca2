@@ -283,6 +283,19 @@ def routing_masks(
     return masks
 
 
+def outward_masks(
+    push: Float[Array, " L1"], labelled: Float[Array, "B T"], width: int, spec: RouteSpec
+) -> Float[Array, "L1 B T C"]:
+    """The weights `mute_outward` puts on the gradient at every slice, position and component, for a push under
+    `spec.push_outward`: `1 − push` on the axis components (of the unlabelled positions alone, under
+    `spec.push_unlabelled`), and 1 everywhere else.
+    """
+    on_axes = jnp.zeros(width).at[jnp.asarray(spec.axes)].set(1.0)
+    open_to = (labelled <= 0) if spec.push_unlabelled else jnp.ones_like(labelled, dtype=bool)
+    muted = push[:, None, None] * open_to[None]  # (L1, B, T)
+    return 1.0 - muted[..., None] * on_axes
+
+
 def make_routed_train_step(  # noqa: C901 — one step with the options of the masks and the terms
     optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int, pull: AnchorSpec | None = None
 ):
@@ -340,12 +353,7 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
         mask_push = jnp.zeros_like(push_v) if spec.anti_term or spec.push_outward else push_v
         focus_taus = (taus[1], taus[2]) if spec.scheduled_focus and taus is not None else None
         masks = routing_masks(states0, labelled, line_id, n_lines, route, mask_push, spec, focus_taus)
-        outward = None
-        if spec.push_outward:
-            on_axes = jnp.zeros(states0.shape[-1]).at[jnp.asarray(spec.axes)].set(1.0)
-            open_to = (labelled <= 0) if spec.push_unlabelled else jnp.ones_like(labelled, dtype=bool)
-            w = 1.0 - push_v[:, None, None] * open_to[None]  # (L1, B, T)
-            outward = 1.0 - (1.0 - w)[..., None] * on_axes  # (L1, B, T, C)
+        outward = outward_masks(push_v, labelled, states0.shape[-1], spec) if spec.push_outward else None
 
         def terms(states):
             loss = jnp.zeros(())
