@@ -10,7 +10,7 @@ reversed or amplified, and no new labels are used.
 The runs reuse the scout's training and scoring (`masking-scout/experiment.py`) at the scout's seeds, so the scout's
 runs of the same condition with no push are the comparison.
 
-    MINI_PROFILE=dev bin/mini run docs/m2/mask-push/experiment.py --app modal   # STAGE = "smoke"
+    MINI_PROFILE=dev bin/mini run docs/m2/mask-push/experiment.py --app modal   # STAGE = "step1"
     bin/mini run docs/m2/mask-push/experiment.py --app modal --budget 2h        # STAGE = "step1", ...
     bin/mini status mask-push
 """
@@ -58,10 +58,14 @@ PUSH_SCALE = 2.0
 
 CONDITIONS: dict[str, dict[str, Any]] = {
     "push-r2": ms.CONDITIONS[BASE] | {"push_scale": PUSH_SCALE, "push_unlabelled": True},
+    # The same push held flat at 0.5 on every slice for the whole run, in place of the anti schedule: strong late
+    # and at the last slice too, where the copied schedule is light.
+    "push-flat-r2": ms.CONDITIONS[BASE] | {"push": 0.5, "push_unlabelled": True},
 }
 
 STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step1": tuple(("push-r2", s) for s in SEEDS),
+    "step2": tuple(("push-flat-r2", s) for s in SEEDS),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -198,7 +202,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "smoke"
+STAGE = "step1"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
