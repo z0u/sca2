@@ -315,12 +315,17 @@ CURVES_CAPTION = """
     the embedding and at the last slice. The curves are measured on 200 held-out contexts per
     op, so they end a little away from the whole-set scores in the table.
 """
+CURVES_CAPTION_BRIEF = """
+    **What each condition can do along training, with and without {what}.** As the curves figure of E12.
+"""
 SEED_MARKS = {900: "o", 901: "s", 902: "o", 903: "s"}
 
 
 @memo
-def curves_draw(data: dict, name: str, alt_text: str, what: str, how: str) -> str:  # noqa: C901 — one figure
-    @themed(name=f"masking-scout-{name}-curves", alt_text=alt_text, caption=CURVES_CAPTION.format(what=what, how=how))
+def curves_draw(data: dict, name: str, alt_text: str, what: str, how: str, brief: bool = False) -> str:  # noqa: C901 — one figure
+    caption = (CURVES_CAPTION_BRIEF if brief else CURVES_CAPTION).format(what=what, how=how)
+
+    @themed(name=f"masking-scout-{name}-curves", alt_text=alt_text, caption=caption)
     def _plot() -> plt.Figure:  # noqa: C901 — three rows of panels drawn in one pass
         conditions = data["conditions"]
         fig, axes = plt.subplots(
@@ -392,14 +397,18 @@ EDIT_CURVES_LEAD = """
 
 
 def edit_curves_figure(
-    labels: list[str], name: str, lead: str = EDIT_CURVES_LEAD, by: Callable[[str], str] | None = None
+    labels: list[str],
+    name: str,
+    lead: str = EDIT_CURVES_LEAD,
+    by: Callable[[str], str] | None = None,
+    brief: bool = False,
 ) -> str:
     data = curves_data(labels, "eem_per_op_edited", by=by)
     alt = f"""
         {lead.strip()} A grid
         of line charts over 400 epochs, one column per condition with its seeds drawn together; the end values are in the table that follows.
     """
-    return curves_draw(data, name, alt, "the $e_1$ edit", "e₁ removed at every slice")
+    return curves_draw(data, name, alt, "the $e_1$ edit", "e₁ removed at every slice", brief=brief)
 
 
 def dose_data(labels: list[str]) -> dict:
@@ -640,7 +649,8 @@ rf"""
 | E12 | GR on $e_1$: a backprop mask for the pull, with its strength at each position set by the pooling weights | none | 1 in 2 |
 | E13 | the mask of E12 over slices, with its strength ramped in over the first epochs | none | 1 in 2 |
 | E14 | the mask of E13, with the embedding table held off $e_1$ for the whole run | none | 1 in 2 |
-| E15 | the setup of E14 with the oracle mask, with a slower sharpening, with the focus on the magnitude of the alignment, and with both of the last two; then that focus with a ramp of 100 epochs, with a step at epoch 64, and with the mask arriving at epoch 128 | none | 1 in 2 |
+| E15 | the setup of E14 with the oracle mask, with a slower sharpening, with the focus on the magnitude of the alignment, and with both of the last two | none | 1 in 2 |
+| E16 | the best condition of E15 with a ramp of 100 epochs, with a step in the focus at epoch 64, and with the mask arriving at epoch 128 | none | 1 in 2 |
 
 /// caption
 **What each section uses.** The two kinds of mask are defined in Scope and method.
@@ -660,7 +670,8 @@ rf"""
 - [A focused mask (E12)](#a-focused-mask-e12): the pooling weights of the anchor set the strength of the backprop mask at each position, so the rest of a labelled context keeps its gradient as under the oracle of E8. With the embedding table open to labelled contexts, the mask ended at the example answers in eight of ten runs. The edit was selective in few of them: three removed most of the op at a spill of 0.15 to 0.32, against 0.04 and 0.13 for the oracle, and at two of the four seeds a syntax token embedding ended along $-e_1$ and the edit erased every op.
 - [A ramp on the mask strength (E13)](#a-ramp-on-the-mask-strength-e13): the focused mask of E12 over slices, with its strength ramped in as the anchor ramps its pull weight. At two seeds the edit was as selective as the best run of E12. At the other two a syntax token embedding ended along $-e_1$ again. Controls at those two seeds show a small lean of that embedding in the first epochs, which plain training removes; with the mask it grew, even while the mask was weak. So the ramp did not prevent the latch.
 - [The embedding table held off the axis (E14)](#the-embedding-table-held-off-the-axis-e14): the token embeddings that latched began with a small chance component along $-e_1$ at initialization. With every token embedding held at zero on $e_1$ for the whole run, no run could latch, and the edit cost the other ops little in all four runs. Removal then followed where the mask ended: most of the op where it ended at the answers (two runs), less where it ended at `=` or at an operand.
-- [The sign of the placement (E15)](#the-sign-of-the-placement-e15): routing placed `difference` at the answers along $e_1$ in some runs and along $-e_1$ in others, and the focus of E12 to E14 follows the signed alignment, so it missed the answers where they leaned negative. With the focus on the magnitude of the alignment, the mask ended at the answers in three of four runs, of either sign, and at the operands in the fourth. When that focus also sharpened later, by epoch 100 in place of epoch 40, the mask ended at the answers in four of four runs, and the edit removed most of the op at a spill near that of the oracle. A longer ramp on the mask strength and an abrupt sharpening at epoch 64 did no better. With a mask that arrived only at epoch 128, after most of the op was learned, the edit still came to remove the op, at more cost to the other ops.
+- [The sign of the placement (E15)](#the-sign-of-the-placement-e15): routing placed `difference` at the answers along $e_1$ in some runs and along $-e_1$ in others, and the focus of E12 to E14 follows the signed alignment, so it missed the answers where they leaned negative. With the focus on the magnitude of the alignment, the mask ended at the answers in three of four runs, of either sign, and at the operands in the fourth. When that focus also sharpened later, by epoch 100 in place of epoch 40, the mask ended at the answers in four of four runs, and the edit removed most of the op at a spill near that of the oracle.
+- [When the focus decides and when the mask arrives (E16)](#when-the-focus-decides-and-when-the-mask-arrives-e16): a longer ramp on the mask strength and an abrupt sharpening at epoch 64 did no better than the best condition of E15. With a mask that arrived only at epoch 128, after most of the op was learned, the edit still came to remove the op within some 30 epochs, at more cost to the other ops.
 
 ## Scope and method
 
@@ -681,6 +692,14 @@ Backprop mask
 
 Update mask
 :   A mask on the gradient of a parameter, applied just before the update. It limits that parameter alone, and nothing upstream of it. SGTM uses one, on every parameter outside the set-aside parts.
+
+Two more terms come up from E8 on.
+
+Oracle mask
+:   A backprop mask at the example answers alone, placed from the known layout of a line. No method could use it on real text; it shows what the mask can do when its positions are right.
+
+Focus
+:   The rule that sets the strength of a backprop mask at each position, and from E12 at each slice, from the states of the context itself: a state has the whole mask when it lies furthest along $e_1$ in its context, and less the further it is behind. A temperature sets how fast the strength falls off behind the leader. It is soft at 1, where nearly every position is masked, and sharp at 0.1; "sharp by 100" means it reaches 0.1 at epoch 100.
 
 Labels are given as rates: 1 in 2 means half of the `difference` contexts are labelled. The papers mostly test high rates. SGTM labels 60% or more of its forget data (the data the model should later lose). The unlearning runs of the GR paper sweep the share of forget stories that are labelled. Its one test of very sparse labels is in reinforcement learning, with oversight on 1% to 10% of episodes. The anchor was developed at 1 in 50.
 
@@ -2380,7 +2399,7 @@ Focused mask over slices, ramped
 Control
 :   Plain training with no mask and no anchor term in the loss, on the same batches, at seeds 902 and 903. These are controls like the eight stored ones, at the seeds of interest. They show what the token embeddings do there when nothing is routed.
 
-{edit_curves_figure(E13, "e13", _e13_lead, by=lambda lab: "seeds 900 and 901" if lab in _e13_ok else "seeds 902 and 903")}
+{edit_curves_figure(E13, "e13", _e13_lead, by=lambda lab: "seeds 900 and 901" if lab in _e13_ok else "seeds 902 and 903", brief=True)}
 
 All four runs learned every op as the controls do (`difference` at {span(g["difference"] for g in _e13)}). The edit differed by seed.
 
@@ -2433,7 +2452,7 @@ Does the latch go away if no token embedding can have a component on $e_1$? E13 
 
 `difference` is a latent concept: no token marks it, so no token embedding needs a component on the axis that holds it. This condition removes that component. At initialization, and again after every step, the $e_1$ component of every token embedding is set to zero and the embedding is scaled back to unit length. The readout table is separate and is left alone. Everything else is the ramped mask of E13, at seeds 900 to 903, with checkpoints.
 
-{edit_curves_figure(E14, "e14", _e14_lead, by=lambda lab: "seeds 900 and 901" if RUNS[lab]["model_seed"] < 902 else "seeds 902 and 903")}
+{edit_curves_figure(E14, "e14", _e14_lead, by=lambda lab: "seeds 900 and 901" if RUNS[lab]["model_seed"] < 902 else "seeds 902 and 903", brief=True)}
 
 {edit_table(E8_ANSWERS + E13 + E14, _e14_caption)}
 
@@ -2550,9 +2569,11 @@ Focus on |α|
 Focus on |α|, sharp by 100
 :   The focus on $|\alpha|$ with the temperature reaching 0.1 at epoch 100, and the mask weight held to the end. Seeds 900 to 903. We ran it after seeing the other three, to let the focus settle after the alignment at the answers has become specific to the op.
 
-{edit_curves_figure(E15, "e15", _e15_lead)}
+{edit_curves_figure(E15, "e15", _e15_lead, brief=True)}
 
 {sign_table(E14 + E15, _e15_sign_caption)}
+
+{edit_table(E15, _e15_caption, controls=E13_PLAIN)}
 
 With the signed focus, the mask ended at the answers where they leaned toward $e_1$ and elsewhere where they leaned toward $-e_1$. That holds for all eight runs of E14 and of the slower sharpening: the four with a positive alignment at the answers at epoch 32 ended with removal of {span(G[lab]["removal"] for lab in _signed_pos)}, and the four with a negative one with {span(G[lab]["removal"] for lab in _signed_neg)}. The slower sharpening raised removal in the negative runs and did not close the gap. In those two runs the edit removed nearly all of `difference` up to about epoch 64, while the soft focus still covered the answers, and less once it had sharpened onto other positions.
 
@@ -2574,9 +2595,17 @@ With the focus on $|\alpha|$ and sharp by epoch 100, the mask ended at the answe
 
 At epoch 32 the mask in these runs was still on every position at about half strength or more, and strongest at the answers. It drew back to the answers over the next epochs, after the alignment there had become larger in `difference` contexts. No run settled on the operands. At seed 902 a part of the mask stayed on the operands and the `=` at slice 3, at half the strength it had at the answers or less; the other three runs ended with the mask at the answers alone.
 
-{edit_table(E15, _e15_caption, controls=E13_PLAIN)}
+What we make of it. The sign seems to account for the misses of the signed focus in these runs: eight of eight follow it. Those are four seeds under two schedules, and the sign at each seed was the same under both, so they count as four. In the slower schedule the sign was already set while the mask was still broad. A focus on the magnitude of the alignment removed that cause, and the runs where it found the answers are the closest to the oracle of any condition with no oracle. But with the focus sharp by epoch 40 it was not reliable. One run of four put the mask on the operands, where the edit is less selective, and one kept part of it off the answers. The sign of the placement is also not fixed by the seed: seed 903 placed the op along $-e_1$ under the signed focus and along $e_1$ under the focus on $|\alpha|$. The focus and the placement act on each other from the first epochs, and small early differences decide where a run ends. With single runs per seed and condition, a change of condition and a change of chance look alike, so cause and effect are hard to assign here.
 
-### When the focus decides and when the mask arrives
+With the focus on the magnitude and sharp by epoch 100, four runs of four ended at the answers with scores near those of the oracle. That fits the account above: under a broad mask the alignment at the answers becomes specific to the op, and a focus that sharpens after that has it to choose on. Four runs cannot tell a reliable rule from a good draw, though. The same slower sharpening did not rescue the signed focus, as expected: a focus on the signed alignment cannot follow a negative placement at any pace. More seeds of this condition would say how often it finds the answers. These runs are at 1 label in 2.
+"""
+
+# %%
+
+rf"""
+## When the focus decides and when the mask arrives (E16)
+
+*Uses: the best condition of E15 (embedding table held off $e_1$, focus on the magnitude of the alignment, sharp by epoch 100, mask weight held to the end) with one change of timing at a time. No anchor terms. Labels at 1 in 2.*
 
 The focus that sharpened by epoch 100 did two things at once: it was present, and broad, while the op was learned, and it chose its positions late. Three more conditions vary the timing. All have the focus on $|\alpha|$, the table off the axis, and the mask weight held to the end, at seeds 900 to 903.
 
@@ -2589,29 +2618,26 @@ Step at 64
 Mask from 128
 :   No mask until epoch 128. It then ramps in over 40 epochs as before, and the focus sharpens over the 100 epochs from 128. By epoch 128 the model matches `difference` at about 0.6, of 0.72 at the end, so the mask arrives after most of the op is learned. It asks whether the mask has to be there while the op is learned.
 
-{edit_curves_figure(E15_WHEN, "e15-when", _e15_when_lead)}
+{edit_curves_figure(E15_WHEN, "e16", _e15_when_lead, brief=True)}
 
 {sign_table(E15_RAMP + E15_STEP + E15_LATE, _e15_when_sign_caption)}
 
+{edit_table(E15_WHEN, _e15_when_caption, controls=E13_PLAIN)}
+
 With the longer ramp, three runs of four ended like those with the ramp of 40: the mask at the answers, removal of {span(G[lab]["removal"] for lab in E15_RAMP if lab not in _ramp_spilled)}, and spill under 0.1. At seed 902 the first operand at slice 3 ended with as much mask as the answers, and the edit cost the other ops the most of any run in this section (spill of {num(G[_ramp_spilled[0]]["spill"])}). The same seed kept a part of its mask on the operands with the ramp of 40. The model also learned `difference` a little sooner under the weaker early mask.
 
-The longer ramp shows, on a smaller scale, what the mask from epoch 128 shows below. At epoch 32, with the mask at about a fifth of its strength, the edit removed little of `difference` in three of these four runs; by epoch 64 it removed nearly all of it in every run. So in those runs the part of the op learned by epoch 32, a third to a half of the final score, was not yet removable, and it became so as the mask passed about a third of its strength. The ramp of 40 shows the same thing earlier, around epoch 16.
+The longer ramp shows, on a smaller scale, what the mask from epoch 128 shows further on. At epoch 32, with the mask at about a fifth of its strength, the edit removed little of `difference` in three of these four runs; by epoch 64 it removed nearly all of it in every run. So in those runs the part of the op learned by epoch 32, a third to a half of the final score, was not yet removable, and it became so as the mask passed about a third of its strength. The ramp of 40 shows the same thing earlier, around epoch 16.
 
 With the step at 64, the mask ended with most at the answers in three runs of four, and split between the second operand and the answers in the fourth. Removal was {span(g["removal"] for g in _e15_st)} and spill {span(g["spill"] for g in _e15_st)}. That is a wider range than with the slow sharpening ({span(g["removal"] for g in _e15_as)} and {span(g["spill"] for g in _e15_as)}): at seed 901 the mask ended thin and spread out and removal was the lowest of the four, and at seed 903 the edit cost the other ops more.
 
 {e15_step_along_figure()}
 
-With the mask from epoch 128, the edit removed nearly all of `difference` within the 40 epochs of the ramp in all four runs, and {span(g["removal"] for g in _e15_la)} of it at the end. Before the mask arrived the edit removed little, as in a control. So the evidence for the op came to lie on the axis quickly, after most of the op had been learned with no mask. As the mask ramped in, the score on `difference` as trained dipped by a fifth to a third and recovered, in all four runs. The mask ended with most at the answers in all four runs, and in two of them an operand at slice 3 had about as much. The edit cost the other ops more here: spill was {span(g["spill"] for g in _e15_la)}, and above 0.2 in three runs of four.
+With the mask from epoch 128, the edit removed nearly all of `difference` within some 30 epochs of the mask coming on in all four runs, and {span(g["removal"] for g in _e15_la)} of it at the end. Before the mask arrived the edit removed little, as in a control. So the evidence for the op came to lie on the axis quickly, after most of the op had been learned with no mask. As the mask ramped in, the score on `difference` as trained dipped by a fifth to a third and recovered, in all four runs. The mask ended with most at the answers in all four runs, and in two of them an operand at slice 3 had about as much. The edit cost the other ops more here: spill was {span(g["spill"] for g in _e15_la)}, and above 0.2 in three runs of four.
 
 {e15_late_along_figure()}
 
-{edit_table(E15_WHEN, _e15_when_caption, controls=E13_PLAIN)}
+What we make of it. With a mask that arrived at epoch 128 the edit still came to remove the op, so routing does not strictly need to be present while the op is first learned for the edit to remove it. However, the edit then cost the other ops more in three runs of four. One account is that states learned with no mask already hold other things along with the op, and a late mask routes them together. Another is plainer: a late mask makes the model rearrange much of what it has already built, and side effects on the other ops are no surprise then. The dip in the score on `difference` as the mask came on fits the second. We have tested neither. The step at epoch 64 did about as well as the slow sharpening in two runs and less well in two, so in these runs the easing looks worth keeping. The longer ramp on the strength changed little in three runs and cost one, so we see no gain from it here. Each condition has four runs, so these are leads to confirm with more seeds. These runs are at 1 label in 2.
 
-What we make of it. The sign seems to account for the misses of the signed focus in these runs: eight of eight follow it. Those are four seeds under two schedules, and the sign at each seed was the same under both, so they count as four. In the slower schedule the sign was already set while the mask was still broad. A focus on the magnitude of the alignment removed that cause, and the runs where it found the answers are the closest to the oracle of any condition with no oracle. But with the focus sharp by epoch 40 it was not reliable. One run of four put the mask on the operands, where the edit is less selective, and one kept part of it off the answers. The sign of the placement is also not fixed by the seed: seed 903 placed the op along $-e_1$ under the signed focus and along $e_1$ under the focus on $|\alpha|$. The focus and the placement act on each other from the first epochs, and small early differences decide where a run ends. With single runs per seed and condition, a change of condition and a change of chance look alike, so cause and effect are hard to assign here.
-
-With the focus on the magnitude and sharp by epoch 100, four runs of four ended at the answers with scores near those of the oracle. That fits the account above: under a broad mask the alignment at the answers becomes specific to the op, and a focus that sharpens after that has it to choose on. Four runs cannot tell a reliable rule from a good draw, though. The same slower sharpening did not rescue the signed focus, as expected: a focus on the signed alignment cannot follow a negative placement at any pace. More seeds of this condition would say how often it finds the answers.
-
-On when the mask has to be there: with a mask that arrived at epoch 128 the edit still came to remove the op, so routing does not strictly need to be present while the op is first learned for the edit to remove it. However, the edit then cost the other ops more in three runs of four. One account is that states learned with no mask already hold other things along with the op, and a late mask routes them together. Another is plainer: a late mask makes the model rearrange much of what it has already built, and side effects on the other ops are no surprise then. The dip in the score on `difference` as the mask came on fits the second. We have tested neither. The step at epoch 64 did about as well as the slow sharpening in two runs and less well in two, so in these runs the easing looks worth keeping. The longer ramp on the strength changed little in three runs and cost one, so we see no gain from it here. Each condition has four runs, so these are leads to confirm with more seeds. These runs are at 1 label in 2.
 """
 
 # %%
@@ -2621,7 +2647,7 @@ rf"""
 
 This study set out to learn how to set up the masking methods on our task, ahead of a comparison with the anchor. It does not rank the methods. The anchor was tuned over months and the masks over about ten days, though we brought to them what tuning the anchor had taught us; the anchor scores come from stored runs of other experiments; and most conditions have one to four runs. The points below are ordered from the best supported to the least.
 
-Which sites the mask is applied to made the largest difference we saw. A uniform backprop mask over the whole of a labelled context removed `difference` and damaged the other ops (E2). The same mask at the example answers alone removed `difference` at a small cost to the other ops (E8). The later runs mostly agreed. Under the signed focus, removal followed where the mask ended (E14, E15). Spill depended on more than the sites: runs with the mask at the answers still spilled heavily when a token embedding latched (E12, E13) or when the mask arrived late (E15).
+Which sites the mask is applied to made the largest difference we saw. A uniform backprop mask over the whole of a labelled context removed `difference` and damaged the other ops (E2). The same mask at the example answers alone removed `difference` at a small cost to the other ops (E8). The later runs mostly agreed. Under the signed focus, removal followed where the mask ended (E14, E15). Spill depended on more than the sites: runs with the mask at the answers still spilled heavily when a token embedding latched (E12, E13) or when the mask arrived late (E16).
 
 On this task a latent concept called for a rule for where to mask. No token marks `difference`; the model infers it from the examples. In several tests of the gradient routing paper, as we understand them, the mask is keyed to something visible in the data, such as a class or a set of tokens, so the question does not come up there. Its unlearning test and both tests of SGTM label whole documents. That is closer to our case, since no one token marks a topic; there the mask covers the document, and on our task a mask over the whole context cost the other ops. We have not yet checked this against the papers line by line. Our rule is the focus: the strength of the mask at each position and slice is set by how far that state already lies along the axis, with no knowledge of the layout of a line. It came close to the oracle in four runs of four once three things were added (E12 to E15), at the seeds where they were developed: the embedding table held off the axis, a focus based on the magnitude of the alignment, and a focus that sharpens slowly. So the arm we would take into a comparison is gradient routing adapted to a latent concept, and its results are in part results about these additions.
 
@@ -2631,7 +2657,7 @@ The two backprop masks we ran below 1 label in 2 lost removal as labels thinned.
 
 The masks met the same obstacles in training that the anchor did. Anchored runs of the spill-by-position experiment also ended with a syntax token embedding on the axis and an edit that erased every op. The recipe of the anchor also ramps its pull weight in, and several experiments went into how sharply its pull is pooled. And the focus, like the pull of the anchor, mostly ended at the example answers. These parallels come from separate studies, and we have not shown that they share a mechanism. They do suggest that what was learned in tuning one method is a fair first guess for the other.
 
-A mask that arrived late still ended with the op removable by the edit, in four runs of four. With no mask until epoch 128, the edit removed nearly all of `difference` within some 30 epochs of the mask coming on, but at more cost to the other ops (E15). The runs cannot say whether the model moved what it had or learned the op again on the axis. Either way, it is a first sign that routing could be applied to a partly trained model that already has most of the op, but that doing so early is cleaner.
+A mask that arrived late still ended with the op removable by the edit, in four runs of four. With no mask until epoch 128, the edit removed nearly all of `difference` within some 30 epochs of the mask coming on, but at more cost to the other ops (E16). The runs cannot say whether the model moved what it had or learned the op again on the axis. Either way, it is a first sign that routing could be applied to a partly trained model that already has most of the op, but that doing so early is cleaner.
 
 Update masks had mixed results on this model. SGTM as published removed `difference` completely, and it did so with half of the `difference` contexts unlabelled. But the model learned `difference` slowly under it, with or without added parts, and with every context labelled it did not learn the op at all (E1, E9). So in the two forms we ran, it works as a removal and costs the model part of the op. We tried no other sizes of the set-aside parts and no lower label rates. An update mask of another kind did better: on the weights that read $e_1$, beside the anchor terms, it went with most of the op removed in eighteen runs of eighteen at 1 label in 50 (E6, E7). That is a hybrid of the two families, and it is the most replicated result of this study.
 
