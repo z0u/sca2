@@ -60,6 +60,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     "push-r2": ms.CONDITIONS[BASE] | {"push_scale": PUSH_SCALE, "push_unlabelled": True},
     # The same schedule, turning down only the part of the e₁ gradient that would move a state further from zero.
     "push-out-r2": ms.CONDITIONS[BASE] | {"push_scale": PUSH_SCALE, "push_unlabelled": True, "push_outward": True},
+    # The outward push at a tenth of the weight: 0.05 early.
+    "push-out-light-r2": ms.CONDITIONS[BASE]
+    | {"push_scale": PUSH_SCALE / 10, "push_unlabelled": True, "push_outward": True},
     # The first push at a tenth of the weight: 0.05 early, so the unlabelled contexts keep 0.95 of the e₁ gradient.
     "push-light-r2": ms.CONDITIONS[BASE] | {"push_scale": PUSH_SCALE / 10, "push_unlabelled": True},
 }
@@ -67,6 +70,7 @@ CONDITIONS: dict[str, dict[str, Any]] = {
 STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step1": tuple(("push-r2", s) for s in SEEDS),
     "step2": tuple(("push-out-r2", s) for s in SEEDS),
+    "step3": tuple(("push-out-light-r2", s) for s in SEEDS),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 

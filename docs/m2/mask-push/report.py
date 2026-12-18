@@ -59,7 +59,13 @@ RUNS: dict[str, dict] = {lab: r for lab, r in _SCOUT.items() if r["kind"] == ex.
 SELECTION: dict[str, dict] = {
     lab: s for lab, s in (fetch_optional(ms.SELECTION_REF) or {"runs": {}})["runs"].items() if lab in RUNS
 } | (fetch_optional(ex.SELECTION_REF) or {"runs": {}})["runs"]
-SHOWN = {ex.BASE: "no push", "push-r2": "push", "push-out-r2": "outward push", "push-light-r2": "light push"}
+SHOWN = {
+    ex.BASE: "no push",
+    "push-r2": "push",
+    "push-out-r2": "outward push",
+    "push-light-r2": "light push",
+    "push-out-light-r2": "light outward push",
+}
 
 
 def of_condition(kind: str) -> list[str]:
@@ -70,6 +76,7 @@ NO_PUSH = of_condition(ex.BASE)
 PUSH = of_condition("push-r2")
 OUTWARD = of_condition("push-out-r2")
 LIGHT = of_condition("push-light-r2")
+OUT_LIGHT = of_condition("push-out-light-r2")
 
 # The controls of the anneal confirmation (no anchor, no mask, seeds 712 to 719), for the range of plain training.
 _AXES = fetch_optional(ac.AXES_REF) or {"runs": []}
