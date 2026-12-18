@@ -16,7 +16,7 @@ The masking scout found a form of gradient routing[^routing] on $e_1$ that needs
 
 [^routing]: Gradient routing: masking the gradient during training so that a chosen part of the network learns a chosen thing (Cloud et al. 2024).
 
-The anchor keeps other ops off $e_1$ with its anti term. That term is a weak cost on every state, and it needs no labels. Here we try the same idea as a mask. On every context with no label, we turn down the gradient through $e_1$, so those contexts teach the model less to put anything on the axis.
+The anchor keeps other ops off $e_1$ with its anti term. That term is a weak cost on every state, and it needs no labels. Here we try the same idea as a mask: on every context with no label, we turn down the gradient through $e_1$, so those contexts teach the model less to put anything on the axis.
 """
 
 # %%
@@ -433,15 +433,15 @@ The remaining spill may instead come from what the labelled contexts put on the 
 
 The push made the edit far less selective. Without it, the edit cost the other ops little: spill was {span(G[lab]["spill"] for lab in NO_PUSH)}. With it, spill was {span(G[lab]["spill"] for lab in PUSH)}, and the edit left the other ops at {span(G[lab]["task, edited"] for lab in PUSH)}, where they had been trained to about {num(float(np.mean([G[lab]["task"] for lab in PUSH])))}. That held in all four runs, and the gap is many times the spread over seeds.
 
-The cost appeared early and grew. By epoch 100 the edit already took more from the other ops with the push than it did at the end of training without it, and the gap widened to the end.
+The cost appeared early: by epoch 100 the edit already took more from the other ops with the push than it did at the end of training without it, and the gap widened to the end.
 
-Removal looks much the same: {span(G[lab]["removal"] for lab in PUSH)} with the push against {span(G[lab]["removal"] for lab in NO_PUSH)} without. But with the push the edit took all of `difference` and most of every other op, so removal no longer says where `difference` is held; an edit that breaks the model removes everything. (The net figure is a little lower because the edit along other axes also took more here.)
+Removal looks much the same: {span(G[lab]["removal"] for lab in PUSH)} with the push against {span(G[lab]["removal"] for lab in NO_PUSH)} without. With the push, though, the edit took all of `difference` and most of every other op, so removal no longer says where `difference` is held. (The net figure is a little lower because the edit along other axes also took more here.)
 
 As trained, the push runs ended with the other ops where the runs without it did. Three of them ended with `difference` there too, and one (seed 902) a little lower, below the controls.
 
 {end_table(E1, _e1_caption)}
 
-So the push did not keep the other ops off the axis. E2 follows what moved onto it.
+So the push did not keep the other ops off the axis.
 """
 
 # %%
@@ -479,26 +479,26 @@ _e2_alt = """
 rf"""
 ## Other ops on the axis along training (E2)
 
-Does the push keep other ops off $e_1$, and what does it cost? We follow the alignment of the other ops with $e_1$ along training, slice by slice, in both conditions, and check two costs: how soon the model learns `difference`, and whether the pull mask still ends at the answers.
+How far do the other ops lie along $e_1$, slice by slice along training, with and without the push? We also check two costs: how soon the model learns `difference`, and whether the pull mask still ends at the answers.
 
-In the scout runs that alignment was mostly in place by epoch 32 and changed little afterwards, while spill grew. So it is open whether the late spill comes from more of the other ops on the axis or from more use of what is already there.
+In the scout runs that alignment was mostly in place by epoch 32 and changed little afterwards, while spill grew. So the late spill could come from more of the other ops on the axis or from more use of what is already there.
 
 {alpha_draw(alpha_data(E1), _e2_alt)}
 
-With the push, the states lay largely along $e_1$ at every slice. At the end of training the alignment of the other ops at slices 2 to 4 was {span(_end_alpha(PUSH))}, against {span(_end_alpha(NO_PUSH))} without the push. The `difference` contexts moved just as far. In each push run the two are close at every position, and the sign is the same at every position (one sign per run).
+With the push, the states lay largely along $e_1$ at every slice. At the end of training the alignment of the other ops at slices 2 to 4 was {span(_end_alpha(PUSH))}, against {span(_end_alpha(NO_PUSH))} without the push. The `difference` contexts moved just as far. In each push run the two are close at every position, with one sign per run.
 
 So the push did not draw the content of other ops onto the axis. Instead, every state gained a shared component along $e_1$ that does not depend on the op. The edit takes that component away, so it breaks every op. This looks like the latch the masking scout found in the embedding table. Here it is in the states, since the table is held off the axis.
 
 The component came early. By epoch 8, with the pull mask at about 6% of its strength, the alignment at slices 2 to 4 was already {span(_early_alpha(PUSH))}, and in three runs of four most of the rise was over by epoch 32. So the pull mask can have done little to start it.
 
-The focus of the pull mask followed. With the push, it ended with the most mask at the separators of `difference` contexts in all four runs, where without the push it ended at the answers. At the last slice the separators and the `?` lie almost wholly along $e_1$.
+The focus of the pull mask moved too: with the push, it ended with the most mask at the separators of `difference` contexts in all four runs, where without the push it ended at the answers. At the last slice the separators and the `?` lie almost wholly along $e_1$.
 
 Expected match on `difference` reached 0.6 at epoch {span(_reach(PUSH), ".0f")} with the push and {span(_reach(NO_PUSH), ".0f")} without; the slowest push run is seed 902, the one that ended lower.
 
-What we make of it. We have two accounts, and these runs do not separate them.
+Two accounts fit, and these runs do not separate them.
 
-- The task gradient from the unlabelled contexts may keep the plain runs off $e_1$. Whatever reaches the axis without helping a context, the loss on that context pulls back off. The push turned that down on most contexts, so nothing pulled the states back, and a shared offset could grow unchecked.
-- The optimizer may matter more than the size of the push. These runs train with AdamW, which scales the update of each weight by the typical size of its gradient. So turning a gradient down uniformly is mostly undone. The push changes the mix instead. For the weights that write onto $e_1$, the unlabelled contexts (13 in 14) count for up to 16 times less, and the labelled `difference` contexts dominate. A shared offset that helps `difference` would then be learned, whatever the pull mask asks.
+- The task gradient from the unlabelled contexts may keep the runs without the push off $e_1$: whatever reaches the axis without helping a context, the loss on that context pulls back off. The push turned that down on most contexts, so nothing pulled the states back, and a shared offset could grow unchecked.
+- The optimizer may matter more than the size of the push. These runs train with AdamW, which scales the update of each weight by the typical size of its gradient, so turning a gradient down uniformly is mostly undone, and the push changes the mix instead. For the weights that write onto $e_1$, the unlabelled contexts (13 in 14) count for up to 16 times less, and the labelled `difference` contexts dominate. A shared offset that helps `difference` would then be learned, whatever the pull mask asks.
 
 The early timing fits both. A push with no pull mask, or an optimizer that does not rescale, would tell them apart. E3 of the masking scout, where a push at full strength did no better than no push, is compatible with either: its runs were already unselective.
 """
