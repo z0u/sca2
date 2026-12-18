@@ -9,7 +9,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-To the best focused mask from the masking scout, we added a push meant to keep the other ops off $e_1$: on every context with no label, the gradient through $e_1$ was turned down. Turned down in both directions, it put every state partly along $e_1$, and the edit broke every op. Turned down only where it pointed away from zero, it let almost nothing onto the axis before the last slice, not even the op. Late in training, the edit took part of the op in two runs of four.
+To the best focused mask from the masking scout, we added a push meant to keep the other ops off $e_1$: on every context with no label, the gradient through $e_1$ was turned down. Turned down in both directions, it put every state partly along $e_1$, and the edit broke every op. Turned down only where it pointed away from zero, it let almost nothing onto the axis before the last slice, not even the op. Late in training, the edit took part of the op in two runs of four, and the model ended lower on every op.
 ///
 
 The masking scout found a form of gradient routing[^routing] on $e_1$ that needs no oracle and places the op at the example answers. Its edit removed nearly all of `difference` in all four runs, with a little spill on the other ops that grew over the second half of training.
@@ -280,7 +280,8 @@ def curves_draw(data: dict, name: str, alt_text: str, title: str = "with and wit
         alt_text=alt_text,
         caption=f"""
             **What the edit does along training, {title}.** One column per condition, its four
-            runs drawn together, with a mark at the end of each line for the seed. Top row: expected match on
+            runs drawn together, with a mark at the end of each line for the seed: circle 900, square 901,
+            diamond 902, triangle 903. Top row: expected match on
             `difference`, as trained (solid) and with $e_1$ removed at every slice (dashed). Middle row: the same for
             the mean over the other six ops. The grey band is the range over eight controls, trained with no mask.
             Bottom row: the schedules, namely the learning rate as a share of its peak, the strength of the pull
@@ -359,16 +360,18 @@ def other_alpha(lab: str, series: str = "alpha_other") -> np.ndarray:
 
 
 @memo
-def alpha_draw(data: dict, alt_text: str) -> str:
+def alpha_draw(data: dict, alt_text: str, name: str = "e2", push: str = "push") -> str:
+    """Draw alignment along training by slice; `push` names the colored condition in the caption."""
+
     @themed(
-        name="mask-push-e2-alpha",
+        name=f"mask-push-{name}-alpha",
         alt_text=alt_text,
-        caption="""
+        caption=f"""
             **How far the states sit along $e_1$ over training, slice by slice.** One panel per slice after the
             embedding. Each solid line is one run: the size of the alignment with $e_1$, averaged over the positions
             of held-out contexts of the six other ops (the alignment at a position is first averaged over those
-            contexts). The dotted line is the same for held-out `difference` contexts. Grey: no push. Color: push.
-            The mark at the end of a solid line gives the seed.
+            contexts). The dotted line is the same for held-out `difference` contexts. Grey: no push. Color: {push}.
+            The mark at the end of a solid line gives the seed: circle 900, square 901, diamond 902, triangle 903.
         """,
     )
     def _plot() -> plt.Figure:
@@ -523,6 +526,11 @@ _e3_alt = """
     than the controls. Late in training the edit takes part of difference in two runs of four. A grid of line charts over 400 epochs,
     one column per condition with four seeds each; the end values are in the table below.
 """
+_e3_alpha_alt = """
+    With the outward push, the alignment with e1 stays near zero at slices 1 to 3 throughout training, on difference
+    and on the other ops, while the runs with no push stay between about 0.03 and 0.12. At the last slice the outward
+    runs rise from about epoch 80 to between 0.03 and 0.09, within the range of the runs with no push. Four line charts, one per slice.
+"""
 _e3_caption = f"""
     **The outward push at the end of training, beside the runs with no push.** As the table of E1.
     {spread_key("seeds", "The control row gives")}
@@ -567,13 +575,15 @@ The outward push leaves whole the pull back toward zero that the first push turn
 
 The outward push kept the states off $e_1$ before the last slice, `difference` included: at the end of training the alignment at slices 2 and 3 was below 0.01 on every op, against up to {num(max(_alpha_23(NO_PUSH)))} without the push.
 
+{alpha_draw(alpha_data(NO_PUSH + OUTWARD), _e3_alpha_alt, "e3", "outward push")}
+
 At the last slice, where the push is lightest, a small component remained ({span(_alpha_last(OUTWARD))}), about the same on `difference` as on the other ops. The runs without the push have one of a similar size there ({span(_alpha_last(NO_PUSH))}), so the push may not have caused it.
 
-At seeds 900 and 903 the edit took about a third of `difference` net ({span(G[lab]["removal"] for lab in OUTWARD if RUNS[lab]["model_seed"] in (900, 903))}). At seeds 901 and 902 it did little more than the same edit along any other axis (net removal of {span(G[lab]["removal"] for lab in OUTWARD if RUNS[lab]["model_seed"] in (901, 902))}). In all four it cost the other ops nothing (spill of {span(G[lab]["spill"] for lab in OUTWARD)}).
+At seeds 900 and 903 the edit took about a third of `difference` net ({span(G[lab]["removal"] for lab in OUTWARD if RUNS[lab]["model_seed"] in (900, 903))}). At seeds 901 and 902 it took no more than the same edit along any other axis (net removal of {span(G[lab]["removal"] for lab in OUTWARD if RUNS[lab]["model_seed"] in (901, 902))}). In all four it cost the other ops nothing (spill of {span(G[lab]["spill"] for lab in OUTWARD)}).
 
 These runs were also fragile to any edit: the edit along other axes took {span(G[lab]["baseline"] for lab in OUTWARD)} of `difference`, against {span(G[lab]["baseline"] for lab in NO_PUSH)} without the push, so a net removal of a third rests on a large and varied baseline.
 
-For about the first 150 epochs the edit took none of `difference`. After that it took part of it at seeds 900 and 903, so some of the op came onto the axis late. The push eases over the same stretch, but the last-slice component starts to rise earlier, near epoch 80, so the timing does not show that the easing let it in.
+For about the first 150 epochs the edit took none of `difference` (the dashed lines in the top right panel). After that it took part of it at seeds 900 and 903, so some of the op came onto the axis late. The push eases over the same stretch, but the last-slice component starts to rise earlier, near epoch 80, so the timing does not show that the easing let it in.
 
 The model also rose more slowly throughout, and ended lower: `difference` at {span(G[lab]["difference"] for lab in OUTWARD)} against {span(G[lab]["difference"] for lab in NO_PUSH)} without the push, and the other ops at {span(G[lab]["task"] for lab in OUTWARD)} against {span(G[lab]["task"] for lab in NO_PUSH)}. None of these runs reached the controls. With the learning rate at zero by the end, these runs cannot tell slower learning from learning less.
 
@@ -596,7 +606,7 @@ r"""
 
 Neither push did what the anti term does, and they failed in opposite directions. With the two-way push, the states gained a shared component along $e_1$ early in training. The outward push kept the states off the axis before the last slice, the op included, with some of the op coming onto it late in two runs. So the gradient that the unlabelled contexts send along $e_1$ matters a great deal here, in both directions, and the push decides which part of it reaches the model.
 
-If the account in E3 holds, the outward push is a push toward zero whose strength the weight sets, as with the anti term, and a much smaller weight would set a gentler push. These runs do not say how gentle it can be and still keep the other ops off, or whether the op can still be placed beside it.
+If the account in E3 holds, the outward push works like the anti term, and a much smaller weight would set a gentler push. These runs do not say how gentle it can be and still keep the other ops off, or whether the op can still be placed beside it.
 
 These are four runs per condition at one label rate, with one push schedule and one weight for each form. Both effects on alignment and spill are large and the same in every run, so we are fairly sure of their direction. What the outward push left for the edit to remove split two and two. The accounts of why rest on the timing along training, and we have not run tests that separate them.
 """
