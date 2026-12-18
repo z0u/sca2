@@ -59,7 +59,7 @@ RUNS: dict[str, dict] = {lab: r for lab, r in _SCOUT.items() if r["kind"] == ex.
 SELECTION: dict[str, dict] = {
     lab: s for lab, s in (fetch_optional(ms.SELECTION_REF) or {"runs": {}})["runs"].items() if lab in RUNS
 } | (fetch_optional(ex.SELECTION_REF) or {"runs": {}})["runs"]
-SHOWN = {ex.BASE: "no push", "push-r2": "push", "push-flat-r2": "flat push"}
+SHOWN = {ex.BASE: "no push", "push-r2": "push", "push-out-r2": "outward push", "push-light-r2": "light push"}
 
 
 def of_condition(kind: str) -> list[str]:
@@ -68,7 +68,8 @@ def of_condition(kind: str) -> list[str]:
 
 NO_PUSH = of_condition(ex.BASE)
 PUSH = of_condition("push-r2")
-FLAT = of_condition("push-flat-r2")
+OUTWARD = of_condition("push-out-r2")
+LIGHT = of_condition("push-light-r2")
 
 # The controls of the anneal confirmation (no anchor, no mask, seeds 712 to 719), for the range of plain training.
 _AXES = fetch_optional(ac.AXES_REF) or {"runs": []}
@@ -165,7 +166,8 @@ r"""
 
 ## Scope and method
 
-This is an exploratory study, with no preregistration and no gate. It has two conditions at seeds 900 to 903, one run per seed. Half the contexts are labelled, and the draw of which ones is fixed for the whole run.
+This is an exploratory study, with no preregistration and no gate. It has two conditions at seeds 900 to 903, one run per seed. Half the `difference` contexts are labelled, and the draw of which ones is fixed for the whole run. No context of another op has a label.
+<!-- REVIEW: was "Half the contexts are labelled". The draw is taken over every context but a label counts only on a `difference` context (`drew = fixed_draw[line] & is_anchored` in sca.anchoring; n_labelled is about 21,400 of 42,891 `difference` contexts in the stored runs). So the push reaches every context of the six other ops and half of the `difference` ones. Verify: `n_labelled` and `n_anchored` in the results ref. -->
 
 No push
 :   The best condition of the masking scout with no oracle. It has a backprop mask on slices 1 to 3, whose focus follows $|\alpha|$ over positions and slices and is sharp by epoch 100. The mask strength ramps in over 40 epochs and is held to the end. The embedding table is held off $e_1$, and there are no anchor terms. These are the scout runs, reused.
@@ -213,7 +215,7 @@ Where the mask is
 if not (len(NO_PUSH) == 4 and len(PUSH) == 4 and all(lab in G and lab in SELECTION for lab in NO_PUSH + PUSH)):
     stop("Results to come.")
 
-E1 = NO_PUSH + PUSH + FLAT
+E1 = NO_PUSH + PUSH
 
 
 def curves_data(labels: list[str]) -> dict:
@@ -357,7 +359,12 @@ def alpha_draw(data: dict, alt_text: str) -> str:
     def _plot() -> plt.Figure:
         n = len(data["slices"])
         fig, axes = plt.subplots(1, n, figsize=(2.0 * n, 2.1), layout="constrained", sharey=True, squeeze=False)
-        inks = {"no push": ghost(), "push": ink_other(), "flat push": ink_diff()}
+        inks = {
+            "no push": ghost(),
+            "push": ink_other(),
+            "outward push": ink_diff(),
+            "light push": light_dark("#444", "#ccc"),
+        }
         for k, (ax, s) in enumerate(zip(axes[0], data["slices"], strict=True)):
             for run in data["runs"]:
                 ink = inks[run["name"]]

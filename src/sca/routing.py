@@ -53,21 +53,53 @@ def route_gradient(x: Float[Array, "..."], m: Float[Array, "..."]) -> Float[Arra
     return x + (x - jax.lax.stop_gradient(x)) * (m - 1.0)
 
 
+@jax.custom_vjp
+def mute_outward(x: Float[Array, "..."], w: Float[Array, "..."]) -> Float[Array, "..."]:
+    """*x* unchanged in the forward pass; in the backward pass, each component of its gradient that points away from
+    zero is multiplied by *w*, and the rest passes whole.
+
+    A component points away from zero when a descent step along it would grow the size of that component of *x*:
+    the step is the negative gradient, so that is where the gradient and *x* have opposite signs.
+    """
+    return x
+
+
+def _mute_outward_fwd(x, w):
+    return x, (x, w)
+
+
+def _mute_outward_bwd(res, g):
+    x, w = res
+    return jnp.where(g * x < 0, g * w, g), jnp.zeros_like(w)
+
+
+mute_outward.defvjp(_mute_outward_fwd, _mute_outward_bwd)
+
+
 def stream_and_logits_routed(
-    model: NGPT, idx: Int[Array, "B T"], masks: Float[Array, "L1 B T C"]
+    model: NGPT,
+    idx: Int[Array, "B T"],
+    masks: Float[Array, "L1 B T C"],
+    outward: Float[Array, "L1 B T C"] | None = None,
 ) -> tuple[Float[Array, "L1 B T C"], Float[Array, "B T V"]]:
     """`NGPT.stream_and_logits` with a gradient mask on the state at every slice (`route_gradient`).
 
     The forward pass is the same as the model's own, value for value: the masks act only on the way back. A mask of
-    ones everywhere is the plain gradient.
+    ones everywhere is the plain gradient. *outward*, when given, scales only the components of the gradient that
+    point away from zero (`mute_outward`), after *masks*.
     """
-    x = route_gradient(model.embed(idx), masks[0])
+
+    def route(h, i):
+        h = route_gradient(h, masks[i])
+        return h if outward is None else mute_outward(h, outward[i])
+
+    x = route(model.embed(idx), 0)
     states = [x]
     enc = model.transformer.rotary_enc
     allowed = model.attention_mask(idx)
     run_block = eqx.filter_checkpoint(lambda block, h: block(h, enc, allowed))
     for i, block in enumerate(model.transformer.blocks):
-        x = route_gradient(run_block(block, x), masks[i + 1])
+        x = route(run_block(block, x), i + 1)
         states.append(x)
     return jnp.stack(states), (x @ model.transformer.readout.T) * model.s_z()
 
@@ -128,6 +160,10 @@ class RouteSpec:
     """Hold the embedding table off the axis for the whole run: after every step the anchor-axis component of every
     token embedding is zeroed and the embeddings are put back on the sphere (`clean_embedding_rows`).
     `train_routed` does the same to the initial table, so no token embedding ever has a component on the axis."""
+    push_outward: bool = False
+    """Whether the push turns down only the part of the axis gradient that points away from zero (`mute_outward`),
+    so a context keeps the gradient that would move its state toward zero on the axis and loses some of what would
+    move it further out. The default turns down the axis gradient whichever way it points."""
     push_unlabelled: bool = False
     """Whether the push acts on the unlabelled contexts alone. By default it turns down the e₁ gradient at every
     position the pull mask leaves partly open, those of labelled contexts included; with this set, a labelled
@@ -301,9 +337,15 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
         else:
             states0 = jnp.zeros((L1, *x.shape, model.transformer.wte.shape[1]))
 
-        mask_push = jnp.zeros_like(push_v) if spec.anti_term else push_v
+        mask_push = jnp.zeros_like(push_v) if spec.anti_term or spec.push_outward else push_v
         focus_taus = (taus[1], taus[2]) if spec.scheduled_focus and taus is not None else None
         masks = routing_masks(states0, labelled, line_id, n_lines, route, mask_push, spec, focus_taus)
+        outward = None
+        if spec.push_outward:
+            on_axes = jnp.zeros(states0.shape[-1]).at[jnp.asarray(spec.axes)].set(1.0)
+            open_to = (labelled <= 0) if spec.push_unlabelled else jnp.ones_like(labelled, dtype=bool)
+            w = 1.0 - push_v[:, None, None] * open_to[None]  # (L1, B, T)
+            outward = 1.0 - (1.0 - w)[..., None] * on_axes  # (L1, B, T, C)
 
         def terms(states):
             loss = jnp.zeros(())
@@ -328,7 +370,7 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
             return loss
 
         def loss_fn(m):
-            states, logits = stream_and_logits_routed(m, x, masks)
+            states, logits = stream_and_logits_routed(m, x, masks, outward)
             task = cross_entropy(logits, y)
             return task + terms(states), (task, states)
 
@@ -342,7 +384,7 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
             lab = labelled * scored
 
             def parts(p):
-                states, logits = stream_and_logits_routed(eqx.combine(p, static), x, masks)
+                states, logits = stream_and_logits_routed(eqx.combine(p, static), x, masks, outward)
                 losses = _per_token_ce(logits, y)
                 extra = terms(states)
                 return (jnp.sum(losses * (scored - lab)) / n + extra, jnp.sum(losses * lab) / n), (states, extra)

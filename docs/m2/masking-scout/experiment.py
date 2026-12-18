@@ -287,6 +287,7 @@ def method_of(c: dict[str, Any]):
             clean_embedding=c.get("clean", False),
             focus_abs=c.get("abs", False),
             push_unlabelled=c.get("push_unlabelled", False),
+            push_outward=c.get("push_outward", False),
             anti_term=c.get("anti_term", False),
             reader_mask=c.get("readers", False),
             scheduled_focus="tau_start" in c,

@@ -16,6 +16,7 @@ from sca.routing import (
     SetAside,
     make_routed_train_step,
     make_sgtm_train_step,
+    mute_outward,
     remove_set_aside,
     retain_draw,
     route_gradient,
@@ -140,6 +141,16 @@ def test_push_on_unlabelled_contexts_leaves_labelled_ones_whole():
     # An unlabelled position is pushed as before.
     np.testing.assert_allclose(m[1, 0, 0], [0.5, 1, 1, 1, 1])
     np.testing.assert_allclose(m[0, 0, 5], [0.5, 1, 1, 1, 1])
+
+
+def test_mute_outward_scales_only_the_gradient_that_points_away_from_zero():
+    x = jnp.array([0.5, 0.5, -0.5, -0.5, 0.0])
+    w = jnp.full(5, 0.25)
+    up = jnp.array([1.0, -1.0, 1.0, -1.0, 1.0])  # d(loss)/d(y) for loss = up · y
+    g = jax.grad(lambda v: jnp.sum(up * mute_outward(v, w)))(x)
+    # A descent step is −g: at x = 0.5 a gradient of −1 grows it (muted), +1 shrinks it (whole); mirrored below zero.
+    np.testing.assert_allclose(g, [1.0, -0.25, 0.25, -1.0, 1.0])
+    np.testing.assert_allclose(mute_outward(x, w), x)
 
 
 def test_focus_shares_the_routed_gradient_toward_aligned_positions():
@@ -346,6 +357,24 @@ def test_the_anti_term_moves_the_update_and_leaves_the_task_loss_reported():
     hybrid, _, task1, *_ = make_routed_train_step(opt, RouteSpec(anti_term=True), n_lines=1)(*args, jnp.full(4, 5.0))
     np.testing.assert_allclose(float(task0), float(task1), rtol=1e-6)
     assert float(jnp.abs(hybrid.transformer.wte - plain.transformer.wte).max()) > 1e-6
+
+
+def test_an_outward_push_is_its_own_update_and_nothing_at_zero_weight():
+    m0 = model()
+    x = jnp.asarray(np.random.default_rng(1).integers(4, 30, size=(2, 32)))
+    y = jnp.roll(x, -1, axis=1)
+    opt = optax.sgd(1.0)
+    params = eqx.filter(m0, eqx.is_inexact_array)
+    args = (m0, opt.init(params), x, y, jnp.zeros(x.shape), jnp.zeros(x.shape, int), jnp.asarray(1.0))
+
+    def wte(spec, push):
+        return make_routed_train_step(opt, spec, n_lines=1)(*args, jnp.full(4, push))[0].transformer.wte
+
+    plain = wte(RouteSpec(), 0.0)
+    np.testing.assert_allclose(wte(RouteSpec(push_outward=True), 0.0), plain, atol=1e-7)
+    outward, both = wte(RouteSpec(push_outward=True), 1.0), wte(RouteSpec(), 1.0)
+    assert float(jnp.abs(outward - plain).max()) > 1e-6
+    assert float(jnp.abs(outward - both).max()) > 1e-6
 
 
 def reader_step(spec, mask, seed=1):
