@@ -166,7 +166,7 @@ r"""
 
 ## Scope and method
 
-This is an exploratory study, with no preregistration and no gate. It has two conditions at seeds 900 to 903, one run per seed. Half the `difference` contexts are labelled, and the draw of which ones is fixed for the whole run. No context of another op has a label.
+This is an exploratory study, with no preregistration and no gate. It has three conditions at seeds 900 to 903, one run per seed. Half the `difference` contexts are labelled, and the draw of which ones is fixed for the whole run. No context of another op has a label.
 <!-- REVIEW: was "Half the contexts are labelled". The draw is taken over every context but a label counts only on a `difference` context (`drew = fixed_draw[line] & is_anchored` in sca.anchoring; n_labelled is about 21,400 of 42,891 `difference` contexts in the stored runs). So the push reaches every context of the six other ops and half of the `difference` ones. Verify: `n_labelled` and `n_anchored` in the results ref. -->
 
 No push
@@ -174,6 +174,9 @@ No push
 
 Push
 :   The same, with a push on every context that has no label. At each slice, the gradient through $e_1$ that reaches the state from those contexts is multiplied by $1 - p$, where $p$ is the push weight. $p$ follows the anti term of the recipe of record, doubled: 0.5 at every slice until about epoch 100, easing by epoch 360 to weights that fall with depth (0.32 at slice 1 to 0.06 at the last slice), then held. The push acts at every position, and leaves alone the labelled contexts and every direction off the axis. Nothing is reversed or amplified.
+
+Outward push
+:   The same push, on the same contexts and schedule, but only on the part of the gradient that points away from zero along $e_1$: where a step would move a state further out along the axis, that component is turned down by $1 - p$; where it would move the state back toward zero, it passes whole. We added it after the first push had run, to keep the gradient that pulls a state back off the axis.
 
 The push compounds with depth. The mask acts at every slice, so gradient that travels back along the residual stream (the running sum that each block reads from and adds to) on $e_1$ is turned down once at each slice it passes. Early in training, what the last block writes onto $e_1$ keeps half of that gradient, and what the first block writes keeps about a sixteenth. Late in training the first block keeps about two fifths, and the last nearly all.
 
@@ -498,6 +501,18 @@ What we make of it. We have two accounts, and these runs do not separate them.
 - The optimizer may matter more than the size of the push. These runs train with AdamW, which scales the update of each weight by the typical size of its gradient. So turning a gradient down uniformly is mostly undone. The push changes the mix instead. For the weights that write onto $e_1$, the unlabelled contexts (13 in 14) count for up to 16 times less, and the labelled `difference` contexts dominate. A shared offset that helps `difference` would then be learned, whatever the pull mask asks.
 
 The early timing fits both. A push with no pull mask, or an optimizer that does not rescale, would tell them apart. E3 of the masking scout, where a push at full strength did no better than no push, is compatible with either: its runs were already unselective.
+"""
+
+# %%
+
+# %%
+
+rf"""
+## An outward push (E3)
+
+Does a push that turns down only the outward part of the gradient keep the other ops off $e_1$? The first push gave the unlabelled contexts less say along the axis in both directions. This one leaves them their full say whenever it would pull a state back toward zero, and turns down only what would push it further out. If the first push failed because it took away that pull back, this one should keep the states near zero, and spill should fall to or below the no-push runs. If it failed because the optimizer handed the axis to the labelled contexts, a shared offset can still form here, since the outward part is still turned down.
+
+TODO: the runs, as in E1 and E2.
 """
 
 # %%
