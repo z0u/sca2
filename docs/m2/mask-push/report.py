@@ -566,6 +566,8 @@ if len(OUTWARD) != 4 or not all(lab in G and lab in SELECTION for lab in OUTWARD
 # keeps 0.03-0.07 (like no push), and at seeds 900/903 the edit removed about a third of `difference` net at zero
 # spill. The removal sentence is now split by seed; "as the push eased" became a timing note (the last-slice
 # component rises near epoch 80, before the easing). Verify: _alpha_last, G[...]["removal"] by seed.
+# REVIEW: "AdamW turns that small pull into a full-sized step" was too strong; a bias on part of the gradient keeps its
+# size relative to the task gradient under AdamW (only a whole-gradient scale is undone). Verify: E2's AdamW account.
 rf"""
 ## An outward push (E3)
 
@@ -591,7 +593,7 @@ The pull mask ended with most of its weight at `=` in all four runs (table below
 
 {end_table(NO_PUSH + OUTWARD, _e3_caption)}
 
-Turning down only the outward part acted as a strong push toward zero, stronger than the pull mask on the labelled contexts. One possible account is that along $e_1$ the gradient from most contexts points either way about equally often. Removing part of every outward step then leaves a steady net pull toward zero. AdamW scales the step of each weight by its recent gradient size (E2), so it turns that small pull into a full-sized step for the weights that write onto $e_1$, much as a cost on the states would.
+Turning down only the outward part acted as a strong push toward zero, stronger than the pull mask on the labelled contexts. One possible account is that along $e_1$ the gradient from most contexts points either way about equally often. Removing part of every outward step then leaves a steady net pull toward zero. Unlike the two-way push, this does not scale a whole gradient down, so AdamW (E2) does not undo it: the pull keeps its size relative to the task gradient on the weights that write onto $e_1$, much as the gradient of a cost on the states would, and it grows with the weight.
 
 We have not tested this, and it does not say why the model rose more slowly on the other ops. If it holds, the outward push is a push toward zero whose strength is set by the weight, and this weight was far too strong.
 """
