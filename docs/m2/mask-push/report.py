@@ -507,7 +507,7 @@ The early timing fits both. A push with no pull mask, or an optimizer that does 
 
 # %%
 
-rf"""
+r"""
 ## An outward push (E3)
 
 Does a push that turns down only the outward part of the gradient keep the other ops off $e_1$? The first push gave the unlabelled contexts less say along the axis in both directions. This one leaves them their full say whenever it would pull a state back toward zero, and turns down only what would push it further out. If the first push failed because it took away that pull back, this one should keep the states near zero, and spill should fall to or below the no-push runs. If it failed because the optimizer handed the axis to the labelled contexts, a shared offset can still form here, since the outward part is still turned down.
