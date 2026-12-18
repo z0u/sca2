@@ -16,7 +16,7 @@ The masking scout found a form of gradient routing[^routing] on $e_1$ that needs
 
 [^routing]: Gradient routing: masking the gradient during training so that a chosen part of the network learns a chosen thing (Cloud et al. 2024).
 
-The anchor keeps other ops off $e_1$ with its anti term, a weak, global cost on every state, which needs no labels. Here we try the same idea as a mask: on every context with no label, we turn down the gradient through $e_1$, so those contexts teach the model less to put anything on the axis.
+The anchor keeps other ops off $e_1$ with its anti term. That term is a weak cost on every state, and it needs no labels. Here we try the same idea as a mask. On every context with no label, we turn down the gradient through $e_1$, so those contexts teach the model less to put anything on the axis.
 """
 
 # %%
@@ -482,7 +482,9 @@ In the scout runs that alignment was mostly in place by epoch 32 and changed lit
 
 {alpha_draw(alpha_data(E1), _e2_alt)}
 
-With the push, the states lay largely along $e_1$ at every slice. At the end of training the alignment of the other ops at slices 2 to 4 was {span(_end_alpha(PUSH))}, against {span(_end_alpha(NO_PUSH))} without the push. The `difference` contexts moved just as far: in each push run the two are close at every position, and the sign is the same at every position (one sign per run). So the push did not draw the content of other ops onto the axis. Every state gained a shared component along $e_1$ that does not depend on the op, and the edit, by taking it away, breaks every op. This looks like the latch the masking scout found in the embedding table, now in the states, since the table is held off the axis.
+With the push, the states lay largely along $e_1$ at every slice. At the end of training the alignment of the other ops at slices 2 to 4 was {span(_end_alpha(PUSH))}, against {span(_end_alpha(NO_PUSH))} without the push. The `difference` contexts moved just as far. In each push run the two are close at every position, and the sign is the same at every position (one sign per run).
+
+So the push did not draw the content of other ops onto the axis. Instead, every state gained a shared component along $e_1$ that does not depend on the op. The edit takes that component away, so it breaks every op. This looks like the latch the masking scout found in the embedding table. Here it is in the states, since the table is held off the axis.
 
 The component came early. By epoch 8, with the pull mask at about 6% of its strength, the alignment at slices 2 to 4 was already {span(_early_alpha(PUSH))}, and in three runs of four most of the rise was over by epoch 32. So the pull mask can have done little to start it.
 
@@ -492,8 +494,8 @@ Expected match on `difference` reached 0.6 at epoch {span(_reach(PUSH), ".0f")} 
 
 What we make of it. We have two accounts, and these runs do not separate them.
 
-- The task gradient from the unlabelled contexts may be what keeps the plain runs off $e_1$: whatever reaches the axis and does not help a context, its loss pulls back off. The push turned that down on most contexts, so nothing pulled the states back, and a shared offset could grow unchecked.
-- The optimizer may matter more than the size of the push. These runs train with AdamW, which scales each weight's update by the typical size of its gradient, so turning a gradient down uniformly is mostly undone. The push changes the mix instead: for the weights that write onto $e_1$, the unlabelled contexts (13 in 14) count for up to 16 times less, and the labelled `difference` contexts dominate. A shared offset that helps `difference` would then be learned, whatever the pull mask asks.
+- The task gradient from the unlabelled contexts may keep the plain runs off $e_1$. Whatever reaches the axis without helping a context, the loss on that context pulls back off. The push turned that down on most contexts, so nothing pulled the states back, and a shared offset could grow unchecked.
+- The optimizer may matter more than the size of the push. These runs train with AdamW, which scales the update of each weight by the typical size of its gradient. So turning a gradient down uniformly is mostly undone. The push changes the mix instead. For the weights that write onto $e_1$, the unlabelled contexts (13 in 14) count for up to 16 times less, and the labelled `difference` contexts dominate. A shared offset that helps `difference` would then be learned, whatever the pull mask asks.
 
 The early timing fits both. A push with no pull mask, or an optimizer that does not rescale, would tell them apart. E3 of the masking scout, where a push at full strength did no better than no push, is compatible with either: its runs were already unselective.
 """
