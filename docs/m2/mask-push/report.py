@@ -16,7 +16,7 @@ The masking scout found a form of gradient routing[^routing] on $e_1$ that needs
 
 [^routing]: Gradient routing: masking the gradient during training so that a chosen part of the network learns a chosen thing (Cloud et al. 2024).
 
-The anchor keeps other ops off $e_1$ with its anti term, a weak, global cost on every state that needs no labels. Here we try the same idea as a mask: on every context with no label, we turn down the gradient through $e_1$, so those contexts teach the model less to put anything on the axis.
+The anchor keeps other ops off $e_1$ with its anti term, a weak, global cost on every state, which needs no labels. Here we try the same idea as a mask: on every context with no label, we turn down the gradient through $e_1$, so those contexts teach the model less to put anything on the axis.
 """
 
 # %%
@@ -39,13 +39,11 @@ Push
 
 The push compounds with depth. The mask acts at every slice, so gradient that travels back along the residual stream (the running sum that each block reads from and adds to) on $e_1$ is turned down once at each slice it passes. Early in training, what the last block writes onto $e_1$ keeps half of that gradient, and what the first block writes keeps about a sixteenth. Late in training the first block keeps about two fifths, and the last nearly all.
 
-So the push is heaviest on the early blocks and early in training, more steeply so than the anti term, a cost on the states that does not compound. The weight at the embedding slice acts on nothing here, since the embedding table is held off the axis.
+So the push is heaviest on the early blocks and early in training, more steeply so than the anti term. The anti term, a cost on the states, does not compound. The weight at the embedding slice acts on nothing here, since the embedding table is held off the axis.
 
 The push also reaches the unlabelled half of the `difference` contexts, and a labelled context that the training window cuts short. Two costs could follow: the model may learn the op more slowly, or it may learn a copy of the op off the axis from those contexts, which the edit would then leave in place.
 
 The two conditions share seeds, but a shared seed fixes only the start, so we compare the runs as two independent groups. With four runs each, only a difference larger than the spread over seeds counts as a lead; the scout also found that a few early epochs can send a run one way or another.
-
-The push is light where and when the scout runs had their spill: late in training, and at the last slice. So if it changes nothing, that tells us about an early push on the early blocks.
 
 The push is light where and when the scout runs had their spill: late in training, and at the last slice. So if it changes nothing, that tells us about an early push on the early blocks, not a late one.
 
