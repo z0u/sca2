@@ -158,6 +158,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # is learned).
     "gr-select-slices-abs-step64-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 8, "focus_delay": 64, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
     "gr-select-slices-abs-from128-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 100, "focus_delay": 128, "mask_from": 128, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
+    # The best form so far (focus on |α|, sharp by 100) with the mask strength ramping in over 100 epochs in place
+    # of 40, so the mask is weaker while the focus is still soft.
+    "gr-select-slices-abs-100-ramp100-r2": {"method": "route", "slices": (1, 2, 3), "tau": 0.1, "slice_tau": 0.1, "tau_start": 1.0, "tau_anneal_end": 100, "ramp": 100, "selects": "slices", "clean": True, "abs": True, "hold": True, "keep": True, "push_scale": 0.0, "rate": "r2"},
     # No mask and no term, at the seeds where the focused mask latched: whether a token embedding leans toward the
     # axis there in plain training. Checkpoints kept.
     "control-r2": {"method": "route", "slices": (1, 2, 3), "tau": None, "slice_tau": None, "push_scale": 0.0, "no_mask": True, "keep": True, "rate": "r2"},
@@ -234,6 +237,8 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step21": tuple(("gr-select-slices-abs-100-r2", s) for s in (900, 901, 902, 903)),
     # When the focus decides (a step at epoch 64) and when the mask arrives (from epoch 128).
     "step22": tuple(
+    # A longer ramp on the mask strength beside the slow sharpening.
+    "step23": tuple(("gr-select-slices-abs-100-ramp100-r2", s) for s in (900, 901, 902, 903)),
         (c, s)
         for c in ("gr-select-slices-abs-step64-r2", "gr-select-slices-abs-from128-r2")
         for s in (900, 901, 902, 903)
@@ -374,6 +379,8 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         anchor_kw["shape"] = "flat"  # the pull mask at full strength for the whole run
     if condition.get("hold"):
         anchor_kw["floor"] = 1.0  # no anneal over the last epochs, as the recipe of record since the cooldown test
+    if "ramp" in condition:  # the mask strength takes this many epochs to ramp in, in place of the usual warmup
+        anchor_kw["warmup_epochs"] = condition["ramp"]
     if "mask_from" in condition:  # the mask waits: its ramp starts at this epoch and takes as long as the usual one
         anchor_kw |= {"warmup_start": condition["mask_from"], "warmup_epochs": condition["mask_from"] + anchor_kw["warmup_epochs"]}  # fmt: skip
     if "tau_start" in condition:  # the focus of the mask sharpens over training, positions and slices alike
@@ -797,7 +804,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step22"
+STAGE = "step23"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
