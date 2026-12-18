@@ -237,12 +237,12 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step21": tuple(("gr-select-slices-abs-100-r2", s) for s in (900, 901, 902, 903)),
     # When the focus decides (a step at epoch 64) and when the mask arrives (from epoch 128).
     "step22": tuple(
-    # A longer ramp on the mask strength beside the slow sharpening.
-    "step23": tuple(("gr-select-slices-abs-100-ramp100-r2", s) for s in (900, 901, 902, 903)),
         (c, s)
         for c in ("gr-select-slices-abs-step64-r2", "gr-select-slices-abs-from128-r2")
         for s in (900, 901, 902, 903)
     ),
+    # A longer ramp on the mask strength beside the slow sharpening.
+    "step23": tuple(("gr-select-slices-abs-100-ramp100-r2", s) for s in (900, 901, 902, 903)),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
