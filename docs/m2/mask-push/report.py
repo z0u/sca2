@@ -21,6 +21,142 @@ The anchor keeps other ops off $e_1$ with its anti term, a weak, global cost on 
 
 # %%
 
+import json
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import matplotlib.pyplot as plt
+import numpy as np
+
+import experiment as ex
+from mini.lit import memo, stop
+from mini.store import project_store
+from mini.vis import figure_html, light_dark, spread, themed
+
+ms = ex.ms
+ac = ms.fc.ac
+
+
+def fetch_optional(ref: str) -> Any | None:
+    """The JSON a ref points at, or None when nothing has been published under it yet."""
+    store = project_store()
+    art = store.get_refs([ref]).get(ref)
+    if art is None:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        return json.loads(Path(store.get(art, Path(tmp) / "results.json")).read_text())
+
+
+OPS: tuple[str, ...] = tuple(ex.OP_NAMES)
+D = OPS.index(ex.ANCHORED_OP)
+OTHER = [o for o in range(len(OPS)) if o != D]
+
+# The runs: this experiment's, and the scout's runs of the same condition with no push, at the same seeds.
+_SCOUT = (fetch_optional(ms.RESULTS_REF) or {"runs": {}})["runs"]
+_OURS = (fetch_optional(ex.RESULTS_REF) or {"runs": {}})["runs"]
+RUNS: dict[str, dict] = {lab: r for lab, r in _SCOUT.items() if r["kind"] == ex.BASE} | _OURS
+SELECTION: dict[str, dict] = {
+    lab: s for lab, s in (fetch_optional(ms.SELECTION_REF) or {"runs": {}})["runs"].items() if lab in RUNS
+} | (fetch_optional(ex.SELECTION_REF) or {"runs": {}})["runs"]
+SHOWN = {ex.BASE: "no push", "push-r2": "push", "push-flat-r2": "flat push"}
+
+
+def of_condition(kind: str) -> list[str]:
+    return sorted((lab for lab, r in RUNS.items() if r["kind"] == kind), key=lambda lab: RUNS[lab]["model_seed"])
+
+
+NO_PUSH = of_condition(ex.BASE)
+PUSH = of_condition("push-r2")
+FLAT = of_condition("push-flat-r2")
+
+# The controls of the anneal confirmation (no anchor, no mask, seeds 712 to 719), for the range of plain training.
+_AXES = fetch_optional(ac.AXES_REF) or {"runs": []}
+CONTROL_CLEAN = np.array([r["clean"] for r in _AXES["runs"] if r["kind"] == "control"])
+CONTROL_TRAJ = {
+    lab: r["traj"] for lab, r in (fetch_optional(ac.FINISHED_TRAJ_REF) or {}).items() if lab.startswith("control")
+}
+
+
+def edit_measures(axes: dict) -> dict[str, float]:
+    """The D2.2 measurements of the e₁ edit from the axis scoring of one run, as the masking scout takes them."""
+    drop, clean, null = np.array(axes["drop"]), np.array(axes["clean"]), np.array(axes["null"])
+    net = drop[0] - np.median(drop[1:], axis=0)  # (doses, ops)
+    way = clean[D] - null[D]
+    return {
+        "difference": float(clean[D]),
+        "removal": float(net[-1, D] / way),
+        "raw removal": float(drop[0, -1, D] / way),
+        "task": float(clean[OTHER].mean()),
+        "task, edited": float((clean - drop[0, -1])[OTHER].mean()),
+        "spill": float(net[:, OTHER].max()),
+        "baseline": float(np.median(drop[1:], axis=0)[-1, D] / way),
+    }
+
+
+G = {lab: edit_measures(r["axes"]) for lab, r in RUNS.items() if r.get("axes")}
+
+
+def num(v: float, spec: str = ".2f") -> str:
+    half = 0.5 * 10 ** -int(spec[-2])
+    return f"{0.0 if abs(v) < half else v:{spec}}".replace("-", "−")
+
+
+def span(values, spec: str = ".2f") -> str:
+    v = np.asarray(list(values), float)
+    return f"{num(float(v.min()), spec)} to {num(float(v.max()), spec)}"
+
+
+def table_html(head: list[str], rows: list[list[str]], caption: str) -> str:
+    import re
+
+    def code(c: str) -> str:
+        return re.sub(r"`([^`]+)`", r"<code>\1</code>", c)
+
+    ths = "".join(f"<th{' class=num' if i else ''}>{code(h)}</th>" for i, h in enumerate(head))
+    body = "".join(
+        "<tr>" + "".join(f"<td{' class=num' if i else ''}>{code(c)}</td>" for i, c in enumerate(r)) + "</tr>"
+        for r in rows
+    )
+    return figure_html(f"<table><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table>", caption=caption)
+
+
+def ink_diff() -> str:
+    return light_dark("#b2182b", "#ff8f8f")
+
+
+def ink_other() -> str:
+    return light_dark("#2166ac", "#7fb2f0")
+
+
+def ghost() -> str:
+    return light_dark("#bbb", "#555")
+
+
+SEED_MARKS = {900: "o", 901: "s", 902: "D", 903: "^"}
+ROLES = ("first operand", "`?`", "second operand", "`=`", "answer", "separator")
+
+
+def role_mean(lab: str, key: str = "gate") -> np.ndarray:
+    """A selection measurement by slice (1 to 3) and role: the mean over the four equations of a context."""
+    return np.array(SELECTION[lab][key]).reshape(3, 4, 6).mean(axis=1)
+
+
+def leading_role(lab: str) -> str:
+    """The role with the most mask at slices 2 and 3 at the end of training."""
+    return ROLES[int(role_mean(lab)[1:].mean(axis=0).argmax())]
+
+
+def reach_epoch(lab: str, level: float = 0.6) -> float:
+    """The first recorded epoch at which expected match on `difference` (held-out sample) reaches *level*."""
+    t = RUNS[lab]["traj"]
+    e = np.asarray(t["eem_per_op"])[:, D]
+    hit = np.flatnonzero(e >= level)
+    return float(t["epoch"][hit[0]]) if len(hit) else float("nan")
+
+
+# %%
+
 r"""
 ## Observations
 
@@ -71,6 +207,193 @@ Alignment ($\alpha$)
 Where the mask is
 :   The strength of the pull mask at each position of a held-out `difference` context, by slice, as the masking scout measured it.
 """
+
+# %%
+
+# %%
+
+if not (len(NO_PUSH) == 4 and len(PUSH) == 4 and all(lab in G for lab in NO_PUSH + PUSH)):
+    stop("Results to come.")
+
+E1 = NO_PUSH + PUSH + FLAT
+
+
+def curves_data(labels: list[str]) -> dict:
+    """Expected match along training on `difference` and on the other ops (mean), as trained and under the full
+    edit, one column per condition, with the schedules underneath and the range of the controls behind.
+    """
+
+    def pair(e) -> dict:
+        e = np.asarray(e)
+        return {"difference": e[:, D].tolist(), "other": e[:, OTHER].mean(axis=1).tolist()}
+
+    control = [pair(t["eem_per_op"]) for t in CONTROL_TRAJ.values()]
+    kinds = list(dict.fromkeys(RUNS[lab]["kind"] for lab in labels))
+    out = []
+    for kind in kinds:
+        runs = []
+        for lab in labels:
+            if RUNS[lab]["kind"] != kind:
+                continue
+            t = RUNS[lab]["traj"]
+            push = np.asarray(t["anti_weight"], float)
+            runs.append({
+                "seed": RUNS[lab]["model_seed"],
+                "epoch": t["epoch"],
+                "clean": pair(t["eem_per_op"]),
+                "edited": pair(t["eem_per_op_edited"]),
+                "mask": t["weight"],
+                "lr": (np.asarray(t["lr"]) / np.max(t["lr"])).tolist(),
+                "push_first": push[:, 1].tolist(),
+                "push_last": push[:, -1].tolist(),
+            })  # fmt: skip
+        out.append({"name": SHOWN[kind], "runs": runs})
+    return {
+        "control": {
+            "epoch": next(iter(CONTROL_TRAJ.values()))["epoch"],
+            **{
+                k: {"lo": np.min([c[k] for c in control], axis=0).tolist(), "hi": np.max([c[k] for c in control], axis=0).tolist()}
+                for k in ("difference", "other")
+            },
+        },
+        "conditions": out,
+    }  # fmt: skip
+
+
+@memo
+def curves_draw(data: dict, name: str, alt_text: str) -> str:  # noqa: C901 — one figure
+    @themed(
+        name=f"mask-push-{name}-curves",
+        alt_text=alt_text,
+        caption="""
+            **What the edit does along training, with and without the push.** One column per condition, its four
+            runs drawn together, with a mark at the end of each line for the seed. Top row: expected match on
+            `difference`, as trained (solid) and with $e_1$ removed at every slice (dashed). Middle row: the same for
+            the mean over the other six ops. The grey band is the range over eight controls, trained with no mask.
+            Bottom row: the schedules, namely the learning rate as a share of its peak, the strength of the pull
+            mask, and the push weight at slice 1 and at the last slice. The curves are measured on 200 held-out
+            contexts per op, so they end a little away from the whole-set scores in the table.
+        """,
+    )
+    def _plot() -> plt.Figure:  # noqa: C901 — three rows of panels in one pass
+        conditions = data["conditions"]
+        fig, axes = plt.subplots(
+            3, len(conditions), figsize=(max(2.6 * len(conditions), 5.2), 4.6), layout="constrained", sharex=True,
+            sharey="row", squeeze=False, height_ratios=(3, 3, 1.1),
+        )  # fmt: skip
+        c = data["control"]
+        neutral = light_dark("#666", "#aaa")
+        for j, condition in enumerate(conditions):
+            for i, (key, ink) in enumerate((("difference", ink_diff()), ("other", ink_other()))):
+                ax = axes[i, j]
+                ax.fill_between(c["epoch"], c[key]["lo"], c[key]["hi"], color=ghost(), alpha=0.5, lw=0, zorder=1)
+                for run in condition["runs"]:
+                    for series, style, label in (("clean", "-", "as trained"), ("edited", "--", "e₁ removed")):
+                        y = run[series][key]
+                        ax.plot(run["epoch"], y, style, lw=0.9, color=ink, zorder=3, label=label)
+                        ax.plot(run["epoch"][-1], y[-1], SEED_MARKS[run["seed"]], ms=3.2, color=ink, zorder=4, clip_on=False)  # fmt: skip
+                ax.set_ylim(0, 0.8)
+                ax.tick_params(labelsize=6)
+                if i == 0:
+                    ax.set_title(condition["name"], fontsize=7)
+                if j == 0:
+                    ax.set_ylabel("difference" if key == "difference" else "other ops, mean", fontsize=7)
+            ax = axes[2, j]
+            run = condition["runs"][0]
+            ax.plot(run["epoch"], run["lr"], "-", lw=0.7, color=ghost(), label="learning rate, of its peak")
+            ax.plot(run["epoch"], run["mask"], "-", lw=1.0, color=neutral, label="mask strength")
+            if max(run["push_first"]) > 0:
+                ax.plot(run["epoch"], run["push_first"], "--", lw=0.9, color=neutral, label="push, slice 1")
+                ax.plot(run["epoch"], run["push_last"], ":", lw=0.9, color=neutral, label="push, last slice")
+            ax.set_ylim(-0.08, 1.08)
+            ax.set_yticks([0, 1])
+            ax.tick_params(labelsize=6)
+            ax.set_xlabel("epoch", fontsize=7)
+            if j == 0:
+                ax.set_ylabel("schedules", fontsize=7)
+        seen: dict[str, Any] = {}
+        for ax in (axes[0, 0], *axes[2]):
+            for handle, label in zip(*ax.get_legend_handles_labels(), strict=True):
+                seen.setdefault(label, handle)
+        fig.legend(list(seen.values()), list(seen), loc="outside upper center", ncols=3, frameon=False, fontsize=7)
+        return fig
+
+    return _plot()
+
+
+def end_table(labels: list[str], caption: str) -> str:
+    head = ["run", "`diff`", "removal ↑", "raw removal", "task", "task, edited", "spill ↓", "most mask at"]
+    rows = [
+        [
+            f"{SHOWN[RUNS[lab]['kind']]}, seed {RUNS[lab]['model_seed']}",
+            *(spread(G[lab][k]) for k in ("difference", "removal", "raw removal", "task", "task, edited", "spill")),
+            leading_role(lab) if lab in SELECTION else "",
+        ]
+        for lab in labels
+    ]
+    if len(CONTROL_CLEAN):
+        rows.insert(0, [f"control ({len(CONTROL_CLEAN)} runs)", spread(CONTROL_CLEAN[:, D]), "", "", spread(CONTROL_CLEAN[:, OTHER].mean(axis=1)), "", "", ""])  # fmt: skip
+    return table_html(head, rows, caption)
+
+
+def other_alpha(lab: str) -> np.ndarray:
+    """The size of the mean alignment of the other ops with e₁ at each slice along training: the mean over
+    positions of |α|, where α at a position is the mean over held-out contexts of the six other ops.
+    """
+    a = np.asarray(RUNS[lab]["traj"]["alpha_other"], float)  # (records, slices, positions)
+    return np.abs(a).mean(axis=2)
+
+
+@memo
+def alpha_draw(data: dict, alt_text: str) -> str:
+    @themed(
+        name="mask-push-e2-alpha",
+        alt_text=alt_text,
+        caption="""
+            **How far the other ops sit along $e_1$ over training, slice by slice.** One panel per slice after the
+            embedding. Each line is one run: the size of the alignment with $e_1$, averaged over the positions of
+            held-out contexts of the six other ops (the alignment at a position is first averaged over those
+            contexts). Grey: no push. Color: push. The mark at the end of a line gives the seed.
+        """,
+    )
+    def _plot() -> plt.Figure:
+        n = len(data["slices"])
+        fig, axes = plt.subplots(1, n, figsize=(2.0 * n, 2.1), layout="constrained", sharey=True, squeeze=False)
+        inks = {"no push": ghost(), "push": ink_other(), "flat push": ink_diff()}
+        for k, (ax, s) in enumerate(zip(axes[0], data["slices"], strict=True)):
+            for run in data["runs"]:
+                ink = inks[run["name"]]
+                y = run["alpha"][s]
+                ax.plot(run["epoch"], y, "-", lw=0.9, color=ink, label=run["name"])
+                ax.plot(run["epoch"][-1], y[-1], SEED_MARKS[run["seed"]], ms=3, color=ink, clip_on=False)
+            ax.set_title(f"slice {s}", fontsize=7)
+            ax.set_xlabel("epoch", fontsize=7)
+            ax.tick_params(labelsize=6)
+            if k == 0:
+                ax.set_ylabel("|α|, other ops", fontsize=7)
+        seen: dict[str, Any] = {}
+        for handle, label in zip(*axes[0, 0].get_legend_handles_labels(), strict=True):
+            seen.setdefault(label, handle)
+        fig.legend(list(seen.values()), list(seen), loc="outside upper center", ncols=3, frameon=False, fontsize=7)
+        return fig
+
+    return _plot()
+
+
+def alpha_data(labels: list[str]) -> dict:
+    return {
+        "slices": [1, 2, 3, 4],
+        "runs": [
+            {
+                "name": SHOWN[RUNS[lab]["kind"]],
+                "seed": RUNS[lab]["model_seed"],
+                "epoch": RUNS[lab]["traj"]["epoch"],
+                "alpha": {s: other_alpha(lab)[:, s].tolist() for s in (1, 2, 3, 4)},
+            }
+            for lab in labels
+        ],
+    }
+
 
 # %%
 
