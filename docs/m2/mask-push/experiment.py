@@ -66,6 +66,13 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # The outward push at a hundredth of the weight: 0.005 early, near the size of a learning rate.
     "push-out-faint-r2": ms.CONDITIONS[BASE]
     | {"push_scale": PUSH_SCALE / 100, "push_unlabelled": True, "push_outward": True},
+    # A decay on the e₁ rows of the writers, on every step and with no labels, at the learning rate times the weight
+    # (the anti schedule times the scale: 0.1 and 0.01 early).
+    "decay-r2": ms.CONDITIONS[BASE] | {"push_scale": 0.4, "writer_decay": True},
+    "decay-light-r2": ms.CONDITIONS[BASE] | {"push_scale": 0.04, "writer_decay": True},
+    # A directional mute on the update of the writers from the contexts with no label, 0.05 early (it does not
+    # compound over slices, since it acts on each weight once).
+    "update-out-r2": ms.CONDITIONS[BASE] | {"push_scale": 0.2, "update_mute": True},
     # The first push at a tenth of the weight: 0.05 early, so the unlabelled contexts keep 0.95 of the e₁ gradient.
     "push-light-r2": ms.CONDITIONS[BASE] | {"push_scale": PUSH_SCALE / 10, "push_unlabelled": True},
 }
@@ -74,6 +81,7 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step1": tuple(("push-r2", s) for s in SEEDS),
     "step2": tuple(("push-out-r2", s) for s in SEEDS),
     "step3": tuple((c, s) for c in ("push-out-light-r2", "push-out-faint-r2") for s in SEEDS),
+    "step4": tuple((c, s) for c in ("decay-r2", "decay-light-r2", "update-out-r2") for s in SEEDS[:2]),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -210,7 +218,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step3"
+STAGE = "step4"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 

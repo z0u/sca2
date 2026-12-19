@@ -168,6 +168,16 @@ class RouteSpec:
     """Whether the push acts on the unlabelled contexts alone. By default it turns down the e₁ gradient at every
     position the pull mask leaves partly open, those of labelled contexts included; with this set, a labelled
     context keeps its whole e₁ gradient wherever the pull mask does not act."""
+    writer_decay: bool = False
+    """Whether the push vector acts as a decay on the writers in place of a mask: after each update, the e₁ rows
+    (`axes`) of the output projections of block *b* (attention and MLP), which write slice *b + 1*, are scaled by
+    `1 − push[b + 1]`, before the weights are renormalized. It acts on every step whatever the labels; the caller
+    scales the push by the learning rate (`train_routed`), as decoupled weight decay is."""
+    update_mute: bool = False
+    """Whether the push vector mutes the update of the writers in place of the backprop: the task gradient of the
+    contexts with no label (`labelled == 0`) is taken apart from that of the labelled ones, and on the e₁ rows of
+    the output projections of block *b* its part that would move a weight away from zero (`g · w < 0`) is scaled
+    by `1 − push[b + 1]`. The labelled contexts and every other weight keep their whole gradient."""
     anti_term: bool = False
     reader_mask: bool = False
 
@@ -196,6 +206,37 @@ def reader_keep(model: NGPT, spec: RouteSpec) -> PyTree:
             ),
         )
     return keep
+
+
+def _writer_rows(model: PyTree) -> list:
+    """The output projections of every block, in block order: attention then MLP."""
+    return [w for b in model.transformer.blocks for w in (b.attn.proj.weight, b.mlp.proj.weight)]
+
+
+def _writer_keep(model: NGPT, push: Float[Array, " L1"]) -> list:
+    return [1.0 - push[b + 1] for b in range(len(model.transformer.blocks)) for _ in range(2)]
+
+
+def decay_writer_rows(model: NGPT, push: Float[Array, " L1"], axes: tuple[int, ...]) -> NGPT:
+    """Scale the e₁ rows of the writers of block *b* by `1 − push[b + 1]` (see `RouteSpec.writer_decay`)."""
+    rows = jnp.asarray(axes)
+    new = [w.at[rows].multiply(k) for w, k in zip(_writer_rows(model), _writer_keep(model, push), strict=True)]
+    return eqx.tree_at(_writer_rows, model, new)
+
+
+def mute_writer_growth(grads: PyTree, model: NGPT, push: Float[Array, " L1"], axes: tuple[int, ...]) -> PyTree:
+    """Scale the part of *grads* on the writers' e₁ rows that would move a weight away from zero by
+    `1 − push[b + 1]` (see `RouteSpec.update_mute`). *grads* has the structure of the model's trainable arrays.
+    """
+    rows = jnp.asarray(axes)
+
+    def one(g, w, k):
+        gr, wr = g[rows], w[rows]
+        return g.at[rows].set(jnp.where(gr * wr < 0, gr * k, gr))
+
+    keep = _writer_keep(model, push)
+    new = [one(g, w, k) for g, w, k in zip(_writer_rows(grads), _writer_rows(model), keep, strict=True)]
+    return eqx.tree_at(_writer_rows, grads, new)
 
 
 def _focus_weights(
@@ -296,6 +337,36 @@ def outward_masks(
     return 1.0 - muted[..., None] * on_axes
 
 
+def _join_two_part(g_rest: PyTree, g_lab: PyTree, model: NGPT, spec: RouteSpec, push: Float[Array, " L1"]) -> PyTree:
+    """Sum the two parts of the gradient, muting the rest on the writers (`update_mute`) or keeping the labelled part
+    off the readers' other input columns (`reader_mask`).
+    """
+    if spec.update_mute:
+        return jax.tree.map(jnp.add, mute_writer_growth(g_rest, model, push, spec.axes), g_lab)
+    return jax.tree.map(lambda a, b, k: a + b * k, g_rest, g_lab, reader_keep(model, spec))
+
+
+def _two_part_grads(model: NGPT, x, y, lab, masks, outward, terms) -> tuple:
+    """The gradients of the task loss on the positions weighted by *lab* and on the rest (with the *terms* on the
+    states), from one forward pass; also the task loss and the states.
+    """
+    params, static = eqx.partition(model, eqx.is_inexact_array)
+    scored = (y != 0).astype(jnp.float32)
+    n = jnp.maximum(jnp.sum(scored), 1.0)
+    lab = lab * scored
+
+    def parts(p):
+        states, logits = stream_and_logits_routed(eqx.combine(p, static), x, masks, outward)
+        losses = _per_token_ce(logits, y)
+        extra = terms(states)
+        return (jnp.sum(losses * (scored - lab)) / n + extra, jnp.sum(losses * lab) / n), (states, extra)
+
+    (rest, lab_loss), pullback, (states, extra) = jax.vjp(parts, params, has_aux=True)
+    (g_rest,) = pullback((jnp.ones(()), jnp.zeros(())))
+    (g_lab,) = pullback((jnp.zeros(()), jnp.ones(())))
+    return g_rest, g_lab, rest + lab_loss - extra, states
+
+
 def make_routed_train_step(  # noqa: C901 — one step with the options of the masks and the terms
     optimizer: optax.GradientTransformation, spec: RouteSpec, n_lines: int, pull: AnchorSpec | None = None
 ):
@@ -350,7 +421,8 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
         else:
             states0 = jnp.zeros((L1, *x.shape, model.transformer.wte.shape[1]))
 
-        mask_push = jnp.zeros_like(push_v) if spec.anti_term or spec.push_outward else push_v
+        off_mask = spec.anti_term or spec.push_outward or spec.writer_decay or spec.update_mute
+        mask_push = jnp.zeros_like(push_v) if off_mask else push_v
         focus_taus = (taus[1], taus[2]) if spec.scheduled_focus and taus is not None else None
         masks = routing_masks(states0, labelled, line_id, n_lines, route, mask_push, spec, focus_taus)
         outward = outward_masks(push_v, labelled, states0.shape[-1], spec) if spec.push_outward else None
@@ -382,30 +454,20 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
             task = cross_entropy(logits, y)
             return task + terms(states), (task, states)
 
-        if spec.reader_mask:
+        if spec.update_mute or spec.reader_mask:
             # The task loss in two parts by position, pulled back separately through one forward pass, as in the
-            # SGTM step. The part on the labelled contexts is kept off the readers' other input columns; the terms
-            # on the states go with the rest.
-            params, static = eqx.partition(model, eqx.is_inexact_array)
-            scored = (y != 0).astype(jnp.float32)
-            n = jnp.maximum(jnp.sum(scored), 1.0)
-            lab = labelled * scored
-
-            def parts(p):
-                states, logits = stream_and_logits_routed(eqx.combine(p, static), x, masks, outward)
-                losses = _per_token_ce(logits, y)
-                extra = terms(states)
-                return (jnp.sum(losses * (scored - lab)) / n + extra, jnp.sum(losses * lab) / n), (states, extra)
-
-            (rest, lab_loss), pullback, (states, extra) = jax.vjp(parts, params, has_aux=True)
-            (g_rest,) = pullback((jnp.ones(()), jnp.zeros(())))
-            (g_lab,) = pullback((jnp.zeros(()), jnp.ones(())))
-            grads = jax.tree.map(lambda a, b, k: a + b * k, g_rest, g_lab, reader_keep(model, spec))
-            task = rest + lab_loss - extra
+            # SGTM step: the labelled contexts, and the rest with the terms on the states. Under `reader_mask` the
+            # labelled part is kept off the readers' other input columns; under `update_mute` the rest is muted on
+            # the writers.
+            lab = (labelled > 0).astype(jnp.float32) if spec.update_mute else labelled
+            g_rest, g_lab, task, states = _two_part_grads(model, x, y, lab, masks, outward, terms)
+            grads = _join_two_part(g_rest, g_lab, model, spec, push_v)
         else:
             (_, (task, states)), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(model)
         updates, opt_state = optimizer.update(grads, opt_state, eqx.filter(model, eqx.is_inexact_array))
         model = eqx.apply_updates(model, updates)
+        if spec.writer_decay:
+            model = decay_writer_rows(model, push_v, spec.axes)
         model = model.normalize_weights()
         if spec.clean_embedding:
             model = clean_embedding_rows(model, jnp.arange(model.transformer.wte.shape[0]))

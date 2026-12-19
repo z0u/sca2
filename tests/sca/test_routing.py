@@ -12,6 +12,8 @@ from sca.anchoring import AnchorSpec, LabelSpec, make_anchored_train_step, sampl
 from sca.config import DataConfig, ModelConfig
 from sca.model import build_model
 from sca.routing import (
+    decay_writer_rows,
+    mute_writer_growth,
     RouteSpec,
     SetAside,
     make_routed_train_step,
@@ -640,3 +642,36 @@ def test_a_selecting_focus_masks_the_leading_position_and_leaves_the_axis_gradie
     for sl in (1, 2):
         line = np.asarray(sized[sl, 1, :, 1])
         assert int(line.argmin()) == int(np.abs(cos[sl, 1]).argmax())
+
+
+def test_a_writer_decay_shrinks_only_the_axis_rows_of_the_writers():
+    m0 = model()
+    n = len(m0.transformer.blocks)
+    decayed = decay_writer_rows(m0, jnp.full(n + 1, 0.5), (0,))
+    for b0, b1 in zip(m0.transformer.blocks, decayed.transformer.blocks, strict=True):
+        for w0, w1 in ((b0.attn.proj.weight, b1.attn.proj.weight), (b0.mlp.proj.weight, b1.mlp.proj.weight)):
+            np.testing.assert_allclose(w1[0], 0.5 * w0[0], rtol=1e-6)
+            np.testing.assert_allclose(w1[1:], w0[1:])
+        np.testing.assert_allclose(b1.attn.qkv.weight, b0.attn.qkv.weight)
+    np.testing.assert_allclose(decayed.transformer.wte, m0.transformer.wte)
+
+
+def test_an_update_mute_scales_only_the_gradient_that_grows_an_axis_row():
+    m0 = model()
+    n = len(m0.transformer.blocks)
+    grads = jax.tree.map(jnp.ones_like, eqx.filter(m0, eqx.is_inexact_array))
+    muted = mute_writer_growth(grads, m0, jnp.full(n + 1, 0.75), (0,))
+    w = m0.transformer.blocks[0].attn.proj.weight
+    g = muted.transformer.blocks[0].attn.proj.weight
+    # A gradient of +1 moves a weight down: away from zero where the weight is negative.
+    np.testing.assert_allclose(g[0], jnp.where(w[0] < 0, 0.25, 1.0), rtol=1e-6)
+    np.testing.assert_allclose(g[1:], 1.0)
+    np.testing.assert_allclose(muted.transformer.blocks[0].mlp.fc.weight, 1.0)
+
+
+def test_an_update_mute_at_zero_weight_and_a_decay_at_zero_weight_are_the_plain_step():
+    _, plain, task0 = reader_step(RouteSpec(), np.zeros((2, 32)))
+    for spec in (RouteSpec(update_mute=True), RouteSpec(writer_decay=True)):
+        _, other, task1 = reader_step(spec, np.zeros((2, 32)))
+        np.testing.assert_allclose(float(task0), float(task1), rtol=1e-5)
+        leaves_close(other, plain, atol=1e-5)
