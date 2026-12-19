@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Concept control in transformers with Sparse Concept Anchoring"
+abstract: >-
+  We localize single concepts in transformers during training using
+  loss-based activity regularizers. We find that it works for both
+  token-level and fully latent concepts, and allows subsequent removal
+  about as well post-hoc erasers. "Forget" samples are labeled only rarely,
+  and only at the level of whole sequences. We use a softmin function to
+  automatically focus the effect of localization to the most relevant sites
+  in the residual stream.
+  Code and experiment reports.
+type: software
+authors:
+  - family-names: Fraser
+    given-names: Sandy
+    orcid: "https://orcid.org/0009-0001-1026-1162"
+repository-code: "https://github.com/z0u/sca2"
+url: "https://z0u.github.io/sca2/"
+license: MIT
+version: "d2.2"
+date-released: 2026-12-01
+# doi: "10.5281/zenodo.XXXXXXX"  # add the Zenodo concept DOI once archived

@@ -132,3 +132,9 @@ retrying 1 task(s): train_one-dbf269543ed8
 ## Related work
 
 The closest existing method, gradient routing ([Cloud et al., 2024](https://arxiv.org/abs/2410.04332)), also steers where a concept lands during training, but by masking gradients rather than shaping the loss.
+
+## License and citation
+
+The code is under the [MIT License](/LICENSE). The prose, figures and reports (the README, `docs/` and the published site) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The papers and posts in `references/` keep their own terms, since some are co-authored or by others.
+
+To cite this work, use [`CITATION.cff`](/CITATION.cff); GitHub shows it as "Cite this repository".
