@@ -173,7 +173,7 @@ r"""
 - [The mute and the edit (E1)](#the-mute-and-the-edit-e1): with the mute, the edit took `difference` and most of the other ops with it, in all four runs, so it no longer showed where the op was.
 - [Other ops on the axis along training (E2)](#other-ops-on-the-axis-along-training-e2): every state gained a large component along $e_1$, the same on `difference` contexts as on the others, most of it in the first few epochs while the pull mask was still weak. The focus of the mask moved from the answers to the separators.
 - [A directional mute (E3)](#a-directional-mute-e3): muting only the part of the gradient that points away from zero kept the states off $e_1$ before the last slice, `difference` included. In two runs of four the edit took a third of the op at no cost to the others; in the other two it took little. The model did worse on the task overall.
-- [A lighter directional mute (E4)](#a-lighter-directional-mute-e4): at a hundredth of the E3 weight, the edit removed a little less of the op than without the mute. Spill fell to about none in three runs of four, with no cost to learning. At a tenth of the weight, the edit removed less still. At slices 1 to 3 the op lay along $e_1$ at the answers.
+- [A lighter directional mute (E4)](#a-lighter-directional-mute-e4): at a hundredth of the E3 weight, the edit removed a little less of the op than without the mute. Spill fell to about none in three runs of four, with no cost to learning. At a tenth of the weight, the edit removed less still. At slices 1 to 3 the op lay along $e_1$ at the answers without the mute and at a hundredth of the weight, and much less far at a tenth.
 
 ## Scope and method
 
@@ -585,9 +585,15 @@ def _reach(labels: list[str]) -> list[float]:
 # account now has two readings (the corrective gradient muted, and Adam re-weighting the e1 writers toward the
 # labelled contexts), with the epoch-8 timing (mask at ~6%) against the pull mask starting it. Verify: alpha_anchored
 # against alpha_other in the push runs; other_alpha at the record nearest epoch 8.
+# REVIEW: "close at every position" and "does not depend on the op" narrowed. At the end of training the signed
+# alpha_anchored and alpha_other agree within 0.05 away from the answers, but at the answer positions of slices 2 to 4
+# `difference` lies further along the axis by 0.10 to 0.25 (3 to 10 positions per slice differ by more than 0.05).
+# The shared component is still most of it (0.5 to 1.0), so the conclusion about the edit stands. The epoch-8 share
+# is 0.24 to 0.79 over runs and slices 2 to 4, so "a quarter to three quarters" became "about a quarter to four
+# fifths". Verify: abs(alpha_other - alpha_anchored)[-1] by slice and position in the push runs.
 _e2_alt = """
     Unmuted, the states stay near zero alignment with e1 at every slice for the whole run, on difference and on the
-    other ops, though at the position where it is largest difference reaches a third or more at slices 2 and 3. With
+    other ops, though at the position where it is largest difference reaches a fifth to a third at slices 2 and 3. With
     the mute, both rise together within the first few dozen epochs to more than half averaged over positions, and to
     nearly all at the largest position at the later slices, and stay there to the end. Two rows of four line
     charts, one per slice, one line per run.
@@ -602,20 +608,20 @@ In the scout runs that alignment was mostly in place by epoch 32 and changed lit
 
 {alpha_draw(alpha_data(E1), _e2_alt)}
 
-With the mute, the states lay largely along $e_1$ at every slice, whether averaged over positions or taken at the position where they lie furthest. The `difference` contexts moved just as far. In each muted run the two are close at every position, with one sign per run.
+With the mute, the states lay largely along $e_1$ at every slice, whether averaged over positions or taken at the position where they lie furthest. The `difference` contexts moved just as far. In each muted run the two have one sign and are close at every position but the answers, where from slice 2 on `difference` lies further along the axis than the other ops do.
 
 Without the mute, the alignment averaged over positions is small even on `difference`, because the op lies along $e_1$ at a few positions only. The largest over positions (lower row) shows it: there `difference` stands well above the other ops at slices 2 and 3.
 
-So the mute did not draw the content of other ops onto the axis. Instead, every state gained a shared component along $e_1$ that does not depend on the op, and the edit, by taking that component away, breaks every op. The masking scout saw something similar, which it called a latch: the embedding of one syntax token started with a small lean along $e_1$, the mask fed it, and within a few dozen epochs it lay almost wholly on the axis, so the edit took every op. Here the table is held off the axis, and the shared component is in the states.
+So the mute did not draw the content of other ops onto the axis. Instead, every state gained a shared component along $e_1$ that depends little on the op, and the edit, by taking that component away, breaks every op. The masking scout saw something similar, which it called a latch: the embedding of one syntax token started with a small lean along $e_1$, the mask fed it, and within a few dozen epochs it lay almost wholly on the axis, so the edit took every op. Here the table is held off the axis, and the shared component is in the states.
 
-The component came early. By epoch 8, with the pull mask at about 6% of its strength, the alignment at slices 2 to 4 was already between a quarter and three quarters of its final size, and in three runs of four most of the rise was over by epoch 32. So the pull mask can have done little to start it.
+The component came early. By epoch 8, with the pull mask at about 6% of its strength, the alignment at slices 2 to 4 was already between about a quarter and four fifths of its final size, and in three runs of four most of the rise was over by epoch 32. So the pull mask can have done little to start it.
 
 The focus of the pull mask moved too: with the mute, it ended with the most mask at the separators of `difference` contexts in all four runs, where without the mute it ended at the answers. At the last slice the separators and the `?` lie almost wholly along $e_1$. The muted runs learned `difference` about as fast as the unmuted ones, apart from seed 902, the one that ended lower.
 
 Two accounts fit, and these runs do not separate them.
 
 - The task gradient from the unlabelled contexts may keep the unmuted runs off $e_1$: whatever reaches the axis without helping a context, the loss on that context pulls back off. The mute reduced that on most contexts, so nothing pulled the states back, and a shared offset could grow unchecked.
-- The optimizer may matter more than the size of the mute. These runs train with AdamW, which scales the update of each weight by the typical size of its gradient, so reducing a gradient uniformly is mostly undone, and the mute changes the mix instead. For the weights that write onto $e_1$, the unlabelled contexts (13 in 14) count for up to 16 times less, and the labelled `difference` contexts dominate. A shared offset that helps `difference` would then be learned, whatever the pull mask asks.
+- The optimizer may matter more than the size of the mute. These runs train with AdamW, which scales the update of each weight by the typical size of its gradient, so reducing a gradient uniformly is mostly undone, and the mute changes the mix instead. For the weights that write onto $e_1$, the unlabelled contexts (at least 13 in 14) count for up to 16 times less, and the labelled `difference` contexts dominate. A shared offset that helps `difference` would then be learned, whatever the pull mask asks.
 
 The early timing fits both. A mute with no pull mask, or an optimizer that does not rescale, would tell them apart. E3 of the masking scout, where a mute at full strength did no better than no mute, is compatible with either: its runs were already unselective.
 """
@@ -627,7 +633,7 @@ The early timing fits both. A mute with no pull mask, or an optimizer that does 
 _e3_alt = """
     With the directional mute, the edit leaves difference where it is for about the first 150 epochs, as if nothing were
     on e1, and the model rises more slowly on difference and the other ops and ends lower than without the mute and
-    than the controls. Late in training the edit takes part of difference in two runs of four. A grid of line charts over 400 epochs,
+    than the controls. Late in training the edit takes part of difference in all four runs, by most in two. A grid of line charts over 400 epochs,
     one column per condition with four seeds each; the end values are in the table below.
 """
 _e3_alpha_alt = """
@@ -680,7 +686,7 @@ The directional mute leaves whole the pull back toward zero that the two-way mut
 
 {curves_draw(curves_data(NO_PUSH + OUTWARD), "e3", _e3_alt, "with the directional mute and with none")}
 
-The directional mute kept the states off $e_1$ before the last slice, `difference` included: at slices 2 and 3 the alignment ended below 0.01 on every op, well under the unmuted runs.
+The directional mute kept the states off $e_1$ before the last slice, `difference` included: at slices 2 and 3 the alignment ended below 0.01 on `difference` and on the other ops, well under the unmuted runs.
 
 {alpha_draw(alpha_data(NO_PUSH + OUTWARD), _e3_alpha_alt, "e3")}
 
@@ -688,7 +694,7 @@ At the last slice, where the mute is lightest, a small component remained, about
 
 What the edit took split by seed. At seeds 900 and 903 it took about a third of `difference`, net of the same edit along other axes; at seeds 901 and 902 it took no more of `difference` than an edit along any other axis. In all four runs it cost the other ops nothing. These runs were also fragile to any edit: the edit along other axes took several times as much of `difference` as in the unmuted runs, so a net removal of a third rests on a large and varied baseline.
 
-For about the first 150 epochs the edit took none of `difference` (the dashed lines in the top right panel). After that it took part of it at seeds 900 and 903, so some of the op came onto the axis late. The mute weight eases over the same stretch, but the last-slice component starts to rise earlier, near epoch 80, so the timing does not show that the easing let it in.
+For about the first 150 epochs the edit took none of `difference` (the dashed lines in the top right panel). After that the dashed lines fall away in all four runs. The figure shows the edit before netting, and at seeds 901 and 902 the fall is no larger than under an edit along other axes; at seeds 900 and 903 it is, so there some of the op came onto the axis late. The mute weight eases over the same stretch, but the last-slice component starts to rise earlier, near epoch 80, so the timing neither shows nor excludes that the easing let it in.
 
 The model also rose more slowly throughout, and ended lower on `difference` and on the other ops; none of these runs reached the level of the controls. With the learning rate at zero by the end, these runs cannot tell slower learning from learning less. The pull mask ended with most of its weight at `=` in all four runs. With the alignment near zero at slices 1 to 3, the focus was choosing among states that barely lie on the axis, so we read nothing into where it ended.
 
@@ -714,9 +720,10 @@ _e4_alpha_alt = """
     rises at the last slice. Four rows of four line charts.
 """
 _e4_sites_alt = """
-    At the end of training, at slices 1 to 3, the alignment of difference with e1 peaks at the four answers in every
-    condition, with the other ops lower there; under the light directional mute both are near zero elsewhere, and
-    under the faint one the other ops stay lower than unmuted. At the last slice both peak at several positions of
+    At the end of training, at slices 1 to 3, the alignment of difference with e1 peaks at the four answers without
+    the mute and under the faint directional mute, with the other ops lower there; under the light directional mute
+    difference is about a third as high, with small peaks at the answers and at the last = sign, and the other ops
+    are near zero. At the last slice both peak at several positions of
     each equation. Three rows (unmuted, light, faint) of four panels, one per slice, over the 24 positions.
 """
 _e4_caption = f"""
@@ -736,6 +743,11 @@ assert max(_alpha_23_other(OUT_LIGHT) or [0.0]) < 0.01, "the E4 text says below 
 # REVIEW: the E4 alignment sentence is about the other ops but quoted the maxima of `_alpha_23`, which pools
 # `difference` (0.07 against 0.12 were both `difference` values). It now gives the ranges over the other ops alone,
 # which do not overlap at slices 1 to 3 and do overlap at the last slice. Verify: other_alpha(lab)[-1] by condition.
+# REVIEW: "in every condition, `difference` lies mostly at the answers" narrowed to the unmuted and faint runs. Under
+# the light mute |alpha| on `difference` is at most 0.13 at slices 1 to 3 (0.2 to 0.36 unmuted), and its largest
+# position at slice 3 is the query `=` in three runs of four (at slice 2 too at seed 902). "The other ops are lower"
+# under the faint mute holds away from the answers in all four runs; at the answers only at seeds 900 and 902 (901
+# and 903 match the unmuted runs there). Verify: abs(alpha_anchored)[-1] and abs(alpha_other)[-1] by position.
 if not (len(OUT_LIGHT) == 4 and len(FAINT) == 4 and all(lab in G and lab in SELECTION for lab in OUT_LIGHT + FAINT)):
     stop("Results to come.")
 
@@ -746,7 +758,7 @@ How light can the directional mute be and still keep the other ops off $e_1$? At
 
 {curves_draw(curves_data(NO_PUSH + OUT_LIGHT + FAINT), "e4", _e4_alt, "with the directional mute at two lighter weights and with none")}
 
-The faint mute traded a little removal for less spill (right column of the figure above, and the table below). Every faint run removed a little less of `difference` than every unmuted run, and spill fell by more than that, to about none in three runs of four. Taking the conditions as independent groups, both differences are larger than the spread over seeds would give by chance. Four runs per condition are few, so the trade is a lead to confirm, on both sides. The model learned `difference` and the other ops as well as without the mute, and the pull mask ended at the answers in all four runs.
+The faint mute traded a little removal for less spill (right column of the figure above, and the table below). Every faint run removed a little less of `difference` than every unmuted run, and spill fell by more than that, to about none in three runs of four. Taking the conditions as independent groups, both differences are larger than the spread over seeds would give by chance. Four runs per condition are few, and the unmuted runs are the scout's, trained before the mute was added to the code, so a difference between the two code paths cannot be ruled out; the trade is a lead to confirm, on both sides. The model learned `difference` and the other ops as well as without the mute, and the pull mask ended at the answers in all four runs.
 
 The light mute fell between the two. Spill was about none in every run, but the edit removed clearly less, the runs were more fragile to an edit along any axis, and `difference` ended a little lower. The pull mask ended at the answers in three runs of four, and at `=` at seed 902.
 
@@ -758,7 +770,7 @@ Under the faint mute the other ops lay less far along $e_1$ than without the mut
 
 {sites_draw(sites_data(NO_PUSH + OUT_LIGHT + FAINT), _e4_sites_alt, "e4")}
 
-The figure above shows where. At slices 1 to 3, in every condition, `difference` lies along $e_1$ mostly at the answers, where the pull mask acts. The mutes trim the other ops there and elsewhere: under the light mute almost nothing else is left on the axis at those slices, and under the faint one the other ops are lower than without the mute. At the last slice, which the pull mask does not reach, both lie along $e_1$ at several positions of each equation.
+The figure above shows where. At slices 1 to 3, without the mute and under the faint one, `difference` lies along $e_1$ mostly at the answers, where the pull mask acts. Under the light mute it lies about a third as far: almost nothing at slice 1, at the answers at slice 2 in three runs of four, and at slice 3 about as far at the query `=` as at the answers. The mutes trim the other ops: under the light mute almost nothing else is left on the axis at those slices, and under the faint one the other ops are lower away from the answers in every run, and at the answers in two runs of four. At the last slice, which the pull mask does not reach, both lie along $e_1$ at several positions of each equation.
 
 Fragility to any edit grew with the weight, as did the loss in removal and in `difference`, so the weight sets how strongly the directional mute acts: at a hundredth of the E3 weight it kept part of the other ops off without taking the op, and at the E3 weight it kept both off. That fits the account in E3, though three weights on one schedule are few.
 """
@@ -771,16 +783,18 @@ Fragility to any edit grew with the weight, as did the loss in removal and in `d
 # REVIEW (E4 claims round): faint-push removal is "a little less", not "about as well": every faint run (0.84-0.87)
 # is below every no-push run (0.87-0.90), Welch interval -0.05 to -0.01; spill -0.12 to -0.03. "Closest to the anti
 # term" became "what we meant it to do" (no anti-term run here). Verify: G[...]['removal'] for FAINT vs NO_PUSH.
+# REVIEW: "from every context, and need no labels" corrected: the mute leaves the labelled contexts alone
+# (`push_unlabelled`), so it acts from the unlabelled ones and uses the labels to exempt the rest.
 r"""
 ## Discussion
 
 At the weight of E1 and E3, neither mute did what the anti term does. With the two-way mute, the states gained a shared component along $e_1$ early in training. The directional mute at the same weight kept the states off the axis before the last slice, the op included. So the gradient that the unlabelled contexts send along $e_1$ matters a great deal here, in both directions.
 
-At a hundredth of that weight the directional mute came closest to what we meant it to do: the op stayed at the answers, where the pull mask put it, the other ops lay less far along the axis, and the edit took less of them, at a small cost in removal. The weight between gave results between, as the account in E3 predicts, with the directional mute acting as a pull toward zero whose strength the weight sets.
+At a hundredth of that weight the directional mute came closest to what we meant it to do: the op stayed at the answers, where the pull mask put it, the other ops lay less far along the axis, and the edit took less of them, at a small cost in removal. The weight between gave results between, as that account, among others, would have it, with the directional mute acting as a pull toward zero whose strength the weight sets.
 
-If that account holds, the directional mute is close kin to weight decay: both pull toward zero all the time, from every context, and need no labels. The difference is where they act. The mute pulls the states along $e_1$, through the gradient that reaches the weights that write them, while weight decay pulls the weights themselves. A weak weight decay on only the part of those weights that writes onto $e_1$ would be the simpler mechanism, and if it behaved alike it would be the one to prefer.
+If that account holds, the directional mute resembles weight decay: both pull toward zero throughout training, and neither needs labels beyond those the pull mask already uses. They differ in where and when they act. The mute pulls the states along $e_1$, through the gradient that reaches the weights that write them, and only through the task gradient of the unlabelled contexts, so it is absent wherever that gradient is; weight decay pulls the weights themselves, unconditionally, on every step. In that sense the anti term, a cost on the states, is the nearer relative. A weak weight decay on only the part of those weights that writes onto $e_1$ would be the simpler mechanism, and if it behaved alike it would be the one to prefer.
 
-The gain under the faint mute is small, and the faint and light weights bracket a narrow range, so a different weight alone seems unlikely to do much better. A different schedule, or a mechanism that acts on particular positions, might.
+The faint mute already has spill near none and removal close to unmuted, so a different weight alone has little room to do better. A different schedule, or a mechanism that acts on particular positions, might.
 
 These are four runs per condition at one label rate, with one mute schedule. The effects of the strong mutes on alignment and spill are large and the same in every run, so we are fairly sure of their direction. The trade under the faint mute, a little less removal for less spill, is small on both sides, perhaps too small to justify a mechanism of its own, and it needs more seeds before anything rests on it. The accounts of why rest on the timing along training, and we have not run tests that separate them.
 """
