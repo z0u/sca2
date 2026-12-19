@@ -814,7 +814,7 @@ Since this is a scout, each condition ran at seeds 900 and 901 first, and the on
 
 {curves_draw(curves_data(NO_PUSH + DECAY + DECAY_LIGHT + UPDATE), "e5", _e5_alt, "with writer decay, with the directional update mute, and with none")}
 
-None of the three made the edit reliably more selective. The writer decay cut spill to about none at seeds 900 and 901, but at 902 and 903 spill rose to about twice the unmuted level, and at seed 902 the pull mask ended at the second operand. So the first two seeds made it look better than it was. Removal and learning were about as without a mute, and the alignment of the other ops at slices 2 and 3 ended on both sides of the unmuted runs.
+None of the three made the edit reliably more selective. The writer decay cut spill to about none at seeds 900 and 901, but at 902 and 903 spill rose to about twice the unmuted level, and at seed 902 the pull mask ended at the second operand. So the first two seeds made it look better than it was. Removal and learning were about as without a mute.
 
 The light writer decay and the directional update mute looked much like the unmuted runs at their two seeds, with spill higher in one run of each.
 
