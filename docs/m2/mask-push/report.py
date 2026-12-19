@@ -66,6 +66,9 @@ SHOWN = {
     "push-light-r2": "light mute",
     "push-out-light-r2": "light directional mute",
     "push-out-faint-r2": "faint directional mute",
+    "decay-r2": "writer decay",
+    "decay-light-r2": "light writer decay",
+    "update-out-r2": "directional update mute",
 }
 
 
@@ -79,6 +82,9 @@ OUTWARD = of_condition("push-out-r2")
 LIGHT = of_condition("push-light-r2")
 OUT_LIGHT = of_condition("push-out-light-r2")
 FAINT = of_condition("push-out-faint-r2")
+DECAY = of_condition("decay-r2")
+DECAY_LIGHT = of_condition("decay-light-r2")
+UPDATE = of_condition("update-out-r2")
 
 # The controls of the anneal confirmation (no anchor, no mask, seeds 712 to 719), for the range of plain training.
 _AXES = fetch_optional(ac.AXES_REF) or {"runs": []}

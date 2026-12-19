@@ -155,7 +155,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
         if push_const is None or not isinstance(method, RouteSpec):
             out = push_vector(anti, epoch, push_scale, push_slices, n_slices)
             # A decay on the writers is decoupled weight decay: its rate is the learning rate times the weight.
-            return out * float(schedule(int(epoch * epoch_length))) if decays else out
+            return out * float(jnp.asarray(schedule(int(epoch * epoch_length)))) if decays else out
         out = np.zeros(n_slices, np.float32)
         out[list(range(n_slices)) if push_slices is None else sorted(set(push_slices))] = push_const
         return out

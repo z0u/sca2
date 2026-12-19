@@ -82,6 +82,7 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step2": tuple(("push-out-r2", s) for s in SEEDS),
     "step3": tuple((c, s) for c in ("push-out-light-r2", "push-out-faint-r2") for s in SEEDS),
     "step4": tuple((c, s) for c in ("decay-r2", "decay-light-r2", "update-out-r2") for s in SEEDS[:2]),
+    "step5": tuple(("decay-r2", s) for s in SEEDS[2:]),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -218,7 +219,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step4"
+STAGE = "step5"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
