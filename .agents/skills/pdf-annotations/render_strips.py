@@ -1,10 +1,8 @@
 r"""Render an annotated PDF into strips a vision model can read, plus a manifest.
 
-Usage (pymupdf is not a project dependency, so run it under uvx; the proxy
-env is needed in the remote sandbox, see SKILL.md):
+Usage (pymupdf is in the `local` dependency group):
 
-    env NO_PROXY=localhost no_proxy=localhost \\
-        uvx --with pymupdf python .claude/skills/pdf-annotations/render_strips.py in.pdf outdir
+    uv run python .claude/skills/pdf-annotations/render_strips.py in.pdf outdir
 
 Writes, per page: `pNN.txt` (printed text), `pNN_sK.png` (strips), and one
 `manifest.md` listing every strip with its ink count and colours, so the
@@ -25,7 +23,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import pymupdf  # ty: ignore[unresolved-import]  (installed by uvx, not a project dependency)
+import pymupdf
 
 ZOOM = 2.0  # 2x is legible for handwriting at ~450pt page width
 STRIP_PT = 900  # height of one strip in points, before zoom
@@ -87,7 +85,7 @@ def main(pdf, outdir):
     n_annots = sum(len(list(page.annots())) for page in doc)
     rows = []
     n_strips = 0
-    for i, page in enumerate(doc):
+    for i, page in enumerate(doc.pages()):
         n = i + 1
         (out / f"p{n:02d}.txt").write_text(page.get_text())
         drawings = [d for d in page.get_drawings() if seen[signature(d)] < 3]

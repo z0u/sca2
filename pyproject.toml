@@ -61,15 +61,18 @@ dev = [
     "ruff>=0.9.7",  # linter and formatter
     "scipy-stubs>=1.15.2.2",
     "segno>=1.6.1",  # QR code generation
-    # Type checker. 0.0.84 fixes a use-after-free in incremental checking. Since
-    # 0.0.82, a `list[list[str]]` mosaic no longer matches matplotlib's recursive
-    # `HashableList` overloads, so the `plt.subplot_mosaic` calls in `docs/` cast
-    # their mosaic to `mini.vis.Mosaic`. The casts can go once ty resolves those
-    # overloads again.
-    "ty>=0.0.84",
+    # Type checker. From 1.0, a minor release may add new errors and a patch
+    # release has only bug fixes. Since 0.0.82, a `list[list[str]]` mosaic no
+    # longer matches matplotlib's recursive `HashableList` overloads (still so in
+    # 1.4), so the `plt.subplot_mosaic` calls in `docs/` cast their mosaic to
+    # `mini.vis.Mosaic`. The casts can go once ty resolves those overloads again.
+    "ty>=1.4.0",
     "vulture>=2.14",  # dead code detection
 ]
+# Local tools with large dependency trees, kept apart from `dev`. Like `dev`,
+# the Modal image leaves this group out.
 local = [
+    "pymupdf>=2.2",  # pdf-annotations skill; 2.x brings in onnxruntime
 ]
 # GPU support for remote (Modal) execution only. Locally we install plain
 # (CPU) jax; the Modal image includes this group to get the CUDA plugin.
@@ -150,6 +153,36 @@ include = ["src/sca/**/*.py"]
 
 [tool.ty.overrides.rules]
 unsound-assignment = "ignore"
+
+# The next two overrides are stopgaps for files that can't change without a
+# re-run or a republish. They are not a pattern: don't add files to them, don't
+# copy them for new code, and don't carry them into mini. New code fixes the
+# error, or suppresses one line with the rule's current name.
+[[tool.ty.overrides]]
+# ty 1.0 split an attribute that is missing from only some members of a union
+# out of `unresolved-attribute` into `missing-union-attribute`, so the old
+# suppression comments on these two lines no longer match. Both files are
+# reached by memoized tasks (`find_lr` in ex-2.2.17 and `inspect_packs` in
+# pack-hlo), and mini fingerprints their source text comments included, so
+# editing the comments would make those results stale. Until either file is
+# edited for another reason, the new rule and the two warnings about the stale
+# comments are off here instead.
+include = ["src/utils/lr_finder/lr_finder.py", "docs/m2/pack-hlo/experiment.py"]
+
+[tool.ty.overrides.rules]
+missing-union-attribute = "ignore"
+unused-ignore-comment = "ignore"
+renamed-rule-in-ignore-comment = "ignore"
+
+[[tool.ty.overrides]]
+# ty 1.x finds no `ndarray.mean` overload for the result of `np.delete` in
+# `other_diag`. The report is published, and CI asks for a republish whenever a
+# report's source changes, so the rule is off for this file until the report is
+# next edited and republished for another reason.
+include = ["docs/m2/ex-2.2.21/report.py"]
+
+[tool.ty.overrides.rules]
+no-matching-overload = "ignore"
 
 [tool.ruff]
 line-length = 120

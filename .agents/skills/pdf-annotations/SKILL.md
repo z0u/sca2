@@ -9,14 +9,13 @@ Sandy reviews reports on a reMarkable: the published page is printed to PDF (nar
 
 1. **Find the file.** Attachments land under `/root/.claude/uploads/<session-id>/`; `fd -e pdf /root/.claude/uploads` finds it. If the human says they attached a file and nothing is there, they forgot; ask.
 
-2. **Render.** `pymupdf` is not a project dependency, so run the bundled script under `uvx`. In the remote sandbox, PyPI is on the proxy's bypass list and the direct route stalls, so send it through the proxy by clearing the bypass:
+2. **Render.** `pymupdf` is in the `local` dependency group, so run the bundled script with `uv run`:
 
    ```bash
-   env NO_PROXY=localhost no_proxy=localhost \
-     uvx --with pymupdf python .claude/skills/pdf-annotations/render_strips.py review.pdf "$SCRATCHPAD/review"
+   uv run python .claude/skills/pdf-annotations/render_strips.py review.pdf "$SCRATCHPAD/review"
    ```
 
-   (`uvx` prints a `UV_NATIVE_TLS` deprecation warning; ignore it.) The output directory gets `pNN.txt` (the printed text, for quoting), `pNN_sK.png` (strips at 2x, cropped to the page's content, about 900 pt tall with a 40 pt overlap) and `manifest.md`, a table of every strip with the number and colours of ink strokes on it. Skim the manifest: the strips marked `printed text only` need no reading, and the header says whether the PDF has real annotation objects, in which case extract those with pymupdf instead of rendering. The last review, 14 pages, came to 20 strips and 3 MB.
+   The output directory gets `pNN.txt` (the printed text, for quoting), `pNN_sK.png` (strips at 2x, cropped to the page's content, about 900 pt tall with a 40 pt overlap) and `manifest.md`, a table of every strip with the number and colours of ink strokes on it. Skim the manifest: the strips marked `printed text only` need no reading, and the header says whether the PDF has real annotation objects, in which case extract those with pymupdf instead of rendering. The last review, 14 pages, came to 20 strips and 3 MB.
 
 3. **Transcribe.** Hand the directory to the `annotation-transcriber` agent (Opus). Tell it who the reviewer is and what document was reviewed, in a sentence. It writes `transcript.md` beside the strips and returns a short summary; the file is the deliverable. Expect a few minutes and something under 200k of the agent's tokens for a dozen pages.
 

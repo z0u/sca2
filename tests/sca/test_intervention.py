@@ -96,7 +96,7 @@ def test_apply_compiles_once_per_operator_shape():
     from sca.intervention import _forward_jit
 
     def compiled() -> int:
-        return _forward_jit._cached._cache_size()  # ty: ignore[unresolved-attribute]  (equinox types its wrapper as the wrapped fn)
+        return _forward_jit._cached._cache_size()  # ty: ignore[missing-attribute]  (equinox types its wrapper as the wrapped fn)
 
     model = build_model(model_config(), key=jr.PRNGKey(0))
     tokens = np.random.default_rng(5).integers(1, 16, size=(2, 8)).astype(np.int32)
