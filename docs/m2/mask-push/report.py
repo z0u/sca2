@@ -180,6 +180,7 @@ r"""
 - [Other ops on the axis along training (E2)](#other-ops-on-the-axis-along-training-e2): every state gained a large component along $e_1$, the same on `difference` contexts as on the others, most of it in the first few epochs while the pull mask was still weak. The focus of the mask moved from the answers to the separators.
 - [A directional mute (E3)](#a-directional-mute-e3): muting only the part of the gradient that points away from zero kept the states off $e_1$ before the last slice, `difference` included. In two runs of four the edit took a third of the op at no cost to the others; in the other two it took little. The model did worse on the task overall.
 - [A lighter directional mute (E4)](#a-lighter-directional-mute-e4): at a hundredth of the E3 weight, the edit removed a little less of the op than without the mute. Spill fell to within the D2.2 criterion in three runs of four, with no cost to learning. At a tenth of the weight, the edit removed less still. At slices 1 to 3 the op lay along $e_1$ at the answers without the mute and at a hundredth of the weight, and much less far at a tenth.
+- [Writer decay and an update mute (E5)](#writer-decay-and-an-update-mute-e5): a weak weight decay on the $e_1$ rows of the writers cut spill in two runs of four and raised it in the other two; a lighter decay and a directional mute on the update looked like the unmuted runs.
 
 ## Scope and method
 
@@ -199,7 +200,7 @@ Mute weight ($\mu$)
 
 The conditions share seeds, but a shared seed fixes only the start.
 
-Left out, for now: a two-way mute at a lower weight, a mute on the weight update in place of the backprop, a weak weight decay on the weights that write onto $e_1$, a mute focused on the positions where the pull mask is on, slice weights taken batch by batch from the labelled contexts, and lower label rates.
+Left out, for now: a two-way mute at a lower weight, a stronger writer decay, a mute focused on the positions where the pull mask is on, slice weights taken batch by batch from the labelled contexts, and lower label rates.
 
 ## The measurements
 
@@ -290,7 +291,7 @@ def curves_draw(data: dict, name: str, alt_text: str, title: str = "with and wit
             `difference`, as trained (solid) and with $e_1$ removed at every slice (dashed). Middle row: the same for
             the mean over the other six ops. The grey band is the range over eight controls, trained with no mask.
             Lower rows: the schedules, namely the learning rate as a share of its peak and the strength of the pull
-            mask. Under them, on a log scale, the mute weight at slice 1 and at the last slice. The curves are
+            mask. Under them, on a log scale, the mute weight (or the decay per step) at slice 1 and at the last slice. The curves are
             measured on 200 held-out contexts per op, so they end a little away from the whole-set scores in the
             table.
         """,
@@ -329,10 +330,10 @@ def curves_draw(data: dict, name: str, alt_text: str, title: str = "with and wit
                 ax.set_ylabel("schedules", fontsize=7)
             ax = axes[3, j]
             ax.set_yscale("log")
-            ax.set_ylim(1e-4, 1.0)
+            ax.set_ylim(1e-6, 1.0)
             if max(run["push_first"]) > 0:
-                ax.plot(run["epoch"], run["push_first"], "--", lw=0.9, color=neutral, label="mute, slice 1")
-                ax.plot(run["epoch"], run["push_last"], ":", lw=0.9, color=neutral, label="mute, last slice")
+                ax.plot(run["epoch"], run["push_first"], "--", lw=0.9, color=neutral, label="mute or decay, slice 1")
+                ax.plot(run["epoch"], run["push_last"], ":", lw=0.9, color=neutral, label="mute or decay, last slice")
             else:
                 ax.text(
                     0.5, 0.5, "no mute", transform=ax.transAxes, ha="center", va="center", fontsize=6, color=neutral
@@ -340,7 +341,7 @@ def curves_draw(data: dict, name: str, alt_text: str, title: str = "with and wit
             ax.tick_params(labelsize=6)
             ax.set_xlabel("epoch", fontsize=7)
             if j == 0:
-                ax.set_ylabel("mute weight", fontsize=7)
+                ax.set_ylabel("weight", fontsize=7)
         seen: dict[str, Any] = {}
         for ax in (axes[0, 0], *axes[2], *axes[3]):
             for handle, label in zip(*ax.get_legend_handles_labels(), strict=True):
@@ -783,6 +784,47 @@ Fragility to any edit grew with the weight, and so did the loss in removal and i
 
 # %%
 
+_e5_alt = """
+    With the writer decay at 0.1, the edit takes about as much of difference as unmuted and less of the other ops in
+    two runs of four, and more in the other two. With the decay at 0.01 and with the directional update mute, the
+    curves look like the unmuted ones. A grid of line charts over 400 epochs, one column per condition, with the
+    decay and mute weights on a log scale underneath.
+"""
+_e5_caption = f"""
+    **Writer decay and the directional update mute at the end of training, beside the unmuted runs.** As the table
+    of E1; two runs for the light decay and the update mute, four for the others. {spread_key("runs")}
+"""
+
+if not (
+    len(DECAY) == 4
+    and len(DECAY_LIGHT) == 2
+    and len(UPDATE) == 2
+    and all(lab in G for lab in DECAY + DECAY_LIGHT + UPDATE)
+):
+    stop("Results to come.")
+
+rf"""
+## Writer decay and an update mute (E5)
+
+If the directional mute works as a pull toward zero, two simpler mechanisms might do the same job. The first is a weak weight decay on only the part of the writers that writes onto $e_1$: after each update, the $e_1$ rows of the output projections of every block shrink by the learning rate times a weight, as decoupled weight decay does, before the weights are renormalized. It acts on every step and uses no labels. We ran it with the weight on the schedule of E1, at 0.1 and 0.01 early (the _writer decay_ and the _light writer decay_).
+
+The second is a mute on the update in place of the backprop. The task gradient of the contexts with no label is taken apart from that of the labelled ones, and on the $e_1$ rows of the writers, the part of it that would move a weight away from zero is reduced, before AdamW combines the two. It acts on each weight once, so it does not compound with depth. We ran it at 0.05 early (the _directional update mute_).
+
+Since this is a scout, each condition ran at seeds 900 and 901 first, and the one that looked promising there, the writer decay, ran at 902 and 903 too.
+
+{curves_draw(curves_data(NO_PUSH + DECAY + DECAY_LIGHT + UPDATE), "e5", _e5_alt, "with writer decay, with the directional update mute, and with none")}
+
+None of the three made the edit reliably more selective. The writer decay cut spill to about none at seeds 900 and 901, but at 902 and 903 spill rose to about twice the unmuted level, and at seed 902 the pull mask ended at the second operand. So the first two seeds made it look better than it was. Removal and learning were about as without a mute, and the alignment of the other ops at slices 2 and 3 ended on both sides of the unmuted runs.
+
+The light writer decay and the directional update mute looked much like the unmuted runs at their two seeds, with spill higher in one run of each.
+
+{end_table(NO_PUSH + DECAY + DECAY_LIGHT + UPDATE, _e5_caption)}
+
+At these weights, then, neither simpler mechanism matched the faint directional mute, and the writer decay split two and two. The decay pulls the weights toward zero on every step, whatever the contexts teach, while the directional mute pulls only through the task gradient of the contexts with no label; that difference may matter, though four runs at one weight cannot show it.
+"""
+
+# %%
+
 # REVIEW: claims review of the discussion. "A push has to act on the states" narrowed to "this form of push, at this
 # weight and schedule, did not"; "a gentler mute would at best do less harm" cut (no run supports it); the hybrid as
 # a next step cut. Verify: the report has one push schedule (three outward weights since E4).
@@ -798,7 +840,7 @@ At the weight of E1 and E3, neither mute did what the anti term does. With the t
 
 At a hundredth of that weight the directional mute came closest to what we meant it to do: the op stayed at the answers, where the pull mask put it, the other ops lay less far along the axis, and the edit took less of them, at a small cost in removal. The weight between gave results between. That fits the account in E3, with the directional mute acting as a pull toward zero whose strength the weight sets, though it fits others too.
 
-If that account holds, the directional mute resembles weight decay: both pull toward zero throughout training, and neither needs labels beyond those the pull mask already uses. They differ in where and when they act. The mute pulls the states along $e_1$, through the gradient that reaches the weights that write them, and only through the task gradient of the unlabelled contexts, so it is absent wherever that gradient is; weight decay pulls the weights themselves, unconditionally, on every step. In that sense the mute is more like the anti term, a cost on the states, than like weight decay. A weak weight decay on only the part of those weights that writes onto $e_1$ would be the simpler mechanism, and if it behaved alike it would be the one to prefer.
+If that account holds, the directional mute resembles weight decay: both pull toward zero throughout training, and neither needs labels beyond those the pull mask already uses. They differ in where and when they act. The mute pulls the states along $e_1$, and only through the task gradient of the unlabelled contexts, so it is absent wherever that gradient is; weight decay pulls the weights themselves, unconditionally, on every step. In that sense the mute is more like the anti term, a cost on the states, than like weight decay. A weak decay on the $e_1$ rows of the writers (E5) did not match it: it helped in half the runs and hurt in the rest, so the simpler mechanism is not yet a substitute.
 
 The faint mute already has spill near none and removal close to that of the unmuted runs, so a different weight alone has little room to do better. A different schedule, or a mechanism that acts on particular positions, might.
 
