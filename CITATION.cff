@@ -1,11 +1,15 @@
 cff-version: 1.2.0
 message: "If you use this work, please cite it as below."
-title: "SCA2: Concept control in transformers with Sparse Concept Anchoring"
+title: "Concept control in transformers with Sparse Concept Anchoring"
 abstract: >-
-  Experiments on Sparse Concept Anchoring (SCA) in transformers: a
-  training-time method that guides a concept toward a known location in the
-  residual stream, so that removing it has predictable efficacy and bounded
-  side-effects. Code, reports and posts for milestone M2.
+  We localize single concepts in transformers during training using
+  loss-based activity regularizers. We find that it works for both
+  token-level and fully latent concepts, and allows subsequent removal
+  about as well post-hoc erasers. "Forget" samples are labeled only rarely,
+  and only at the level of whole sequences. We use a softmin function to
+  automatically focus the effect of localization to the most relevant sites
+  in the residual stream.
+  Code and experiment reports.
 type: software
 authors:
   - family-names: Fraser
