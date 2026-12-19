@@ -9,7 +9,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We took the best focused mask from the masking scout and added a mute, meant to keep the other ops off $e_1$: on every context with no label, it reduced the $e_1$ gradient. Muted in both directions, every state ended up partly along $e_1$, and the edit broke every op. Muted only where the gradient pointed away from zero, almost nothing came onto the axis, the op included, and the model did worse on the task. At a hundredth of that weight, the edit removed a little less of the op than without the mute and took less of the other ops.
+We took the best focused mask from the masking scout and added a mute, meant to keep the other ops off $e_1$: on every context with no label, it reduced the $e_1$ gradient. Muted in both directions, every state ended up partly along $e_1$, and the edit broke every op. Muted only where the gradient pointed away from zero, almost nothing came onto the axis, the op included, and the model did worse on the task; at a hundredth of that weight, the edit removed a little less of the op than without the mute and took less of the other ops.
 ///
 
 The [masking scout](/docs/m2/masking-scout/report.py) found a form of gradient routing[^routing] on $e_1$ that needs no oracle and places the op at the example answers. Its edit removed nearly all of `difference` in all four runs, with a little spill on the other ops that grew over the second half of training.
@@ -538,7 +538,7 @@ rf"""
 
 Does a mute make the edit more selective? The main measure is spill, with removal beside it. If the mute keeps other ops off the axis, spill falls and removal stays where it was.
 
-The mute here follows the schedule of the anti term in the recipe of record, doubled. Its weight is 0.5 at every slice until about epoch 100, and by epoch 360 it eases to weights that fall with depth, from 0.32 at slice 1 to 0.06 at the last slice. It mutes both directions along $e_1$.
+The mute here follows the schedule of the anti term in the recipe of record (from the slice-terms experiment), doubled. Its weight is 0.5 at every slice until about epoch 100, and by epoch 360 it eases to weights that fall with depth, from 0.32 at slice 1 to 0.06 at the last slice. It mutes both directions along $e_1$.
 
 Acting on the backprop, the mute compounds with depth. Gradient on $e_1$ that travels back along the residual stream[^residual] is reduced once at each slice it passes. Early in training, the writers in the last block keep half of their $e_1$ gradient, whereas those in the first block keep about a sixteenth. Late in training the first block keeps about two fifths, and the last nearly all. So the mute is heaviest on the early blocks and early in training, more steeply so than the anti term, which as a cost on the states does not compound. The weight at the embedding slice acts on nothing here, since the embedding table is held off the axis.
 
@@ -806,9 +806,6 @@ r"""
 
 [masking-scout](/docs/m2/masking-scout/report.py)
 :   A backprop mask on slices 1 to 3, focused on the size of the alignment and sharp by epoch 100, with the embedding table held off $e_1$, ended at the example answers in four runs of four, with removal near that of an oracle and a little spill.
-
-[cooldown](/docs/m2/cooldown/report.py)
-:   Dropping the anneal of the term weights over the last 40 epochs changed removal and spill of the anchor by a few thousandths.
 
 [slice-terms](/docs/m2/slice-terms/report.py)
 :   An anti weight that falls with depth, heavy at the embedding and light at the last slice, recovers removal with spill near the criterion.
