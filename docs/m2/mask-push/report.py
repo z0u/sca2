@@ -180,17 +180,17 @@ r"""
 - [Other ops on the axis along training (E2)](#other-ops-on-the-axis-along-training-e2): every state gained a large component along $e_1$, the same on `difference` contexts as on the others, most of it in the first few epochs while the pull mask was still weak. The focus of the mask moved from the answers to the separators.
 - [A directional mute (E3)](#a-directional-mute-e3): muting only the part of the gradient that points away from zero kept the states off $e_1$ before the last slice, `difference` included. In two runs of four the edit took a third of the op at no cost to the others; in the other two it took little. The model did worse on the task overall.
 - [A lighter directional mute (E4)](#a-lighter-directional-mute-e4): at a hundredth of the E3 weight, the edit removed a little less of the op than without the mute. Spill fell to within the D2.2 criterion in three runs of four, with no cost to learning. At a tenth of the weight, the edit removed less still. At slices 1 to 3 the op lay along $e_1$ at the answers without the mute and at a hundredth of the weight, and much less far at a tenth.
-- [Writer decay and an update mute (E5)](#writer-decay-and-an-update-mute-e5): a weak weight decay on the $e_1$ rows of the writers cut spill in two runs of four and raised it in the other two; a lighter decay and a directional mute on the update looked like the unmuted runs.
+- [Writer decay and an update mute (E5)](#writer-decay-and-an-update-mute-e5): under a weak weight decay on the $e_1$ rows of the writers, spill ended below the unmuted runs in two runs of four and at about twice their level in the other two, with no difference on average; a lighter decay and a directional mute on the update, at two runs each, looked like the unmuted runs.
 
 ## Scope and method
 
-This is an exploratory study, with no preregistration and no gate. It has five conditions at seeds 900 to 903, one run per seed. Half the `difference` contexts are labelled, and the draw of which ones is fixed for the whole run. No context of another op has a label.
+This is an exploratory study, with no preregistration and no gate. It has eight conditions at seeds 900 to 903, one run per seed, except that two of the three in E5 ran at seeds 900 and 901 only. Half the `difference` contexts are labelled, and the draw of which ones is fixed for the whole run. No context of another op has a label.
 <!-- REVIEW: was "Half the contexts are labelled". The draw is taken over every context but a label counts only on a `difference` context (`drew = fixed_draw[line] & is_anchored` in sca.anchoring; n_labelled is about 21,400 of 42,891 `difference` contexts in the stored runs). So the mute reaches every context of the six other ops and half of the `difference` ones. Verify: `n_labelled` and `n_anchored` in the results ref. -->
 
 Every run starts from the best condition of the [masking scout](/docs/m2/masking-scout/report.py) with no oracle: a backprop mask on slices 1 to 3, whose focus follows $|\alpha|$ over positions and slices and is sharp by epoch 100, with the mask strength ramped in over 40 epochs and held to the end, the embedding table held off $e_1$, and no anchor terms. We call those runs _unmuted_; they are the scout runs, reused. The other conditions add a mute, and each E section gives its schedule and weight.
 
 Mute
-:   Reducing the $e_1$ gradient that comes from contexts with no label, so that they teach the model less along the axis. A mute can act on the gradient as it flows back through the states, or on the update of the weights. Here it always acts on the backprop, at every slice and position. It leaves the labelled contexts alone, and every direction off the axis. Nothing is reversed or amplified.
+:   Reducing the $e_1$ gradient that comes from contexts with no label, so that they teach the model less along the axis. A mute can act on the gradient as it flows back through the states, or on the update of the weights. Outside E5 it acts on the backprop, at every slice and position. It leaves the labelled contexts alone, and every direction off the axis. Nothing is reversed or amplified.
 
 Directional mute
 :   A mute on only the part of the $e_1$ gradient that would move a state further from zero. The part that would move it back toward zero passes whole.
@@ -200,7 +200,7 @@ Mute weight ($\mu$)
 
 The conditions share seeds, but a shared seed fixes only the start.
 
-Left out, for now: a two-way mute at a lower weight, a stronger writer decay, a mute focused on the positions where the pull mask is on, slice weights taken batch by batch from the labelled contexts, and lower label rates.
+Left out, for now: a two-way mute at a lower weight, a stronger writer decay, an update mute at other weights, a mute focused on the positions where the pull mask is on, slice weights taken batch by batch from the labelled contexts, and lower label rates.
 
 ## The measurements
 
@@ -795,6 +795,15 @@ _e5_caption = f"""
     of E1; two runs for the light decay and the update mute, four for the others. {spread_key("runs")}
 """
 
+# REVIEW (E5 claims round): "the writer decay cut spill in two runs and raised it in two" became "spill ended below /
+# above the unmuted runs, with no difference on average". A shared seed fixes only the start, so the conditions are
+# compared as two samples: spill, decay minus unmuted, is +0.02 with a Welch interval of -0.15 to +0.19 (decay minus
+# faint +0.09, -0.08 to +0.27); the sd over runs is 0.11 against 0.03. "Cut spill to about none at seeds 900 and 901"
+# narrowed: seed 900 ended at 0.033, above the 0.02 criterion. The light decay at seed 900 (0.18) is as high as the
+# decay at 902 and 903 (0.22, 0.19), so "looked like the unmuted runs" and "rose to twice the unmuted level" describe
+# the same size of spill; the text now says the spread without a mute may be wider than four runs show. Scope and
+# the mute definition updated for E5 (eight conditions, two at two seeds; the update mute does not act on the
+# backprop). Verify: G[lab]["spill"] over DECAY, DECAY_LIGHT, UPDATE, NO_PUSH, FAINT.
 if not (
     len(DECAY) == 4
     and len(DECAY_LIGHT) == 2
@@ -814,13 +823,13 @@ Since this is a scout, each condition ran at seeds 900 and 901 first, and the on
 
 {curves_draw(curves_data(NO_PUSH + DECAY + DECAY_LIGHT + UPDATE), "e5", _e5_alt, "with writer decay, with the directional update mute, and with none")}
 
-None of the three made the edit reliably more selective. The writer decay cut spill to about none at seeds 900 and 901, but at 902 and 903 spill rose to about twice the unmuted level, and at seed 902 the pull mask ended at the second operand. So the first two seeds made it look better than it was. Removal and learning were about as without a mute.
+None of the three made the edit reliably more selective. Under the writer decay, spill at seeds 900 and 901 ended below every unmuted run, at about none at seed 901, but at 902 and 903 it ended at about twice the unmuted level, and at seed 902 the pull mask ended at the second operand. So the first two seeds made it look better than it was. Removal and learning were about as without a mute, though the run at seed 901 ended a little below the controls on `difference` and on the other ops. Nor did the decay keep the other ops further off the axis: at slices 2 and 3 their alignment ended about where it does unmuted, where the faint directional mute had lowered it.
 
-The light writer decay and the directional update mute looked much like the unmuted runs at their two seeds, with spill higher in one run of each.
+The light writer decay and the directional update mute looked much like the unmuted runs at their two seeds, with spill higher in one run of each; in the light decay run it was as high as in the two high runs of the writer decay. Two runs each are few, so these nulls are provisional.
 
 {end_table(NO_PUSH + DECAY + DECAY_LIGHT + UPDATE, _e5_caption)}
 
-At these weights, then, neither simpler mechanism matched the faint directional mute, and the writer decay split two and two. The decay pulls the weights toward zero on every step, whatever the contexts teach, while the directional mute pulls only through the task gradient of the contexts with no label; that difference may matter, though four runs at one weight cannot show it.
+At these weights, then, neither simpler mechanism showed the lower spill of the faint directional mute, and the writer decay split two and two. Taken as two groups, the writer decay and the unmuted runs do not differ in spill on average, and the decay runs spread about four times as widely. With four unmuted runs, we cannot tell whether the decay widened the spread or the spread without a mute is wider than those four runs show; the high run of the light decay fits the second. The decay is applied on every step, whatever the contexts teach, while the directional mute pulls only through the task gradient of the contexts with no label; that difference may matter, though four runs at one weight cannot show it.
 """
 
 # %%
@@ -840,11 +849,11 @@ At the weight of E1 and E3, neither mute did what the anti term does. With the t
 
 At a hundredth of that weight the directional mute came closest to what we meant it to do: the op stayed at the answers, where the pull mask put it, the other ops lay less far along the axis, and the edit took less of them, at a small cost in removal. The weight between gave results between. That fits the account in E3, with the directional mute acting as a pull toward zero whose strength the weight sets, though it fits others too.
 
-If that account holds, the directional mute resembles weight decay: both pull toward zero throughout training, and neither needs labels beyond those the pull mask already uses. They differ in where and when they act. The mute pulls the states along $e_1$, and only through the task gradient of the unlabelled contexts, so it is absent wherever that gradient is; weight decay pulls the weights themselves, unconditionally, on every step. In that sense the mute is more like the anti term, a cost on the states, than like weight decay. A weak decay on the $e_1$ rows of the writers (E5) did not match it: it helped in half the runs and hurt in the rest, so the simpler mechanism is not yet a substitute.
+If that account holds, the directional mute resembles weight decay: both pull toward zero throughout training, and neither needs labels beyond those the pull mask already uses. They differ in where and when they act. The mute pulls the states along $e_1$, and only through the task gradient of the unlabelled contexts, so it is absent wherever that gradient is; weight decay acts on the weights themselves, on every step. In that sense the mute is more like the anti term, a cost on the states, than like weight decay. A weak decay on the $e_1$ rows of the writers (E5) did not match it: spill ended lower in half the runs and higher in the rest, with no difference on average, so at this weight the simpler mechanism is not a substitute.
 
 The faint mute already has spill near none and removal close to that of the unmuted runs, so a different weight alone has little room to do better. A different schedule, or a mechanism that acts on particular positions, might.
 
-These are four runs per condition at one label rate, with one mute schedule. The effects of the strong mutes on alignment and spill are large and the same in every run, so we are fairly sure of their direction. The trade under the faint mute, a little less removal for less spill, is small on both sides, perhaps too small to justify a mechanism of its own, and it needs more seeds before anything rests on it. The accounts of why rest on the timing along training, and we have not run tests that separate them.
+These are four runs per condition, and two for the light writer decay and the update mute, at one label rate, with one mute schedule. The effects of the strong mutes on alignment and spill are large and the same in every run, so we are fairly sure of their direction. The trade under the faint mute, a little less removal for less spill, is small on both sides, perhaps too small to justify a mechanism of its own, and it needs more seeds before anything rests on it. The accounts of why rest on the timing along training, and we have not run tests that separate them.
 """
 
 # %%
