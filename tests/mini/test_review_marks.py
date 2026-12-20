@@ -235,3 +235,21 @@ def test_a_bar_on_the_first_line_of_a_page_leaves_the_page_before_clipped(browse
         height = float(first.MediaBox[3]) - float(first.MediaBox[1])
     # Clipped and padded to one screen, rather than the 240 mm sheet it was printed on.
     assert height == pytest.approx(report_print.SCREEN_ASPECT * width, abs=1)
+
+
+def test_a_word_inside_a_positioned_element_is_barred_at_the_edge(browser, tmp_path: Path):
+    """The stacked bounds of a spread key are positioned, so a bar inside them would sit beside the key as a stray block; it goes after them, against the page's edge like the others."""
+    style = "<style>.spread-bounds { display: inline-flex; flex-direction: column; position: relative; top: -0.2em }</style>"
+    key = '<span class="spread spread-key">median<span class="spread-bounds"><sup>max</sup><sub>min</sub></span></span>'
+    head = f"{style}<h2>R</h2><figure><table><caption>Each value is {key} over the runs.</caption><tr><td>1</td></tr></table></figure>"
+    base = f"{style}<h2>R</h2><figure><table><tr><td>1</td></tr></table></figure>"
+    html = mark_changes(_page(head), _page(base), note="", root=tmp_path, base_root=tmp_path)
+    page = browser.new_page()
+    page.set_content(html)
+    parents, rights = page.evaluate("""() => {
+      const bars = [...document.querySelectorAll('main.lit .rv')];
+      return [bars.map(b => b.offsetParent.tagName), bars.map(b => Math.round(b.getBoundingClientRect().right))];
+    }""")
+    page.close()
+    assert parents and set(parents) == {"MAIN"}
+    assert len(set(rights)) == 1
