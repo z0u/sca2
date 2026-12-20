@@ -37,3 +37,7 @@ Then: swap `eqx.apply_updates` for the wrapper in `sca/training/loop.py`, `sca/a
 With `apply_updates` typed, ty reports at `sca/anchoring.py:310` that `clean_embedding_rows` expects `NGPT` and is being handed a `LanguageModel`. That is accurate: `make_anchored_train_step`'s `train_step` declares `model: LanguageModel`, and the `clean_rows` path reads `model.transformer.wte`, which only `NGPT` has. It works today because `NGPT` is the only model we train, and the `Any` from `eqx.apply_updates` is what kept it quiet.
 
 Worth resolving rather than casting past: either narrow with an `isinstance` guard at the call site (cheap, and says out loud that the tied-table fix is nGPT-specific), or widen `clean_embedding_rows` to whatever protocol actually covers "has an embedding table". The guard runs at trace time under `filter_jit`, so it costs nothing per step.
+
+## Notes
+
+**2026-12-20, housekeeping** — Rechecked under ty 1.4.0 with the `src/sca/**` override taken out: 21 findings now, up from eleven. The new ones come from modules added since September (`routing.py`, `means.py`, `sparing.py`) and from `model/_shared.py`, and they have the same two causes: `model = eqx.apply_updates(...)` followed by `model.normalize_weights()`, and the missing return annotations on `_rotate_half` and `Block._step`. So the fix above still covers them, with the wrapper swapped in at more call sites, and the re-run bill has grown with the number of experiments that reach those modules.
