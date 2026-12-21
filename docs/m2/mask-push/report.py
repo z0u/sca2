@@ -9,7 +9,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We took the best focused mask from the masking scout and added a mute, meant to keep the other ops off $e_1$: on every context with no label, it reduced the $e_1$ gradient. Muted in both directions, every state ended up partly along $e_1$, and the edit broke every op. Muted only where the gradient pointed away from zero, almost nothing came onto the axis, the op included, and the model did worse on the task; at a hundredth of the weight that kept everything off, the edit removed a little less of the op than without the mute and took less of the other ops. Muting the update of the weights that write onto $e_1$ in place of the backprop took less of the other ops at a fifth of the weight that kept everything off, with no loss in removal.
+We took the best focused mask from the masking scout and added a mute, meant to keep the other ops off $e_1$: on every context with no label, it reduced the $e_1$ gradient. At full weight, a two-way mute left every state partly on the axis and the edit broke every op, while a mute of only the outward part kept everything off, the op included. Much lighter, the directional mute on the backprop and the same mute on the update of the weights both took a little less of the other ops, and the update mute kept the removal of the op.
 ///
 
 The [masking scout](/docs/m2/masking-scout/report.py) found a form of gradient routing[^routing] on $e_1$ that needs no oracle and places the op at the example answers. Its edit removed nearly all of `difference` in all four runs, with a little spill on the other ops that grew over the second half of training.
@@ -860,9 +860,8 @@ _e6_caption = f"""
     {spread_key("runs")}
 """
 _e6_sites_alt = """
-    At the end of training, at slices 1 to 3, the alignment of difference with e1 peaks at the four answers in all
-    three conditions: unmuted, faint directional mute and heavier update mute. Three rows of four panels, one per
-    slice, over the 24 positions.
+    In all three conditions difference lies along e1 mostly at the four answers; under the heavier update mute one run
+    also peaks at each second operand, and under the faint mute the other ops stay near zero away from the answers.
 """
 
 if not (
@@ -897,7 +896,7 @@ As in E5, each ran at seeds 900 and 901 first. The two that looked better there 
 
 {curves_draw(curves_data(NO_PUSH + DECAY_LIGHTER + DECAY_HEAVIER + UPDATE_LIGHTER + UPDATE_HEAVIER), "e6", _e6_alt, "with the writer decay and the update mute a shade lighter and heavier")}
 
-The heavier update mute did best. In all four runs the edit took a little less of the other ops than in any unmuted run, with spill under the D2.2 criterion in two, and it removed about as much of `difference` as without the mute. That puts it beside the faint directional mute of E4 on spill, without the small loss in removal. The other ops learned a little more slowly between about epochs 50 and 200, and caught up by the end.
+The curves above show the edit along training, and the table below gives the scores at the end. The heavier update mute did best. In all four runs the edit took a little less of the other ops than in any unmuted run, with spill under the D2.2 criterion in two, and it removed about as much of `difference` as without the mute. That puts it beside the faint directional mute of E4 on spill, without the small loss in removal. The other ops learned a little more slowly between about epochs 50 and 200, and caught up by the end.
 
 Treating the conditions as independent groups, spill was lower than unmuted by more than the spread over seeds would give by chance; removal did not differ. That comparison overstates the evidence in two ways. First, the runs at seeds 900 and 901 picked this condition out of the four, and ended only just under the lowest unmuted run, so the clear gain is in the two runs added afterwards. Second, across the other variants of E5 and E6, spill spread several times as widely as over the four unmuted runs, so those four probably understate the spread.
 
@@ -906,6 +905,8 @@ The lighter writer decay kept spill near the unmuted level in three runs. At see
 Across the three weights of the update mute, spill at seed 901 fell as the weight rose, while at seed 900 it stayed low at every weight. So any trend with the weight rests on one seed.
 
 {end_table(NO_PUSH + FAINT + DECAY_LIGHTER + DECAY_HEAVIER + UPDATE_LIGHTER + UPDATE_HEAVIER, _e6_caption)}
+
+To see where the op sits under the heavier update mute, the next figure compares it with the unmuted runs and the faint directional mute, position by position.
 
 {sites_draw(sites_data(NO_PUSH + FAINT + UPDATE_HEAVIER), _e6_sites_alt, "e6")}
 
@@ -935,23 +936,15 @@ r"""
 
 At the weight of E1 and E3, neither mute did what the anti term does. With the two-way mute, the states gained a shared component along $e_1$ early in training. At the same weight, the directional mute kept the states off the axis before the last slice, the op included. So the gradient that the unlabelled contexts send along $e_1$ matters a great deal here, in both directions.
 
-At a hundredth of that weight the directional mute came closest to what we meant it to do: the op stayed at the answers, where the pull mask put it, the other ops lay less far along the axis, and the edit took less of them, at a small cost in removal. The weight between gave results between.
+Of the mutes on the backprop, the directional one at a hundredth of that weight came closest to what we meant it to do: the op stayed at the answers, where the pull mask put it, the other ops lay less far along the axis, and the edit took less of them, at a small cost in removal. The weight between gave results between. That fits the account in E3, with the directional mute acting as a pull toward zero whose strength the weight sets, though it fits others too.
 
-That fits the account in E3, with the directional mute acting as a pull toward zero whose strength the weight sets, though it fits others too.
-
-If that account holds, the directional mute resembles weight decay: both pull toward zero throughout training, and neither needs labels beyond those the pull mask already uses. They differ in where and when they act.
-
-The mute pulls the states along $e_1$, and only through the task gradient of the unlabelled contexts, so it is absent wherever that gradient is absent. Weight decay acts on the weights themselves, on every step. In that sense the mute is more like the anti term (a cost on the states) than like weight decay.
+If that account holds, the directional mute resembles weight decay: both pull toward zero throughout training, and neither needs labels beyond those the pull mask already uses. They differ in where and when they act. The mute pulls the states toward zero along $e_1$, and only through the task gradient of the unlabelled contexts, so it is absent wherever that gradient is absent. Weight decay acts on the weights themselves, on every step. In that sense the mute is more like the anti term (a cost on the states) than like weight decay.
 
 A weak decay on the $e_1$ rows of the writers (E5, E6) did not match it at any of four weights: at each, at least one run ended with spill well above the unmuted runs, and only at the heaviest did any run end below them. So at these weights the simpler mechanism is not a substitute.
 
-The faint mute already has spill near none and removal close to that of the unmuted runs, so a different weight alone has little room to do better.
+The directional mute on the update (E6) came as close as the faint mute on spill and kept the removal of the unmuted runs, so of the two leads it is the better one, if both hold up with more seeds. Either already has spill near none, so a different weight alone has little room to do better. A different schedule, or a mechanism that acts on particular positions, might.
 
-The heavier update mute (E6) came as close on spill and kept the removal of the unmuted runs. It is the same directional pull, applied once to each writer in place of at every slice, at twenty times the weight. A different schedule, or a mechanism that acts on particular positions, might do better still.
-
-These results come from four runs per condition (two for four of the variants in E5 and E6), at one label rate and with one mute schedule. The effects of the strong mutes on alignment and spill are large and the same in every run, so we are fairly sure of their direction.
-
-The trade under the faint mute, a little less removal for less spill, is small on both sides, perhaps too small to justify a mechanism of its own; the gain under the heavier update mute is about as small. Both need more seeds before anything rests on them.
+These results come from four runs per condition (two for four of the variants in E5 and E6), at one label rate and with one mute schedule. The effects of the strong mutes on alignment and spill are large and the same in every run, so we are fairly sure of their direction. The trade under the faint mute, a little less removal for less spill, is small on both sides, perhaps too small to justify a mechanism of its own; the gain under the heavier update mute is about as small. Both need more seeds before anything rests on them.
 
 The accounts of why rest on the timing along training, and we have not run tests that separate them.
 """
