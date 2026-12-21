@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import matplotlib.pyplot as plt
+from matplotlib.ticker import NullLocator
 import numpy as np
 
 import experiment as ex
@@ -291,7 +292,7 @@ def curves_draw(data: dict, name: str, alt_text: str, title: str = "with and wit
             `difference`, as trained (solid) and with $e_1$ removed at every slice (dashed). Middle row: the same for
             the mean over the other six ops. The grey band is the range over eight controls, trained with no mask.
             Lower rows: the schedules, namely the learning rate as a share of its peak and the strength of the pull
-            mask. Under them, on a log scale, the mute weight (or the decay per step) at slice 1 and at the last slice. The curves are
+            mask. Under them, on a log scale that reaches zero at the bottom, the mute weight (or the decay per step) at slice 1 and at the last slice. The curves are
             measured on 200 held-out contexts per op, so they end a little away from the whole-set scores in the
             table.
         """,
@@ -329,8 +330,11 @@ def curves_draw(data: dict, name: str, alt_text: str, title: str = "with and wit
             if j == 0:
                 ax.set_ylabel("schedules", fontsize=7)
             ax = axes[3, j]
-            ax.set_yscale("log")
-            ax.set_ylim(1e-6, 1.0)
+            # Symmetric log: the decay per step follows the learning rate down to zero, which a log axis would clip.
+            ax.set_yscale("symlog", linthresh=1e-7, linscale=0.4)
+            ax.set_ylim(0, 1.0)
+            ax.set_yticks([0, 1e-6, 1e-3, 1])
+            ax.yaxis.set_minor_locator(NullLocator())
             if max(run["push_first"]) > 0:
                 ax.plot(run["epoch"], run["push_first"], "--", lw=0.9, color=neutral, label="mute or decay, slice 1")
                 ax.plot(run["epoch"], run["push_last"], ":", lw=0.9, color=neutral, label="mute or decay, last slice")
