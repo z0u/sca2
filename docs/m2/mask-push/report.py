@@ -407,14 +407,14 @@ def alpha_draw(data: dict, alt_text: str, name: str = "e2") -> str:  # noqa: C90
         alt_text=alt_text,
         caption="""
             **How far the states lie along $e_1$ over training, slice by slice.** One row per slice after the
-            embedding. The left group of columns gives, for each condition, the size of the alignment with $e_1$ at
+            embedding, the last slice at the top. The left group of columns gives, for each condition, the size of the alignment with $e_1$ at
             each position of a held-out context, averaged over the positions; the right group gives the largest over
             them. Each is averaged over held-out `difference` contexts (red) or over contexts of the six other ops
             (blue). The thick line is the median over runs, the hairlines are the runs.
         """,
     )
     def _plot() -> plt.Figure:
-        slices = data["slices"]
+        slices = data["slices"][::-1]  # deepest at the top, as in earlier reports
         names = list(dict.fromkeys(r["name"] for r in data["runs"]))
         cols = [(stat, n) for stat in ("mean", "max") for n in names]
 
@@ -509,7 +509,7 @@ def sites_draw(data: dict, alt_text: str, name: str) -> str:
         alt_text=alt_text,
         caption="""
             **Where along a context the states lie along $e_1$, at the end of training.** One column per condition
-            and one row per slice. Along each panel, the 24 positions of a held-out context: four equations of
+            and one row per slice, the last slice at the top. Along each panel, the 24 positions of a held-out context: four equations of
             first operand, `?`, second operand, `=`, answer and separator, with the answers marked. The size of the
             alignment with $e_1$ at each position, averaged over held-out `difference` contexts (red) or over
             contexts of the six other ops (blue): the thick line is the median over runs, the hairlines are the
@@ -517,7 +517,7 @@ def sites_draw(data: dict, alt_text: str, name: str) -> str:
         """,
     )
     def _plot() -> plt.Figure:
-        slices = data["slices"]
+        slices = data["slices"][::-1]  # deepest at the top, as in earlier reports
         names = list(dict.fromkeys(r["name"] for r in data["runs"]))
         n_pos = len(data["runs"][0]["diff"][slices[0]])
         x = np.arange(n_pos)
