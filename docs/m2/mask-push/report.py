@@ -906,7 +906,7 @@ Across the three weights of the update mute, spill at seed 901 fell as the weigh
 
 {end_table(NO_PUSH + FAINT + DECAY_LIGHTER + DECAY_HEAVIER + UPDATE_LIGHTER + UPDATE_HEAVIER, _e6_caption)}
 
-To see where the op sits under the heavier update mute, the next figure compares it with the unmuted runs and the faint directional mute, position by position.
+To see where the op lies under the heavier update mute, the next figure compares it with the unmuted runs and the faint directional mute, position by position.
 
 {sites_draw(sites_data(NO_PUSH + FAINT + UPDATE_HEAVIER), _e6_sites_alt, "e6")}
 
