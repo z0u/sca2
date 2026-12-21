@@ -398,52 +398,59 @@ STAT_NAMES = {"mean": "mean over positions", "max": "largest over positions"}
 
 @memo
 def alpha_draw(data: dict, alt_text: str, name: str = "e2") -> str:  # noqa: C901 — one figure
-    """Draw alignment along training by slice: two rows per muted condition (mean and largest over positions), each
-    over the unmuted runs in grey.
+    """Draw alignment along training: one row per slice, one column per condition, for the mean over positions and
+    then for the largest over them.
     """
 
     @themed(
         name=f"mask-push-{name}-alpha",
         alt_text=alt_text,
         caption="""
-            **How far the states lie along $e_1$ over training, slice by slice.** One column per slice after the
-            embedding, and two rows per muted condition. Each solid line is one run: the size of the alignment with
-            $e_1$ at each position of a held-out context, averaged over contexts of the six other ops, then averaged
-            over the positions (upper row) or the largest over them (lower row). The dotted line is the same for
-            held-out `difference` contexts. Grey: unmuted. The mark at the end of a solid line gives the seed:
-            circle 900, square 901, diamond 902, triangle 903.
+            **How far the states lie along $e_1$ over training, slice by slice.** One row per slice after the
+            embedding. The left group of columns gives, for each condition, the size of the alignment with $e_1$ at
+            each position of a held-out context, averaged over the positions; the right group gives the largest over
+            them. Each is averaged over held-out `difference` contexts (red) or over contexts of the six other ops
+            (blue). The thick line is the median over runs, the hairlines are the runs.
         """,
     )
     def _plot() -> plt.Figure:
         slices = data["slices"]
-        base = [r for r in data["runs"] if r["name"] == "unmuted"]
-        names = list(dict.fromkeys(r["name"] for r in data["runs"] if r["name"] != "unmuted"))
-        rows = [(n, stat) for n in names for stat in ("mean", "max")]
+        names = list(dict.fromkeys(r["name"] for r in data["runs"]))
+        cols = [(stat, n) for stat in ("mean", "max") for n in names]
+
+        def top(stat: str) -> float:
+            return 1.05 * max(max(r[key][stat][s]) for r in data["runs"] for key in ("alpha", "diff") for s in slices)
+
+        tops = {stat: top(stat) for stat in ("mean", "max")}
         fig, axes = plt.subplots(
-            len(rows), len(slices), figsize=(2.0 * len(slices), 1.7 * len(rows) + 0.5), layout="constrained",
-            sharex=True, sharey="row", squeeze=False,
+            len(slices), len(cols), figsize=(max(1.45 * len(cols), 5.2), 0.95 * len(slices) + 0.9),
+            layout="constrained", sharex=True, squeeze=False,
         )  # fmt: skip
-        for i, (cname, stat) in enumerate(rows):
-            for k, s in enumerate(slices):
-                ax = axes[i, k]
-                for run in base + [r for r in data["runs"] if r["name"] == cname]:
-                    ink = ghost() if run["name"] == "unmuted" else ink_diff()
-                    tag = run["name"] if run["name"] == "unmuted" else "muted"
-                    y = run["alpha"][stat][s]
-                    ax.plot(run["epoch"], run["diff"][stat][s], ":", lw=0.8, color=ink, label=f"{tag}, difference")
-                    ax.plot(run["epoch"], y, "-", lw=0.9, color=ink, label=f"{tag}, other ops")
-                    ax.plot(run["epoch"][-1], y[-1], SEED_MARKS[run["seed"]], ms=3, color=ink, clip_on=False)
-                ax.tick_params(labelsize=6)
+        for j, (stat, cname) in enumerate(cols):
+            runs = [r for r in data["runs"] if r["name"] == cname]
+            epoch = runs[0]["epoch"]
+            for i, s in enumerate(slices):
+                ax = axes[i, j]
+                for key, ink, label, z in (
+                    ("alpha", ink_other(), "other ops", 2),
+                    ("diff", ink_diff(), "difference", 3),
+                ):
+                    for run in runs:
+                        ax.plot(run["epoch"], run[key][stat][s], "-", lw=0.35, alpha=0.6, color=ink, zorder=z)
+                    median = np.median([run[key][stat][s] for run in runs], axis=0)
+                    ax.plot(epoch, median, "-", lw=1.3, color=ink, zorder=z + 2, label=f"{label}, median")
+                ax.set_ylim(0, tops[stat])
+                ax.tick_params(labelsize=5)
+                if j not in (0, len(names)):
+                    ax.tick_params(labelleft=False)
                 if i == 0:
-                    ax.set_title(f"slice {s}", fontsize=7)
-                if i == len(rows) - 1:
-                    ax.set_xlabel("epoch", fontsize=7)
-                if k == 0:
-                    ax.set_ylabel(f"{cname}\n|α|, {STAT_NAMES[stat]}", fontsize=6)
-        seen: dict[str, Any] = {}
-        for handle, label in zip(*axes[0, 0].get_legend_handles_labels(), strict=True):
-            seen.setdefault(label, handle)
-        fig.legend(list(seen.values()), list(seen), loc="outside upper center", ncols=4, frameon=False, fontsize=7)
+                    ax.set_title(f"{cname}\n{STAT_NAMES[stat]}", fontsize=6)
+                if i == len(slices) - 1:
+                    ax.set_xlabel("epoch", fontsize=6)
+                if j == 0:
+                    ax.set_ylabel(f"slice {s}\n|α|", fontsize=6)
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="outside upper center", ncols=2, frameon=False, fontsize=7)
         return fig
 
     return _plot()
@@ -495,17 +502,18 @@ def sites_data(labels: list[str]) -> dict:
 
 @memo
 def sites_draw(data: dict, alt_text: str, name: str) -> str:
-    """Draw the alignment by position at the end of training: one row per condition, one column per slice."""
+    """Draw the alignment by position at the end of training: one row per slice, one column per condition."""
 
     @themed(
         name=f"mask-push-{name}-sites",
         alt_text=alt_text,
         caption="""
-            **Where along a context the states lie along $e_1$, at the end of training.** One row per condition and
-            one column per slice. Along each panel, the 24 positions of a held-out context: four equations of
-            first operand, `?`, second operand, `=`, answer and separator, with the answers marked. Each line is
-            one run: the size of the alignment with $e_1$ at that position, averaged over held-out `difference`
-            contexts (red) or over contexts of the six other ops (blue, thinner).
+            **Where along a context the states lie along $e_1$, at the end of training.** One column per condition
+            and one row per slice. Along each panel, the 24 positions of a held-out context: four equations of
+            first operand, `?`, second operand, `=`, answer and separator, with the answers marked. The size of the
+            alignment with $e_1$ at each position, averaged over held-out `difference` contexts (red) or over
+            contexts of the six other ops (blue): the thick line is the median over runs, the hairlines are the
+            runs.
         """,
     )
     def _plot() -> plt.Figure:
@@ -516,23 +524,27 @@ def sites_draw(data: dict, alt_text: str, name: str) -> str:
         answers = [k for k in x if data["roles"][k % len(data["roles"])] == "ans"]
         top = 1.05 * max(max(max(r[key][s]) for s in slices) for r in data["runs"] for key in ("diff", "other"))
         fig, axes = plt.subplots(
-            len(names), len(slices), figsize=(2.0 * len(slices), 1.4 * len(names) + 0.5), layout="constrained",
-            sharex=True, sharey=True, squeeze=False,
+            len(slices), len(names), figsize=(max(2.2 * len(names), 5.2), 0.85 * len(slices) + 0.6),
+            layout="constrained", sharex=True, sharey=True, squeeze=False,
         )  # fmt: skip
-        for i, cname in enumerate(names):
-            for k, s in enumerate(slices):
-                ax = axes[i, k]
-                for run in (r for r in data["runs"] if r["name"] == cname):
-                    smooth_step(ax, x, run["other"][s], ramp=0.6, color=ink_other(), lw=0.6, alpha=0.8, zorder=2)
-                    smooth_step(ax, x, run["diff"][s], ramp=0.6, color=ink_diff(), lw=0.9, zorder=3)
+        for j, cname in enumerate(names):
+            runs = [r for r in data["runs"] if r["name"] == cname]
+            for i, s in enumerate(slices):
+                ax = axes[i, j]
+                for key, ink, z in (("other", ink_other(), 2), ("diff", ink_diff(), 3)):
+                    for run in runs:
+                        smooth_step(ax, x, run[key][s], ramp=0.6, color=ink, lw=0.35, alpha=0.6, zorder=z)
+                    median = np.median([run[key][s] for run in runs], axis=0)
+                    smooth_step(ax, x, median, ramp=0.6, color=ink, lw=1.4, zorder=z + 2)
                 ax.set_xlim(-0.5, n_pos - 0.5)
                 ax.set_ylim(0, top)
+                ax.set_yticks([0, 0.2, 0.4] if top > 0.4 else [0, 0.2])
                 ax.set_xticks(answers, ["ans"] * len(answers))
                 ax.tick_params(labelsize=5)
                 if i == 0:
-                    ax.set_title(f"slice {s}", fontsize=7)
-                if k == 0:
-                    ax.set_ylabel(f"{cname}\n|α|", fontsize=6)
+                    ax.set_title(f"{cname} ({len(runs)} runs)", fontsize=7)
+                if j == 0:
+                    ax.set_ylabel(f"slice {s}\n|α|", fontsize=6)
         return fig
 
     return _plot()
@@ -615,8 +627,8 @@ _e2_alt = """
     Unmuted, the states stay near zero alignment with e1 at every slice for the whole run, on difference and on the
     other ops, though at the position where it is largest difference reaches a fifth to a third at slices 2 and 3. With
     the mute, both rise together within the first few dozen epochs to more than half averaged over positions, and to
-    nearly all at the largest position at the later slices, and stay there to the end. Two rows of four line
-    charts, one per slice, one line per run.
+    nearly all at the largest position at the later slices, and stay there to the end. Line charts in four rows,
+    one per slice, and four columns: unmuted and muted, mean and largest over positions; medians thick, runs as hairlines.
 """
 
 rf"""
@@ -630,7 +642,7 @@ In the scout runs that alignment was mostly in place by epoch 32 and changed lit
 
 With the mute, the states lay largely along $e_1$ at every slice, whether averaged over positions or taken at the position where they lie furthest. The `difference` contexts moved just as far. In each muted run the two have one sign and are close at every position but the answers, where from slice 2 on `difference` lies further along the axis than the other ops do.
 
-Without the mute, the alignment averaged over positions is small even on `difference`, because the op lies along $e_1$ at a few positions only. The largest over positions (lower row) shows it: there `difference` stands well above the other ops at slices 2 and 3.
+Without the mute, the alignment averaged over positions is small even on `difference`, because the op lies along $e_1$ at a few positions only. The largest over positions (right-hand columns) shows it: there `difference` stands well above the other ops at slices 2 and 3.
 
 So the mute did not draw the content of other ops onto the axis. Instead, every state gained a shared component along $e_1$ that depends little on the op, and the edit, by taking that component away, breaks every op. The masking scout saw something similar, which it called a latch: the embedding of one syntax token started with a small lean along $e_1$, the mask fed it, and within a few dozen epochs it lay almost wholly on the axis, so the edit took every op. Here the embedding table is held off the axis, and the shared component is in the states.
 
@@ -660,7 +672,8 @@ _e3_alpha_alt = """
     With the directional mute, the alignment with e1 stays near zero at slices 1 to 3 throughout training, on
     difference and on the other ops, both averaged over positions and at the position where it is largest, while the
     unmuted runs stay clearly above zero. At the last slice the muted runs rise from about epoch 80 to about the level
-    of the unmuted runs. Two rows of four line charts, one per slice.
+    of the unmuted runs. Line charts in four rows, one per slice, and four columns: unmuted and muted, mean
+    and largest over positions.
 """
 _e3_caption = f"""
     **The directional mute at the end of training, beside the unmuted runs.** As the table of E1.
@@ -737,14 +750,16 @@ _e4_alpha_alt = """
     With the faint directional mute, the alignment with e1 stays below the unmuted runs for most of training at
     slices 1 to 3, on difference and on the other ops, and mostly below at the last slice. With the light directional
     mute it stays near zero at slices 1 to 3, though difference rises at the position where it is largest, and it
-    rises at the last slice. Four rows of four line charts.
+    rises at the last slice. Line charts in four rows, one per slice,
+    and six columns: three conditions, mean and largest over positions.
 """
 _e4_sites_alt = """
     At the end of training, at slices 1 to 3, the alignment of difference with e1 peaks at the four answers without
     the mute and under the faint directional mute, with the other ops lower there; under the light directional mute
     difference is about a third as high, with small peaks at the answers and at the last = sign, and the other ops
     are near zero. At the last slice both peak at several positions of
-    each equation. Three rows (unmuted, light, faint) of four panels, one per slice, over the 24 positions.
+    each equation. Three columns (unmuted, light, faint) of four panels, one per slice, over the 24 positions, with the
+    median over runs drawn thick and each run as a hairline.
 """
 _e4_caption = f"""
     **The directional mute at a tenth and a hundredth of the weight, beside the unmuted runs.** As the table of E1.
@@ -786,7 +801,7 @@ The light mute fell between the faint mute and the one at the E3 weight. Spill w
 
 {alpha_draw(alpha_data(NO_PUSH + OUT_LIGHT + FAINT), _e4_alpha_alt, "e4")}
 
-Under the faint mute the other ops lay less far along $e_1$ than without the mute at slices 1 to 3, and mostly at the last slice too. The alignment of `difference` averaged over positions fell as well, yet the edit still removed the op. Under the light mute the other ops lay nearly as close to zero at slices 1 to 3 as in E3, yet the edit still took most of the op. So the alignment averaged over positions says little about where the op lies, and the largest over positions (lower rows) shows `difference` still on the axis at some position.
+Under the faint mute the other ops lay less far along $e_1$ than without the mute at slices 1 to 3, and mostly at the last slice too. The alignment of `difference` averaged over positions fell as well, yet the edit still removed the op. Under the light mute the other ops lay nearly as close to zero at slices 1 to 3 as in E3, yet the edit still took most of the op. So the alignment averaged over positions says little about where the op lies, and the largest over positions (right-hand columns) shows `difference` still on the axis at some position.
 
 {sites_draw(sites_data(NO_PUSH + OUT_LIGHT + FAINT), _e4_sites_alt, "e4")}
 
@@ -862,8 +877,9 @@ _e6_caption = f"""
 _e6_sites_alt = """
     In all four conditions difference lies along e1 mostly at the four answers in most runs; under the heavier update
     mute one run also peaks at each second operand, under the lighter writer decay one run peaks at the operands
-    instead, and under the faint mute the other ops stay near zero away from the answers. Four rows (unmuted, faint
-    directional mute, lighter writer decay, heavier update mute) of four panels, one per slice, over the 24 positions.
+    instead, and under the faint mute the other ops stay near zero away from the answers. Four columns (unmuted, faint
+    directional mute, lighter writer decay, heavier update mute) of four panels, one per slice, over the 24 positions,
+    with the median over runs drawn thick and each run as a hairline.
 """
 
 if not (
