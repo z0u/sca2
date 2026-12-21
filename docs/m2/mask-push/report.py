@@ -916,7 +916,7 @@ To see where the op lies under the heavier update mute, the next figure compares
 
 Under the heavier update mute, `difference` lies along $e_1$ mostly at the answers at slices 1 to 3, as without the mute. At seed 901 it lies about as far at the second operand, where the pull mask also ended with some weight. The other ops lie just as far there, so that component may not be the op.
 
-Unlike the faint directional mute, the update mute did not lower the other ops at the answers. Away from the answers it did, in three runs of four, the exception being seed 901, though less than the faint mute, which left almost nothing on the axis there. Under the lighter writer decay the picture is much as without a mute, except at seed 902, where the op lies on the operands and not at the answers.
+Unlike the faint directional mute, the update mute did not lower the other ops at the answers. Away from the answers it did, in three runs of four, the exception being seed 901, though less than the faint mute, which left almost nothing on the axis there. Under the lighter writer decay the picture is much as without a mute, except at seed 902, where the op lies on the operands and not at the answers, and at slice 1 of seed 903, where it also lies on the second operand.
 
 So the mute on the update reached this at a fifth of the E3 weight, where the directional mute on the backprop needed a hundredth. The update mute acts on each writer once, while the backprop mute compounds with depth (E1), which may account for some of the gap in scale. Four runs are few, and the unmuted runs are the scout's, so this is a lead to confirm with more seeds, like the faint mute.
 """
