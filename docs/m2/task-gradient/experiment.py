@@ -97,6 +97,8 @@ def gradients_one(config, anchor: dict, anti: dict, anchor_slices, anti_slices, 
 
     - `task`, `pull`, `anti`: Σ |g·e₁| over live positions, with g the tangential gradient (pull and anti
       unweighted);
+    - `anti_sched`: the same for the anti term with its per-slice weights at that epoch inside the term, as training
+      applies them;
     - `task_out`: the part of `task` whose descent step moves the state away from zero along e₁ (what a directional
       mute reduces; at one label in fifty, nearly every context is unlabelled);
     - `task_signed`: Σ of the descent step's e₁ move signed toward ±e₁ (positive: the task pushes states onto e₁);
@@ -163,7 +165,7 @@ def gradients_one(config, anchor: dict, anti: dict, anchor_slices, anti_slices, 
     pull_w = None if spec_a.slice_w is None else jnp.asarray(spec_a.slice_w, dtype=jnp.float32)
 
     @eqx.filter_jit
-    def grads(model, x, y, mask, line_id, line_w, taus):
+    def grads(model, x, y, mask, line_id, line_w, taus, anti_w):
         def terms(d):
             states, logits = stream_with_deltas(model, x, d)
             live = (x != 0).astype(states.dtype)
@@ -172,8 +174,12 @@ def gradients_one(config, anchor: dict, anti: dict, anchor_slices, anti_slices, 
                 _take_slices(states, sel), mask, line_id, n_lines, taus[0], spec_a.axes, line_w, None,
                 spec_a.hinge, spec_a.pool_slices, taus[1] if spec_a.slice_tau is not None else None, pull_w,
             )  # fmt: skip
-            anti_ = anti_subspace_term(_take_slices(states, anti_sel), live, spec_a.axes)
-            return jnp.stack([task, pull, anti_]), states
+            repelled = _take_slices(states, anti_sel)
+            anti_ = anti_subspace_term(repelled, live, spec_a.axes)
+            # As the training step weights it: the per-slice weights inside the term, so the gradient a slice gets
+            # from the slices above carries their weights.
+            weighted = anti_subspace_term(repelled, live, spec_a.axes, slice_w=anti_w)
+            return jnp.stack([task, pull, anti_, weighted]), states
 
         L1 = len(model.transformer.blocks) + 1
         d0 = jnp.zeros((L1, *x.shape, model.transformer.wte.shape[1]), jnp.float32)
@@ -198,6 +204,7 @@ def gradients_one(config, anchor: dict, anti: dict, anchor_slices, anti_slices, 
             "task": tot(absc[0]),
             "pull": tot(absc[1]),
             "anti": tot(absc[2]),
+            "anti_sched": tot(absc[3]),
             "task_out": tot(jnp.maximum(toward, 0.0)),
             "task_signed": tot(toward),
             "task_norm": tot(jnp.linalg.norm(jac[0], axis=-1)),
@@ -208,10 +215,11 @@ def gradients_one(config, anchor: dict, anti: dict, anchor_slices, anti_slices, 
 
     def measure(model, epoch: int) -> dict:
         taus = np.nan_to_num(np.asarray(spec_a.taus(float(epoch)), np.float32), nan=1.0, posinf=1.0)
+        anti_w = np.broadcast_to(np.asarray(spec_n(float(epoch)), np.float64), (len(anti_sel),))
         out: dict[str, np.ndarray] = {}
         for b in batches:
             x, y, mask, line_id, line_w = b[:5]
-            r = grads(model, x, y, mask, line_id, line_w, jnp.asarray(taus))
+            r = grads(model, x, y, mask, line_id, line_w, jnp.asarray(taus), jnp.asarray(anti_w, jnp.float32))
             for k, v in r.items():
                 out[k] = out.get(k, 0.0) + np.asarray(v) / len(batches)
         return {
@@ -219,7 +227,7 @@ def gradients_one(config, anchor: dict, anti: dict, anchor_slices, anti_slices, 
             "epoch": epoch,
             **{k: v.tolist() for k, v in out.items()},
             "pull_w": float(spec_a(float(epoch))),
-            "anti_w": np.atleast_1d(np.asarray(spec_n(float(epoch)), np.float64)).tolist(),
+            "anti_w": anti_w.tolist(),
             "taus": taus.tolist(),
         }
 
