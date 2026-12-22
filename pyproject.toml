@@ -115,6 +115,9 @@ modal-environment = "dev"
 # Dependency cooldown to mitigate risk of supply chain attacks.
 # https://docs.astral.sh/uv/concepts/resolution/#dependency-cooldowns
 exclude-newer = "3 days"
+# `uv run` in a fresh checkout syncs only the default groups, and `ty` (part of
+# `./go check`) needs `local` to resolve its imports, so both are default here.
+default-groups = ["dev", "local"]
 
 [build-system]
 requires = ["uv_build>=0.8.13,<0.9.0"]
