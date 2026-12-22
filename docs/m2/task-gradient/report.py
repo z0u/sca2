@@ -122,8 +122,8 @@ PULL_INK = ("#1b7837", "#a6dba0")
 MUTE_INK = ("#7570b3", "#bcbddc")
 D_INK = ("#b2182b", "#f4a582")
 O_INK = ("#08306b", "#9ecae1")
-# Ordered shades for the five slices, light to dark with depth.
-SLICE_INK = [("#c6dbef", "#2b4c6f"), ("#9ecae1", "#3f6f99"), ("#6baed6", "#6a9ccc"), ("#3182bd", "#9cc3e6"), ("#08519c", "#d2e4f5")]  # fmt: skip
+# Ordered shades of the anti ink for the five slices, light to dark with depth.
+SLICE_INK = [("#f6d8ae", "#5a3a12"), ("#e8b77a", "#7d5320"), ("#d4914a", "#a6702f"), ("#b5702a", "#cf9c5a"), ("#7f4a12", "#f0cf9c")]  # fmt: skip
 
 
 def runs(ax, x, y: np.ndarray, ink, marker: str, label: str, ls: str = "-"):
@@ -209,7 +209,7 @@ def task_figure() -> str:
         },  # fmt: skip
     ]
     alt = """
-        Five stacked panels, one per slice, epoch 0 to 400 on a log scale. At every slice the task gradient along e₁
+        Five stacked panels, one per slice, epoch 0 to 400, the size on a log scale. At every slice the task gradient along e₁
         rises about sixfold between epoch 0 and epoch 16, dips a little until about epoch 100, and then climbs to the
         end. The dashed line for a direction the gradient does not single out follows the same shape a little above it
         at the embedding and slice 1, and close to it at slices 2 to 4. The eight seeds lie close together.
@@ -256,7 +256,7 @@ def share_figure() -> str:
         },  # fmt: skip
     ]
     alt = """
-        Five stacked panels, one per slice, epoch 0 to 400 on a log scale, with the schedules underneath. The anti
+        Five stacked panels, one per slice, epoch 0 to 400, the share on a log scale, with the schedules underneath. The anti
         term's share starts between a tenth and a third depending on the slice, drops to about a percent or less by
         epoch 16, rises a little to epoch 32, and falls slowly to the end anneal at epoch 360, then drops again. Held at its start weight it falls less after epoch 64. The pull share rises
         from zero with its warm-up and then tracks the anti share. A flat mute stays at a quarter of a percent
@@ -267,7 +267,7 @@ def share_figure() -> str:
         "task-gradient-shares",
         series,
         "share of the task push along e₁",
-        (3e-5, 1.0),
+        (1e-5, 1.0),
         True,
         True,
         alt,
@@ -355,7 +355,7 @@ rf"""
 
 - [The task push along e₁ grows (E1)](#the-task-push-along-e1-grows-e1): it rises {word(float(JUMP.min()))} to {word(float(JUMP.max()))} over the first 16 epochs, dips a little, then climbs to the end. The task gives e₁ about the share it gives any direction, and pushes states toward e₁ and away from it about equally.
 - [The anti share falls in two steps (E2)](#the-anti-share-falls-in-two-steps-e2): the anti term starts at a tenth to a third of the task push, depending on the slice, and is down to about a percent or less by epoch 16, while its weight has barely moved. From there, at its start weight it would keep its share to within about a factor of two; the easing lowers it a few times more at the embedding and slice 1, and by an order of magnitude at slice 4.
-- [How far the states lie along e₁ (E3)](#how-far-the-states-lie-along-e1-e3): the mean alignment of the states drops two to three times over the first 64 epochs and then holds, while the pull holds `difference` close to e₁ at slices 2 to 4; so the anti term has less to push on once the anchor has formed.
+- [How far the states lie along e₁ (E3)](#how-far-the-states-lie-along-e1-e3): the mean alignment of the states drops two to three times over the first 64 epochs and then holds, while the pull holds `difference` close to e₁ at slices 2 to 4; so once the anchor has formed, the anti term has only weakly aligned states of other ops left to push on.
 
 ## Scope and method
 
@@ -369,7 +369,7 @@ For each loss term we take the gradient with respect to the state at every slice
 
 The runs agree closely: in each figure the eight hairlines lie in a narrow band, so we describe the median and say where a run stands apart.
 
-The optimizer (AdamW) rescales each parameter by the size of its own recent gradients. So the absolute size of a gradient says little about the step it causes; the share of one term in the sum does, because the terms are added before the optimizer sees them. Hence the shares in E2.
+The optimizer (AdamW) rescales each parameter by the size of its own recent gradients. So the absolute size of a gradient says little about the step it causes; the share of one term in the sum does, because the terms are added before the optimizer sees them. So E2 compares shares.
 
 ## The measurements
 
@@ -436,7 +436,6 @@ These re-weighted series keep the states of the scheduled runs. A run trained on
 
 A flat mute removes a fixed fraction of the outward part, which stays at half the task push, so its share is fixed by how it is built. The faint mute of the mask-push experiment compounds over slices on the backward pass, so the dashed line is its share at one slice.
 
-From epoch 16 on, a flat anti term would also keep a roughly fixed share. The recipe departs from both by easing the anti weight.
 """
 
 # %%
@@ -468,7 +467,7 @@ In shares the picture turns over, because the task push grows: from epoch 16 on,
 
 So a weight that holds the anchor terms at a fixed share of the task push would behave, after the first few epochs, much like a flat anti weight. It would not reproduce the easing of the recipe, which lowers the share a few times at the shallow slices and by an order of magnitude at the deepest.
 
-Earlier work speaks to a flat anti weight: holding it up late costs removal (the late spill scout), and a flat anti weight loses grading (ex-2.1.11). If those findings hold here, a fixed share would cost the same.
+Earlier work speaks to a flat anti weight: holding it up late lowers removal (the late spill scout), and a flat anti weight loses grading (ex-2.1.11). If those findings hold here, a fixed share would have the same effects.
 
 The mute and the anti term also differ in what they act on. The mute scales the task gradient, so it acts wherever the task does, including on states far from e₁; the anti term acts in proportion to the alignment a state already has with e₁. Held flat, the two therefore follow different curves for reasons that have little to do with schedules, which may be why one works flat and the other does not.
 
@@ -489,7 +488,7 @@ r"""
 :   The recipe of record (`τ_ℓ fixed`) keeps the anchor on all eight runs at seeds 712 to 719, with no run near the spill criterion.
 
 [late spill scout](/docs/m2/late-spill-scout/report.py)
-:   Holding the anti weight at its epoch-64 level to the end lowers spill and costs removal on every seed.
+:   Holding the anti weight at its epoch-64 level to the end lowers spill and removal on every seed.
 
 [ex-2.1.11](/docs/m2/ex-2.1.11/report.py)
 :   The shape of the anti schedule matters: a flat anti hold or a flat peak loses grading.
