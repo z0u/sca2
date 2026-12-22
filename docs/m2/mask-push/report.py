@@ -77,6 +77,7 @@ SHOWN = {
     "push-out-mid-r2": "middle directional mute",
     "push-out-fainter-r2": "fainter directional mute",
     "push-out-faint-flat-r2": "flat faint directional mute",
+    "push-out-flat-light-r2": "lighter flat directional mute",
 }
 
 
@@ -100,6 +101,7 @@ UPDATE_HEAVIER = of_condition("update-out-heavier-r2")
 MID = of_condition("push-out-mid-r2")
 FAINTER = of_condition("push-out-fainter-r2")
 FAINT_FLAT = of_condition("push-out-faint-flat-r2")
+FLAT_LIGHTER = of_condition("push-out-flat-light-r2")
 
 # The controls of the anneal confirmation (no anchor, no mask, seeds 712 to 719), for the range of plain training.
 _AXES = fetch_optional(ac.AXES_REF) or {"runs": []}
@@ -198,11 +200,11 @@ r"""
 - [Writer decay and an update mute (E5)](#writer-decay-and-an-update-mute-e5): under a weak weight decay on the $e_1$ rows of the writers, spill ended below the unmuted runs in two runs of four and at about twice their level in the other two, with no difference on average; a lighter decay and a directional mute on the update, at two runs each, looked like the unmuted runs.
 - [A shade lighter and heavier (E6)](#a-shade-lighter-and-heavier-e6): the directional update mute at twice its E5 weight lowered spill below the unmuted runs in four runs of four, as far as the faint directional mute, and removed about as much of the op as without a mute; the other three variants did no better than unmuted.
 - [Between the light and the faint mute (E7)](#between-the-light-and-the-faint-mute-e7): at a weight between the two, the directional mute left spill at about none in all four runs and removed nearly as much of the op as the faint mute in three; the other ops lay near zero along $e_1$ at every position of slices 1 to 3, the cleanest picture of any condition.
-- [Fainter, and held flat (E8)](#fainter-and-held-flat-e8): the faint directional mute held at its early weight for the whole run, at every slice, kept spill within the D2.2 criterion in all four runs (the scheduled faint mute missed it in one), with removal a shade under that of the scheduled faint mute; a mute at a third of the faint weight did no better than no mute.
+- [Fainter, and held flat (E8)](#fainter-and-held-flat-e8): the faint directional mute held at its early weight for the whole run, at every slice, kept spill within the D2.2 criterion in all four runs (the scheduled faint mute missed it in one), with removal a shade under that of the scheduled faint mute; a mute at a third of the faint weight, or the flat one a touch lighter, did no better than no mute.
 
 ## Scope and method
 
-This is an exploratory study, with no preregistration and no gate. It has fifteen conditions at seeds 900 to 903, one run per seed, except that two of the three in E5 and two of the four in E6 ran at seeds 900 and 901 only. Half the `difference` contexts are labelled, and the draw of which ones is fixed for the whole run. No context of another op has a label.
+This is an exploratory study, with no preregistration and no gate. It has sixteen conditions at seeds 900 to 903, one run per seed, except that two of the three in E5 and two of the four in E6 and one in E8 ran at seeds 900 and 901 only. Half the `difference` contexts are labelled, and the draw of which ones is fixed for the whole run. No context of another op has a label.
 <!-- REVIEW: was "Half the contexts are labelled". The draw is taken over every context but a label counts only on a `difference` context (`drew = fixed_draw[line] & is_anchored` in sca.anchoring; n_labelled is about 21,400 of 42,891 `difference` contexts in the stored runs). So the mute reaches every context of the six other ops and half of the `difference` ones. Verify: `n_labelled` and `n_anchored` in the results ref. -->
 
 Every run starts from the best condition of the [masking scout](/docs/m2/masking-scout/report.py) with no oracle: a backprop mask on slices 1 to 3, whose focus follows $|\alpha|$ over positions and slices and is sharp by epoch 100, with the mask strength ramped in over 40 epochs and held to the end, the embedding table held off $e_1$, and no anchor terms. We call those runs _unmuted_; they are the scout runs, reused. The other conditions add a mute, and each E section gives its schedule and weight.
@@ -996,7 +998,7 @@ _e8_alt = """
 """
 _e8_caption = f"""
     **The faint directional mute, a fainter one, and the faint one held flat, at the end of training, beside the
-    unmuted runs.** Columns as in the table of E1. {spread_key("runs")}
+    unmuted runs.** Columns as in the table of E1; the lighter flat mute ran at two seeds. {spread_key("runs")}
 """
 _e8_sites_alt = """
     At slices 1 to 3 under the flat faint mute, difference lies along e1 at the answers and the other ops lie low
@@ -1022,7 +1024,12 @@ _e8_sites_alt = """
 # 0.31 at both operands for both). The slice 1 exception at seed 901 was added as in E7 (other ops 0.09, `difference`
 # 0.10 at the answers). Verify: the gap and the edited `difference` curve at epochs 100 to 400 for FAINT, FAINT_FLAT,
 # MID and FAINTER; mean |alpha| by role at the last epoch.
-if not (len(FAINTER) == 4 and len(FAINT_FLAT) == 4 and all(lab in G for lab in FAINTER + FAINT_FLAT)):
+if not (
+    len(FAINTER) == 4
+    and len(FAINT_FLAT) == 4
+    and len(FLAT_LIGHTER) == 2
+    and all(lab in G for lab in FAINTER + FAINT_FLAT + FLAT_LIGHTER)
+):
     stop("Results to come.")
 
 rf"""
@@ -1036,7 +1043,9 @@ The flat faint mute kept spill within the D2.2 criterion in all four runs, as th
 
 The fainter mute did not help (table below). At seed 900 it removed as much as without a mute with little spill, but at the other three seeds spill was at or above the unmuted level.
 
-{end_table(NO_PUSH + FAINT + FAINTER + FAINT_FLAT, _e8_caption)}
+A touch lighter, at 0.0035 held flat (the _lighter flat_ mute, two seeds), spill came back to the unmuted level and removal with it, so we did not extend it. Between this weight and the flat faint one, the mute goes from doing little to keeping spill within the criterion, as it did between the fainter and the faint mute on the scheduled form.
+
+{end_table(NO_PUSH + FAINT + FAINTER + FAINT_FLAT + FLAT_LIGHTER, _e8_caption)}
 
 {sites_draw(sites_data(NO_PUSH + FAINT + FAINTER + FAINT_FLAT), _e8_sites_alt, "e8")}
 
