@@ -2404,7 +2404,7 @@ Does the latch of E12 need a strong mask while the focus is still soft? In the k
 Focused mask over slices, ramped
 :   The mask of E12 with the focus over positions and slices together, times the ramp. The focus is sharp, over positions and over slices, by epoch 40. Four runs, at seeds 900 to 903, with checkpoints.
 
-Control
+Control at seeds 902 and 903
 :   Plain training with no mask and no anchor term in the loss, on the same batches, at seeds 902 and 903. These are controls like the eight stored ones, at the seeds of interest. They show what the token embeddings do there when nothing is routed.
 
 {edit_curves_figure(E13, "e13", _e13_lead, by=lambda lab: "seeds 900 and 901" if lab in _e13_ok else "seeds 902 and 903", brief=True)}
