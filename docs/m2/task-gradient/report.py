@@ -182,7 +182,7 @@ def slice_draw(name: str, series: list[dict], ylabel: str, ylim: tuple[float, fl
                 ax.set_yscale("log")
             ax.set_ylim(*ylim)
             ax.tick_params(labelsize=6)
-            ax.text(0.005, 0.92, f"slice {SLICE_NAMES[s]}", transform=ax.transAxes, ha="left", va="top", fontsize=6.5)
+            ax.text(0.995, 0.92, f"slice {SLICE_NAMES[s]}", transform=ax.transAxes, ha="right", va="top", fontsize=6.5)
         axes[N_SLICES // 2].set_ylabel(ylabel, fontsize=7)
         xlim = (-4, 404)
         if with_strips:
@@ -241,7 +241,7 @@ def share_figure() -> str:
             "y": FLAT_SHARE.tolist(),
             "ink": FLAT_INK,
             "marker": "",
-            "label": "anti, held at its start weight",
+            "label": "anti, re-weighted to its start weight",
             "ls": ":",
         },  # fmt: skip
         {"x": EPOCHS, "y": PULL_SHARE.tolist(), "ink": PULL_INK, "marker": "^", "label": "pull, as scheduled"},
@@ -267,7 +267,7 @@ def share_figure() -> str:
         "task-gradient-shares",
         series,
         "share of the task push along e₁",
-        (1e-4, 1.0),
+        (3e-5, 1.0),
         True,
         True,
         alt,
@@ -300,7 +300,7 @@ def alpha_draw(name: str, alt_text: str, caption: str) -> str:
             handles.setdefault("training batches, mean over positions", h)
             ax.set_ylim(0, 1)
             ax.tick_params(labelsize=6)
-            ax.text(0.005, 0.92, f"slice {SLICE_NAMES[s]}", transform=ax.transAxes, ha="left", va="top", fontsize=6.5)
+            ax.text(0.995, 0.92, f"slice {SLICE_NAMES[s]}", transform=ax.transAxes, ha="right", va="top", fontsize=6.5)
         axes[N_SLICES // 2].set_ylabel("|α|", fontsize=7)
         axes[-1].set_xlabel("epoch", fontsize=7)
         axes[-1].set_xlim(-4, 404)
