@@ -2588,6 +2588,9 @@ _e15_caption = f"""
 # withdrawn. The signed focus, in its four runs at the answers, had removal of 0.84 to 0.92 at a spill of 0.04 to 0.09;
 # the focus on |α| had 0.84 to 0.92 at 0.01 to 0.15 in its three. So the gain is in how often it finds the answers.
 # Verify: the rows with "answer" in the first table of this section.
+# REVIEW: the alignment at the answers was said to separate by op after epoch 32 at seed 902 under the focus on |α|. It
+# never does there: it stays within about 0.05 of that in the other contexts, on both sides, to epoch 400. It does under
+# the focus sharp by 100. Verify: `alpha_anchored` against `alpha_other` at the example answers, slices 2 and 3.
 # REVIEW: the spill of 0.32 at seed 902 was called the highest of "any other run with the table off the axis". A run of
 # E16 has 0.36 (ramp 100, seed 902), so the comparison now stops at this section.
 rf"""
@@ -2629,7 +2632,7 @@ The four runs got to their masks by different routes. By epoch 16 the mask alrea
 
 An early lead says nothing about the op. At epoch 8 the states that lead do so equally in `difference` contexts and in the others. At seed 902 the first operand had an alignment of {num(_role_alpha(_abs_miss[0], 8, 0))} at slice 3 in `difference` contexts and {num(_role_alpha(_abs_miss[0], 8, 0, "alpha_other"))} in the rest, and the answers {num(_role_alpha(_abs_miss[0], 8, 4))} and {num(_role_alpha(_abs_miss[0], 8, 4, "alpha_other"))}.
 
-Under the mask, the alignment at the answers became larger in `difference` contexts than in the others. That happened between epochs 12 and 32 in the three runs where the mask reached the answers, and after epoch 32 at seed 902, which learns the op late. With no mask the difference stays small, so the mask seems to write most of it. A focus that sharpens before then settles on a lean that the first epochs left by chance.
+Under the mask, the alignment at the answers became larger in `difference` contexts than in the others. That happened between epochs 12 and 32 in the three runs where the mask reached the answers. At seed 902, where it stayed at the operands, the two stayed level. With no mask the difference stays small, so the mask seems to write most of it. A focus that sharpens before then settles on a lean that the first epochs left by chance.
 
 At seed {RUNS[_abs_miss[0]]["model_seed"]}, where the mask stayed at the operands, the answers ended with almost no alignment, and the operands were aligned with $-e_1$. The edit removed {num(G[_abs_miss[0]]["removal"])} of `difference` net of a baseline of {num(G[_abs_miss[0]]["baseline"])}, the highest of this section (the other runs have {span(G[lab]["baseline"] for lab in E15 if lab != _abs_miss[0])}). It cost the other ops more than in any other run of E14 or this section (spill of {num(G[_abs_miss[0]]["spill"])}). Through epoch 200 the edit removed only a third to a half of `difference`; it removed nearly all of it only in the last 100 epochs, and its cost to the other ops grew over the same stretch.
 
