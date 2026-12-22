@@ -675,3 +675,42 @@ def test_an_update_mute_at_zero_weight_and_a_decay_at_zero_weight_are_the_plain_
         _, other, task1 = reader_step(spec, np.zeros((2, 32)))
         np.testing.assert_allclose(float(task0), float(task1), rtol=1e-5)
         leaves_close(other, plain, atol=1e-5)
+
+
+def _grads_of(m, x, masks, block_local):
+    def loss(p):
+        _, logits = stream_and_logits_routed(p, x, masks, None, block_local)
+        return jnp.sum(logits**2)
+
+    return eqx.filter_grad(loss)(m)
+
+
+def test_a_block_local_forward_is_the_model_forward():
+    m = model()
+    x = jr.randint(jr.key(1), (2, 12), 4, 30)
+    ones = jnp.ones((len(m.transformer.blocks) + 1, 2, 12, model_config().n_embd))
+    states, logits = stream_and_logits_routed(m, x, ones * 0.3, None, True)
+    assert jnp.array_equal(states, m.residual_stream(x))
+    assert jnp.array_equal(logits, stream_and_logits_routed(m, x, ones)[1])
+
+
+def test_block_local_masks_of_ones_give_the_plain_gradient():
+    m = model()
+    x = jr.randint(jr.key(1), (2, 12), 4, 30)
+    ones = jnp.ones((len(m.transformer.blocks) + 1, 2, 12, model_config().n_embd))
+    leaves_close(_grads_of(m, x, ones, True), _grads_of(m, x, ones, False), atol=1e-5)
+
+
+def test_a_block_local_mask_stops_only_the_block_that_writes_its_slice():
+    m = model()
+    x = jr.randint(jr.key(1), (2, 12), 4, 30)
+    ones = jnp.ones((len(m.transformer.blocks) + 1, 2, 12, model_config().n_embd))
+    masks = ones.at[2].set(0.0)  # slice 2, written by block 1
+    local, plain = _grads_of(m, x, masks, True), _grads_of(m, x, ones, False)
+    backprop = _grads_of(m, x, masks, False)
+    blocks = lambda g: g.transformer.blocks  # noqa: E731
+    assert all(jnp.all(a == 0) for a in jax.tree.leaves(eqx.filter(blocks(local)[1], eqx.is_inexact_array)))
+    # The blocks before it learn as with no mask; on the backprop they learn nothing either.
+    leaves_close(blocks(local)[0], blocks(plain)[0], atol=1e-5)
+    leaves_close(blocks(local)[2], blocks(plain)[2], atol=1e-5)
+    assert all(jnp.all(a == 0) for a in jax.tree.leaves(eqx.filter(blocks(backprop)[0], eqx.is_inexact_array)))
