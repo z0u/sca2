@@ -1109,7 +1109,7 @@ Two seeds also can't tell a run that ends low from one that places the op slowly
 r"""
 ## Why the mask leaves the readers free
 
-The low-runs report found that in the low runs of the anchor, the readers of the op take more of their evidence from off the axis. We hoped that routing would put pressure on those readers. A backprop mask does not, because of where it sits.
+The low-runs report found that in the low runs of the anchor, the readers of the op take more of their evidence from off the axis. We hoped that routing would put pressure on those readers. A backprop mask does not, because of where the mask is.
 
 Think of one slice of the stream as a ribbon cable between two blocks, with one wire per component of the state. The block before it writes the state onto the cable, and the block after it reads the state from the cable. The mask is on the cable.
 
