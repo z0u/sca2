@@ -76,6 +76,12 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # The directional mute between the light and the faint one: 0.015 early, three times the faint weight.
     "push-out-mid-r2": ms.CONDITIONS[BASE]
     | {"push_scale": PUSH_SCALE * 0.03, "push_unlabelled": True, "push_outward": True},
+    # The directional mute at a third of the faint weight: 0.0015 early.
+    "push-out-fainter-r2": ms.CONDITIONS[BASE]
+    | {"push_scale": PUSH_SCALE * 0.003, "push_unlabelled": True, "push_outward": True},
+    # The faint directional mute held at its early weight, 0.005, at every slice for the whole run: no easing over
+    # training and no falloff with depth.
+    "push-out-faint-flat-r2": ms.CONDITIONS[BASE] | {"push": 0.005, "push_unlabelled": True, "push_outward": True},
     # A shade either side of the light decay and of the update mute: half and twice the weight.
     "decay-lighter-r2": ms.CONDITIONS[BASE] | {"push_scale": 0.02, "writer_decay": True},
     "decay-heavier-r2": ms.CONDITIONS[BASE] | {"push_scale": 0.08, "writer_decay": True},
@@ -99,6 +105,7 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step7": tuple((c, s) for c in ("decay-lighter-r2", "update-out-heavier-r2") for s in SEEDS[2:]),
     "step8": tuple(("push-out-mid-r2", s) for s in SEEDS[:2]),
     "step9": tuple(("push-out-mid-r2", s) for s in SEEDS[2:]),
+    "step10": tuple((c, s) for c in ("push-out-fainter-r2", "push-out-faint-flat-r2") for s in SEEDS[:2]),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -235,7 +242,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step9"
+STAGE = "step10"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
