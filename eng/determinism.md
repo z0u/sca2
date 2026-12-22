@@ -18,11 +18,11 @@ Two tasks with the same code and the same inputs should produce the same result.
 
 The baseline's three final losses were 4.147422, 4.147426, 4.147430 — a drift in the sixth significant figure, which is invisible in a plot and total for a hash. All four deterministic settings landed on the *same* digest (`6d18d792…`), so there's one canonical answer they agree on rather than four flavours of stable.
 
-One replica per batch runs 1.6–1.7× slower than its siblings, in the deterministic rows only. It was the middle replica three times running and then the first one, so it reads as an unlucky container rather than anything about the flags — but it does mean a run's slowest cell isn't well predicted by its fastest. The cost figure to plan around is the fast replicas: **~1.7×** (29s → 48s) on a cell this size.
+One replica per batch runs 1.6–1.7× slower than its siblings, in the deterministic rows only. It was the middle replica three times running and then the first one, so it reads as an unlucky container rather than anything about the flags — but it does mean a sweep's slowest task isn't well predicted by its fastest. The cost figure to plan around is the fast replicas: **~1.7×** (29s → 48s) on a run this size.
 
 ### Re-measured at full loop length (2026-09-27)
 
-The table above is 150 steps, so it is mostly startup and compilation. A second probe ran ex-2.2.14's real `train_one` for 30 epochs (2,970 steps), two single-use containers per cell, jax 0.11.0, timing the steady-state step after the first 200 steps:
+The table above is 150 steps, so it is mostly startup and compilation. A second probe ran ex-2.2.14's real `train_one` for 30 epochs (2,970 steps), two single-use containers per condition, jax 0.11.0, timing the steady-state step after the first 200 steps:
 
 | GPU | flags | ms / step | first step (compile) | task wall |
 | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@ The table above is 150 steps, so it is mostly startup and compilation. A second 
 
 At this length the flags cost about three seconds of compilation and nothing measurable per step: the two settings overlap within container-to-container spread. The 1.7× above does not carry over to a full run, so it is not a reason to turn the flags off.
 
-The same probe shows what the flags buy. Both deterministic replicas of each cell finished bit-identical, while the two nondeterministic L4 replicas ended at `m_line` 0.867 and 0.888, and the T4 pair at 0.856 and 0.875. Drift in the sixth significant figure at 150 steps grows to the second decimal of a headline metric by 3,000 steps.
+The same probe shows what the flags buy. Both deterministic replicas of each condition finished bit-identical, while the two nondeterministic L4 replicas ended at `m_line` 0.867 and 0.888, and the T4 pair at 0.856 and 0.875. Drift in the sixth significant figure at 150 steps grows to the second decimal of a headline metric by 3,000 steps.
 
 It also answers the open question below about GPU models: the deterministic runs agree within a device class and differ across them (`m_line` 0.866 on L4, 0.866 on T4, 0.845 on A10, 0.857 on L40S, one seed throughout). Moving a role to another GPU is a numerics change in the same sense as a jax upgrade.
 

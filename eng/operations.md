@@ -14,7 +14,7 @@ Modal can pin containers to a region, and `mini` exposes it three ways (`--regio
 
 The case for pinning got weaker once the per-step cost above moved off the task's thread. What's left is per-checkpoint and per-artifact traffic, and those pay for distance differently: a Volume write is buffered and committed in bulk against an eventually-consistent Volume, so it costs one transfer per commit rather than a round-trip per write. Cold Volume *reads* fetch on open and are the most plausible remaining case — but neither has been measured, unlike the `Dict` path. Ex-2.1.5's roles still pin, inherited from the run where placement did bite.
 
-So: measure first. `env.region` is on every task record, and `status --brief` flags a cell running far behind its siblings. Revisit the default if a checkpoint-heavy run ever shows the same ordered-by-distance throughput spread.
+So: measure first. `env.region` is on every task record, and `status --brief` flags a task running far behind its siblings. Revisit the default if a checkpoint-heavy run ever shows the same ordered-by-distance throughput spread.
 
 ## Progress transport: a queue only where there's a consumer
 
