@@ -174,6 +174,13 @@ _JS = r"""
     Object.assign(s.style, { top: `anchor(${name} top)`, bottom: `anchor(${name} bottom)`, height: 'auto' });
     main.appendChild(s);
   };
+  // A positioned element inside the block (the stacked bounds of a spread) would be the bar's containing block,
+  // and would hold the bar beside the word as a stray block, so the bar goes just after the outermost one instead.
+  const positioned = (from, block) => {
+    let out = null;
+    for (let e = from; e && e !== block; e = e.parentElement) if (getComputedStyle(e).position !== 'static') out = e;
+    return out;
+  };
   for (const [b, words] of marked) {
     const row = H[b].b.closest('tr');
     if (row) { span(row); continue; }
@@ -181,7 +188,9 @@ _JS = r"""
       const t = H[b].tk[k];
       // The bar goes just inside the word (after its first character, or inside an inline atom),
       // where its static position is the word's line: before the word, at a line break, it is the line above.
-      if (t.atom && t.atom.matches('img,svg')) span(t.atom);
+      const box = t.atom?.matches('img,svg') ? null : positioned(t.atom ?? t.node.parentElement, H[b].b);
+      if (box) { if (!box.nextSibling?.matches?.('.rv')) box.after(bar()); }
+      else if (t.atom && t.atom.matches('img,svg')) span(t.atom);
       else if (t.atom) t.atom.prepend(bar());
       else { const w = t.node.splitText(t.off); w.splitText(1); w.after(bar()); }
     }
