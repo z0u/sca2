@@ -794,4 +794,12 @@ D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in e
 
     <!-- mini:figures ./m2/masking-scout/report.py -->
 
+- [A push for the focused mask: keeping other ops off e₁](./m2/mask-push/report.py)
+
+    A push that turns down the gradient through e₁ on contexts with no label, beside the best focused mask of the masking scout. Turned down both ways, every state gained a shared component along e₁ and the edit broke every op. Turned down only where it pointed away from zero, the states stayed off e₁ before the last slice and the model ended lower; the edit took a third of the op in two runs of four.
+
+    <span class="tags">`exploratory` `in-context` `labels`</span>
+
+    <!-- mini:figures ./m2/mask-push/report.py -->
+
 </details>
