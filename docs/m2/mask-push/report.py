@@ -975,7 +975,7 @@ Spill fell to about none in all four runs, as under the light mute, and removal 
 
 {sites_draw(sites_data(NO_PUSH + FAINT + MID + OUT_LIGHT), _e7_sites_alt, "e7")}
 
-At slices 1 to 3 the middle mute gives the cleanest picture of any condition here: `difference` lies along $e_1$ at the answers and almost nowhere else, and the other ops lie near zero at every position, the answers included, where under the faint mute they still lie part of the way along the axis. Under the light mute `difference` lies less far again. So the weight moves the other ops off the axis sooner than it moves the op, and the middle weight sits near where the other ops are gone and the op is mostly kept. The middle condition was chosen after the other two had been read, and four runs are few, so this is a lead like the others.
+At slices 1 to 3 the middle mute gives the cleanest picture of any condition here: `difference` lies along $e_1$ at the answers and almost nowhere else, and the other ops lie near zero at every position, the answers included, where under the faint mute they still lie part of the way along the axis. Under the light mute `difference` lies less far again. So the weight moves the other ops off the axis sooner than it moves the op, and at the middle weight the other ops are gone while the op is mostly kept. The middle condition was chosen after the other two had been read, and four runs are few, so this is a lead like the others.
 """
 
 # %%
