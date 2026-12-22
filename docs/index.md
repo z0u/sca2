@@ -794,4 +794,12 @@ D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in e
 
     <!-- mini:figures ./m2/masking-scout/report.py -->
 
+- [How the task gradient along e₁ changes over training](./m2/task-gradient/report.py)
+
+    A check, on the stored runs of the recipe of record, of whether the anti schedule falls together with the gradient the task sends along e₁. It does not: the task push grows over training, and the share of the anti term falls from the first epochs on, mostly because the states leave e₁ and the task push grows.
+
+    <span class="tags">`exploratory` `in-context` `re-analysis`</span>
+
+    <!-- mini:figures ./m2/task-gradient/report.py -->
+
 </details>
