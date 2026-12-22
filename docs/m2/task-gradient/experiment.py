@@ -177,7 +177,7 @@ def gradients_one(config, anchor: dict, anti: dict, anchor_slices, anti_slices, 
             repelled = _take_slices(states, anti_sel)
             anti_ = anti_subspace_term(repelled, live, spec_a.axes)
             # As the training step weights it: the per-slice weights inside the term, so the gradient a slice gets
-            # from the slices above carries their weights.
+            # from the slices above has their weights.
             weighted = anti_subspace_term(repelled, live, spec_a.axes, slice_w=anti_w)
             return jnp.stack([task, pull, anti_, weighted]), states
 
