@@ -81,12 +81,16 @@ def stream_and_logits_routed(
     idx: Int[Array, "B T"],
     masks: Float[Array, "L1 B T C"],
     outward: Float[Array, "L1 B T C"] | None = None,
+    block_local: bool = False,
 ) -> tuple[Float[Array, "L1 B T C"], Float[Array, "B T V"]]:
     """`NGPT.stream_and_logits` with a gradient mask on the state at every slice (`route_gradient`).
 
     The forward pass is the same as the model's own, value for value: the masks act only on the way back. A mask of
     ones everywhere is the plain gradient. *outward*, when given, scales only the components of the gradient that
     point away from zero (`mute_outward`), after *masks*.
+
+    Under *block_local* the masks at slice *i + 1* reach only the parameters of block *i*, the block that writes
+    that slice, and the gradient passed back to the block's input is plain (`RouteSpec.block_local`).
     """
 
     def route(h, i):
@@ -99,9 +103,21 @@ def stream_and_logits_routed(
     allowed = model.attention_mask(idx)
     run_block = eqx.filter_checkpoint(lambda block, h: block(h, enc, allowed))
     for i, block in enumerate(model.transformer.blocks):
-        x = route(run_block(block, x), i + 1)
+        if block_local:
+            # Two copies of the block: one reaches the parameters through the masks, the other reaches the input
+            # with the plain gradient. The second adds exactly zero in the forward pass.
+            to_params = route(run_block(block, jax.lax.stop_gradient(x)), i + 1)
+            to_input = run_block(_stop_params(block), x)
+            x = to_params + (to_input - jax.lax.stop_gradient(to_input))
+        else:
+            x = route(run_block(block, x), i + 1)
         states.append(x)
     return jnp.stack(states), (x @ model.transformer.readout.T) * model.s_z()
+
+
+def _stop_params(module: PyTree) -> PyTree:
+    """*module* with no gradient reaching its arrays."""
+    return jax.tree.map(lambda a: jax.lax.stop_gradient(a) if eqx.is_inexact_array(a) else a, module)
 
 
 @dataclass(frozen=True)
@@ -178,6 +194,12 @@ class RouteSpec:
     contexts with no label (`labelled == 0`) is taken apart from that of the labelled ones, and on the e₁ rows of
     the output projections of block *b* its part that would move a weight away from zero (`g · w < 0`) is scaled
     by `1 − push[b + 1]`. The labelled contexts and every other weight keep their whole gradient."""
+    block_local: bool = False
+    """Whether the masks act on each block's own update alone: the masks at slice *i + 1* (the pull mask, and the
+    push or its outward form) scale the gradient that reaches the parameters of block *i*, which writes that slice,
+    and the gradient passed back to earlier blocks is plain. The masks then act once on each block, where on the
+    backprop the mask at a slice reaches every block before it, compounding with depth. The embedding table keeps
+    the mask at slice 0 as before. It costs a second forward pass of each block."""
     anti_term: bool = False
     reader_mask: bool = False
 
@@ -346,7 +368,7 @@ def _join_two_part(g_rest: PyTree, g_lab: PyTree, model: NGPT, spec: RouteSpec, 
     return jax.tree.map(lambda a, b, k: a + b * k, g_rest, g_lab, reader_keep(model, spec))
 
 
-def _two_part_grads(model: NGPT, x, y, lab, masks, outward, terms) -> tuple:
+def _two_part_grads(model: NGPT, x, y, lab, masks, outward, terms, block_local: bool = False) -> tuple:
     """The gradients of the task loss on the positions weighted by *lab* and on the rest (with the *terms* on the
     states), from one forward pass; also the task loss and the states.
     """
@@ -356,7 +378,7 @@ def _two_part_grads(model: NGPT, x, y, lab, masks, outward, terms) -> tuple:
     lab = lab * scored
 
     def parts(p):
-        states, logits = stream_and_logits_routed(eqx.combine(p, static), x, masks, outward)
+        states, logits = stream_and_logits_routed(eqx.combine(p, static), x, masks, outward, block_local)
         losses = _per_token_ce(logits, y)
         extra = terms(states)
         return (jnp.sum(losses * (scored - lab)) / n + extra, jnp.sum(losses * lab) / n), (states, extra)
@@ -450,7 +472,7 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
             return loss
 
         def loss_fn(m):
-            states, logits = stream_and_logits_routed(m, x, masks, outward)
+            states, logits = stream_and_logits_routed(m, x, masks, outward, spec.block_local)
             task = cross_entropy(logits, y)
             return task + terms(states), (task, states)
 
@@ -460,7 +482,7 @@ def make_routed_train_step(  # noqa: C901 — one step with the options of the m
             # labelled part is kept off the readers' other input columns; under `update_mute` the rest is muted on
             # the writers.
             lab = (labelled > 0).astype(jnp.float32) if spec.update_mute else labelled
-            g_rest, g_lab, task, states = _two_part_grads(model, x, y, lab, masks, outward, terms)
+            g_rest, g_lab, task, states = _two_part_grads(model, x, y, lab, masks, outward, terms, spec.block_local)
             grads = _join_two_part(g_rest, g_lab, model, spec, push_v)
         else:
             (_, (task, states)), grads = eqx.filter_value_and_grad(loss_fn, has_aux=True)(model)
