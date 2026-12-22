@@ -989,10 +989,10 @@ At slices 1 to 3 the middle mute gives the cleanest picture of any condition her
 
 _e8_alt = """
     Under the flat faint mute the edited curve of the other ops lies on the trained one for the whole run in all four
-    runs, while in two runs under the scheduled faint mute and in all four under the fainter one the two separate
-    late in training; the edited curve of difference creeps up a little over the last part of training in all four
-    runs under the flat mute, and in two under the faint one. A grid of line charts over 400 epochs, one column per condition, with the schedules and mute
-    weights underneath.
+    runs, while the two separate late in training in two runs under the scheduled faint mute, and from about
+    epoch 150 under the fainter one; the edited curve of difference creeps up a little over the last part of training
+    in all four runs under the flat mute, and in two under the faint one. A grid of line charts over 400 epochs, one
+    column per condition, with the schedules and mute weights underneath.
 """
 _e8_caption = f"""
     **The faint directional mute, a fainter one, and the faint one held flat, at the end of training, beside the
@@ -1028,13 +1028,13 @@ if not (len(FAINTER) == 4 and len(FAINT_FLAT) == 4 and all(lab in G for lab in F
 rf"""
 ## Fainter, and held flat (E8)
 
-Two more ways to tune the faint directional mute of E4. If some placement on $e_1$ by the other ops is harmless, a mute fainter still might keep its gain in spill and give back the small loss in removal; we ran it at 0.0015 early, a third of the faint weight (the _fainter_ directional mute). And in two of the four runs under the faint mute, the edit took more of the other ops and left more of `difference` as the last part of training went on, while the mute eased on the schedule of the anti term, falling with depth after about epoch 100. So we also held the faint mute at its early weight, 0.005, at every slice for the whole run (the _flat_ faint mute). Both ran at seeds 900 and 901 first, then at 902 and 903; both were chosen after E7 had been read.
+If some placement on $e_1$ by the other ops is harmless, a mute fainter still than the faint directional mute of E4 might keep its gain in spill and give back the small loss in removal; we ran it at 0.0015 early, a third of the faint weight (the _fainter_ directional mute). And in two of the four runs under the faint mute, the edit took more of the other ops and left more of `difference` as the last part of training went on, while the mute eased on the schedule of the anti term, falling with depth after about epoch 100. So we also held the faint mute at its early weight, 0.005, at every slice for the whole run (the _flat_ faint mute). Both ran at seeds 900 and 901 first, then at 902 and 903; both were chosen after E7 had been read.
 
 {curves_draw(curves_data(NO_PUSH + FAINT + FAINTER + FAINT_FLAT), "e8", _e8_alt, "with the faint directional mute, a fainter one, and the faint one held flat")}
 
 The flat faint mute kept spill within the D2.2 criterion in all four runs, as the middle mute of E7 did, and removed nearly as much of `difference` as the scheduled faint mute, a shade less in three runs of four, with no run as low as the low run of the middle mute. The edited curve of the other ops stayed on the trained one to the end, where under the scheduled faint mute it parted from it in the last part of training in two runs of four, clearly at seed 901 and a little at seed 903. The edited curve of `difference` still crept up over the last part, in all four runs, so removal kept falling a little there. Under the scheduled faint mute it crept up in the same two runs only, under the middle mute in all four, and under the fainter mute and without a mute it rose little or not at all. Learning was as without the mute, and the runs were no more fragile to an edit along any axis.
 
-The fainter mute did not help. At seed 900 it removed as much as without a mute with little spill, but at the other three seeds spill was at or above the unmuted level.
+The fainter mute did not help (table below). At seed 900 it removed as much as without a mute with little spill, but at the other three seeds spill was at or above the unmuted level.
 
 {end_table(NO_PUSH + FAINT + FAINTER + FAINT_FLAT, _e8_caption)}
 
@@ -1084,7 +1084,7 @@ Of the mutes on the backprop, the directional one at light weights came closest 
 
 Weight decay also pulls toward zero and needs no labels, so we tried a weak decay on the $e_1$ rows of the writers (E5, E6). It acts on the weights on every step, whatever the contexts teach, where the directional mute pulls the states only through the task gradient of the unlabelled contexts. It did not match the mute at any of four weights: at each, at least one run ended with spill well above the unmuted runs, and only at the heaviest did any run end below them. So at these weights the simpler mechanism is not a substitute.
 
-The directional mute on the update (E6) acts on the $e_1$ rows of each writer once, where the mute on the backprop acts at every slice. At twice its E5 weight it came as close as the faint directional mute on the backprop on spill, and kept the removal of the unmuted runs. But the faint and middle mutes on the backprop look more like what we meant the mute to do: at slices 1 to 3 they leave almost nothing on the axis away from the answers, and under the middle mute the other ops lie near zero at the answers too, while under the update mute, in two runs, the other ops still lie along $e_1$ at the second operand. On removal the update mute is ahead; on where the states lie, the backprop mutes are, and with four runs each we cannot yet say which matters more for a selective edit. Under the middle mute spill is already about none in every run, so on spill a different weight on the backprop has little room to do better; the gain left there is the removal lost in one run. The flat schedule of E8 gave nearly the same spill without that low run, so the schedule may matter as well as the weight, though that is one run, at a seed that has been unusual elsewhere, and the flat mute is also heavier late in training than the scheduled faint one; a mechanism that acts on particular positions might recover the rest of the removal.
+The directional mute on the update (E6) acts on the $e_1$ rows of each writer once, where the mute on the backprop acts at every slice. At twice its E5 weight it came as close as the faint directional mute on the backprop on spill, and kept the removal of the unmuted runs. But the faint and middle mutes on the backprop look more like what we meant the mute to do: at slices 1 to 3 they leave almost nothing on the axis away from the answers, and under the middle mute the other ops lie near zero at the answers too, while under the update mute, in two runs, the other ops still lie along $e_1$ at the second operand. On removal the update mute is ahead; on where the states lie, the backprop mutes are, and with four runs each we cannot yet say which matters more for a selective edit. Under the middle mute spill is already about none in every run, so on spill a different weight on the backprop has little room to do better; the gain left there is the removal lost in one run. A mechanism that acts on particular positions might recover it.
 
 These results come from four runs per condition (two for four of the variants in E5 and E6), at one label rate, and with the schedule of the anti term except in E8. The effects of the strong mutes on alignment and spill are large and the same in every run, so we are fairly sure of their direction. The trade under the faint, middle and flat faint mutes, a little less removal for less spill, is small on both sides; the gain under the heavier update mute is about as small. Both need more seeds before anything rests on them.
 
