@@ -794,9 +794,17 @@ D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in e
 
     <!-- mini:figures ./m2/masking-scout/report.py -->
 
+- [A push for the focused mask: keeping other ops off e₁](./m2/mask-push/report.py)
+
+    A push that turns down the gradient through e₁ on contexts with no label, beside the best focused mask of the masking scout. Turned down both ways, every state gained a shared component along e₁ and the edit broke every op. Turned down only where it pointed away from zero, the states stayed off e₁ before the last slice and the model ended lower; the edit took a third of the op in two runs of four.
+
+    <span class="tags">`exploratory` `in-context` `labels`</span>
+
+    <!-- mini:figures ./m2/mask-push/report.py -->
+
 - [How the task gradient along e₁ changes over training](./m2/task-gradient/report.py)
 
-    A check, on the stored runs of the recipe of record, of whether the anti schedule falls together with the gradient the task sends along e₁. It does not: the task push grows over training, and the share of the anti term falls from the first epochs on, mostly because the states leave e₁ and the task push grows.
+    A check, on the stored runs of the recipe of record, of whether the anti schedule falls together with the gradient the task sends along e₁. It does not: the task push grows over training. After the first epochs an anti term on a flat weight would keep a roughly fixed share of it, so a weight tied to the task gradient would act much like a flat anti weight; the recipe lowers the share by easing the weight, most at the deep slices.
 
     <span class="tags">`in-context` `anchoring` `reanalysis` `schedules`</span>
 

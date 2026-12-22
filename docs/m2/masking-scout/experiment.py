@@ -286,6 +286,10 @@ def method_of(c: dict[str, Any]):
             shield_embedding=c.get("shield", False),
             clean_embedding=c.get("clean", False),
             focus_abs=c.get("abs", False),
+            push_unlabelled=c.get("push_unlabelled", False),
+            push_outward=c.get("push_outward", False),
+            writer_decay=c.get("writer_decay", False),
+            update_mute=c.get("update_mute", False),
             anti_term=c.get("anti_term", False),
             reader_mask=c.get("readers", False),
             scheduled_focus="tau_start" in c,
@@ -377,8 +381,10 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
     anchor_kw: dict[str, Any] = dict(anchor)
     if condition.get("flat"):
         anchor_kw["shape"] = "flat"  # the pull mask at full strength for the whole run
-    if condition.get("hold"):
-        anchor_kw["floor"] = 1.0  # no anneal over the last epochs, as the recipe of record since the cooldown test
+    anti_kw: dict[str, Any] = dict(anti)
+    if condition.get("hold"):  # no anneal over the last epochs, as the recipe of record since the cooldown test
+        anchor_kw["floor"] = 1.0
+        anti_kw["floor"] = 1.0
     if "ramp" in condition:  # the mask strength takes this many epochs to ramp in, in place of the usual warmup
         anchor_kw["warmup_epochs"] = condition["ramp"]
     if "mask_from" in condition:  # the mask waits: its ramp starts at this epoch and takes as long as the usual one
@@ -398,7 +404,7 @@ def train_one(config, condition: dict, anchor: dict, anti: dict, corpus, labels,
         checkpoint_dir=workdir,
         anchor=None if condition.get("no_mask") else AnchorSpec(**anchor_kw),
         pull=AnchorSpec(**anchor) if condition.get("pull_term") else None,
-        anti=AntiSpec(**anti),
+        anti=AntiSpec(**anti_kw),
         push_scale=condition.get("push_scale", 1.0),
         push_const=condition.get("push"),
         retain=retain,
