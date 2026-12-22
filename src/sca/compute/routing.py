@@ -82,7 +82,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     anchor: AnchorSpec | None = None,
     anti: AntiSpec | None = None,
     push_scale: float = 1.0,
-    push_const: float | None = None,
+    push_const: float | tuple[float, ...] | None = None,
     pull: AnchorSpec | None = None,
     retain: np.ndarray | None = None,
     crop: Crop | None = None,
@@ -106,7 +106,7 @@ def train_routed(  # noqa: C901 — `train_anchored`'s loop, with its options
     draw of retain labels, one boolean per context (`sca.routing.retain_draw`), or `None` for none.
 
     *push_const* holds the push at one value on every push slice for the whole run, in place of the anti schedule (a
-    fixed mask, as the gradient routing paper used).
+    fixed mask, as the gradient routing paper used), or at one value per push slice when it is a tuple.
 
     Under `method.writer_decay` the push is a decay on the writers, and is scaled by the learning rate at each step,
     as decoupled weight decay is, so *push_scale* times the anti schedule is the decay weight.

@@ -11,7 +11,7 @@ The runs reuse the scout's training and scoring (`masking-scout/experiment.py`) 
 runs of the same masks on the backprop are the comparison.
 
     MINI_PROFILE=dev bin/mini run docs/m2/update-mask/experiment.py --app modal   # STAGE = "smoke"
-    bin/mini run docs/m2/update-mask/experiment.py --app modal --budget 2h        # STAGE = "step1", ...
+    bin/mini run docs/m2/update-mask/experiment.py --app modal --budget 2h        # STAGE = "step3", ...
     bin/mini status update-mask
 """
 
@@ -53,16 +53,45 @@ SEEDS: tuple[int, ...] = (900, 901, 902, 903)
 BASE = "gr-select-slices-abs-100-r2"
 """The scout's condition whose masks move onto the updates, and whose runs are the comparison."""
 
+MATCHED_MUTE: tuple[float, ...] = (0.0, *(round(1 - 0.995 ** (4 - b), 4) for b in range(4)))
+"""The mute weight at each slice: the flat faint backprop mute compounded over the slices from each block's own to
+the last."""
+REVERSED_MUTE: tuple[float, ...] = (0.0, *reversed(MATCHED_MUTE[1:]))
+"""The same weights in the other order: lightest on the first block, heaviest on the last."""
+
 CONDITIONS: dict[str, dict[str, Any]] = {
     # The base masks, each reaching only the block that writes its slice.
     "upd-r2": ms.CONDITIONS[BASE] | {"block_local": True},
     # The same, with the focus slice by slice: every pulled slice has a position with the whole mask, so every block
     # that writes a pulled slice is masked at its own leading position. Over slices, only the leading slice is.
     "upd-each-r2": ms.CONDITIONS[BASE] | {"block_local": True, "selects": True},
+    # The slice-by-slice form with the directional mute on the unlabelled contexts, each block muted by the weight
+    # that the flat faint mute of the mask-push experiment (0.005 at every slice of the backprop) adds up to at it:
+    # about 0.020, 0.015, 0.010 and 0.005 from the first block to the last. Nothing at the embedding slice, which
+    # the clean table leaves with nothing to mute.
+    "upd-each-mute-r2": ms.CONDITIONS[BASE]
+    | {
+        "block_local": True,
+        "selects": True,
+        "push": MATCHED_MUTE,
+        "push_unlabelled": True,
+        "push_outward": True,
+    },
+    # The same with the weights reversed over the blocks, which a mute on the backprop cannot give.
+    "upd-each-mute-rev-r2": ms.CONDITIONS[BASE]
+    | {
+        "block_local": True,
+        "selects": True,
+        "push": REVERSED_MUTE,
+        "push_unlabelled": True,
+        "push_outward": True,
+    },
 }
 
 STEPS: dict[str, tuple[tuple[str, int], ...]] = {
     "step1": tuple((c, s) for c in ("upd-r2", "upd-each-r2") for s in SEEDS[:2]),
+    "step2": (*(("upd-each-r2", s) for s in SEEDS[2:]), *(("upd-each-mute-r2", s) for s in SEEDS)),
+    "step3": tuple(("upd-each-mute-rev-r2", s) for s in SEEDS[:2]),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -199,7 +228,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "smoke"
+STAGE = "step3"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
