@@ -341,7 +341,7 @@ r"""
 We asked whether the gradient the task sends along the anchor direction quietens over training, so that the anchor schedule might be standing in for a weight tied to it. It grows instead. After the first epochs, an anti term on a flat weight would keep roughly a fixed share of it, and the recipe lowers that share by easing the weight.
 ///
 
-In the [mask-push experiment](#ref-mask-push), a directional mute held flat for the whole run kept other ops off e₁, while the anchor needs its anti term eased over training. One account, filed as a todo: a mute scales a gradient the task already sends, so it fades as that gradient fades, while a loss term adds its own and keeps acting at full strength on a flat weight. If the task gradient along e₁ falls over training as the anti schedule does, the schedule may have been doing by hand what a weight tied to the task gradient would do on its own.
+In the [mask-push experiment](#ref-mask-push), a directional mute held flat for the whole run kept other ops off e₁. The mute scales down, on unlabelled contexts, the part of the task gradient that would move a state away from zero along e₁. The anchor, though, needs its anti term eased over training. A todo offers one account of the difference. A mute scales a gradient the task already sends, so it fades as that gradient fades. A loss term adds a gradient of its own, so on a flat weight it keeps acting at full strength. If the task gradient along e₁ falls over training as the anti schedule does, the schedule may have been doing by hand what a weight tied to the task gradient would do on its own.
 
 This report checks that on stored runs, with no new training. It takes the gradient each loss term sends to the state at every slice, on the kept checkpoints of the [fixed confirmation](#ref-fixed-confirm), and compares the part along e₁ with the schedules of the anchor terms.
 """
@@ -359,7 +359,11 @@ rf"""
 
 This is an exploratory re-analysis, with no preregistration and no gate. It reads the recipe of record (`τ_ℓ fixed`) at the eight seeds of the fixed confirmation (712 to 719). Each run kept checkpoints at epochs 16, 32, 64, and every 32 epochs after, and its end checkpoint at epoch 400; the untrained model of each seed (epoch 0) is rebuilt from its seed. That gives fifteen checkpoints per run.
 
-On each checkpoint we draw 32 training batches as training draws them, labels included, with the same draws at every checkpoint of a run, so a change along training is a change in the model and not in the batch. For each loss term we take the gradient with respect to the state at every slice: the full gradient arriving there, through every block above it. The states live on a sphere, so we keep the part of the gradient tangent to it. The pull is taken at weight 1 and its schedule applied afterwards. The anti term is taken twice: with its per-slice weights at that epoch inside the term, as training applies them (the gradient a slice gets from the slices above then has their weights), and at weight 1, for the comparison at a flat weight.
+On each checkpoint we draw 32 training batches the way training draws them, labels included. Every checkpoint of a run gets the same draws, so a change along training is a change in the model and not in the batch.
+
+For each loss term we take the gradient with respect to the state at every slice. This is the full gradient arriving there, through every block above it. The states live on a sphere, so we keep only the part of the gradient tangent to it. The pull is taken at weight 1, and its schedule is applied afterwards. The anti term is taken twice:
+(a) with its per-slice weights at that epoch inside the term, as training applies them, so the gradient a slice gets from the slices above has their weights; and
+(b) at weight 1, for the comparison at a flat weight.
 
 The runs agree closely on everything here: the eight hairlines in each figure lie in a narrow band, so we describe the median and say where a run stands apart.
 
@@ -391,13 +395,15 @@ Largest |α| over positions
 rf"""
 ## The task push along e₁ grows (E1)
 
-Does the gradient the task sends along e₁ quieten over training? If it did, a mute that scales it would fade on its own. The figure shows the task push along e₁ at each slice, on a log scale, with the push a direction the task does not single out would get.
+Does the gradient the task sends along e₁ quieten over training? If it did, a mute that scales it would fade on its own. The figure shows the task push along e₁ at each slice, on a log scale. For comparison, it also shows the push that a direction the task does not single out would get. The push grows.
 
 {task_figure()}
 
-It grows. At every slice the push jumps {word(float(JUMP.min()))} to {word(float(JUMP.max()))} between the untrained model and epoch 16, presumably as the model starts to fit and its predictions sharpen. It then dips a little, to its lowest between epochs {min(LOW_EPOCH)} and {max(LOW_EPOCH)} depending on the slice, and climbs steadily to the end: from epoch 128 to 400 it rises by another {word(float(LATE_RISE.min()))} to {word(float(LATE_RISE.max()))}. The whole gradient follows the same shape, as the dashed line shows.
+At every slice the push jumps {word(float(JUMP.min()))} to {word(float(JUMP.max()))} between the untrained model and epoch 16, presumably as the model starts to fit and its predictions sharpen. It then dips a little, to its lowest between epochs {min(LOW_EPOCH)} and {max(LOW_EPOCH)} depending on the slice, and climbs steadily to the end: from epoch 128 to 400 it rises by another {word(float(LATE_RISE.min()))} to {word(float(LATE_RISE.max()))}. The whole gradient follows the same shape, as the dashed line shows.
 
-The task gives e₁ about the share it gives any other direction ({pct(E1_SHARE_RANGE[0])} to {pct(E1_SHARE_RANGE[1])} of the whole gradient at slices 1 to 4, against {pct(ISOTROPIC)} for a direction it does not single out), and a little less at the embedding (down to {pct(E1_SHARE_EMB_LOW)}). Its outward part is close to half of it at every slice and checkpoint after the first ({pct(OUT_RANGE[0])} to {pct(OUT_RANGE[1])}), so the task pushes states toward e₁ and away from it about equally, with little net drift either way (the net push is about {pct(SIGNED_LATE)} of its size).
+The task gives e₁ about the share it gives any other direction. At slices 1 to 4, e₁ gets {pct(E1_SHARE_RANGE[0])} to {pct(E1_SHARE_RANGE[1])} of the whole gradient, against {pct(ISOTROPIC)} for a direction the task does not single out. At the embedding it gets a little less (down to {pct(E1_SHARE_EMB_LOW)}).
+
+The outward part is close to half of the push at every slice and checkpoint after the first ({pct(OUT_RANGE[0])} to {pct(OUT_RANGE[1])}). So the task pushes states toward e₁ and away from it about equally, with little net drift either way: the net push is about {pct(SIGNED_LATE)} of its size.
 
 So the first half of the account does not hold for this recipe: the task gradient along e₁ grows over training, and a mute that scales it would push harder late, not less. We measured this on the recipe of record. The mask-push runs differ from it in more than their labels (one context in two, against one in fifty here): they route the gradient through a mask and have no anchor terms, so their task gradient may move differently.
 """
@@ -407,16 +413,18 @@ So the first half of the account does not hold for this recipe: the task gradien
 rf"""
 ## The anti share falls in two steps (E2)
 
-If the anti schedule had been standing in for a weight tied to the task gradient, the anti term's share of the push along e₁ would hold roughly steady over training. The figure shows each term's share at each slice, the anti term re-weighted to its start weight on the same states, and the share a flat mute removes, with the schedules underneath.
+If the anti schedule had been standing in for a weight tied to the task gradient, the anti term's share of the push along e₁ would hold roughly steady over training. The figure shows the share of each term at each slice, with the schedules underneath. It also shows the anti term re-weighted to its start weight on the same states, and the share a flat mute removes.
 
 {share_figure()}
 
 <!-- REVIEW: the scheduled anti series was first computed by weighting the gradient at each slice by that slice's weight after the backward pass; training puts the weights inside the term, so the gradient arriving from deeper slices has their lower weights. Re-measured with the weights inside (`anti_sched`); the falls after epoch 64 grew. Verify: `gradients_one`, `anti_subspace_term(..., slice_w=)`. -->
 <!-- REVIEW: was "falls throughout" and "starts near a quarter of the task push at the embedding". The median share at epoch 0 is 36% at the embedding and 9% at slice 4, and it rises between epochs 16 and 32 at every slice before it falls again. Verify: `med(ANTI_SHARE)` at the first four checkpoints. -->
-The share falls in two steps. The first comes before the schedule does anything: it starts at {pct(float(ANTI_START[0]))} of the task push at the embedding and less with depth ({pct(float(ANTI_START[-1]))} at slice 4), and by epoch 16 it is {word(float(COLLAPSE.min()))} to {word(float(COLLAPSE.max()))} lower, about a percent or less. Over that stretch the anti weight has barely moved. Two things changed instead: the task push grew several times (E1), and the states left e₁, which shrinks the anti push (E3). The untrained model is a random start, and we have no checkpoint between it and epoch 16, so this step says little about the trained model.
+The share falls in two steps. The first comes before the schedule does anything. The share starts at {pct(float(ANTI_START[0]))} of the task push at the embedding and less with depth ({pct(float(ANTI_START[-1]))} at slice 4), and by epoch 16 it is {word(float(COLLAPSE.min()))} to {word(float(COLLAPSE.max()))} lower, about a percent or less. Over that stretch the anti weight has barely moved. Two things changed instead: the task push grew several times (E1), and the states left e₁, which shrinks the anti push (E3). The untrained model is a random start, and we have no checkpoint between it and epoch 16, so this step says little about the trained model.
 
 <!-- REVIEW: the claims review asked to narrow "on a flat weight the anti term loses its share": on the re-weighted series, nearly all of the loss is the step from the untrained model to epoch 16. Verify: `FLAT_HOLD`. -->
-From epoch 16 on, an anti term at its start weight would keep its share to within about a factor of two ({word(float(FLAT_HOLD.min()))} to {word(float(FLAT_HOLD.max()))} from epoch 16 to 352, by slice): after epoch 64 its own push barely changes ({word(float(ANTI_FLAT_LATE.min()))} to {word(float(ANTI_FLAT_LATE.max()))}), and the task push grows by {word(float(TASK_LATE.min()))} to {word(float(TASK_LATE.max()))}. The scheduled share falls further. From epoch 64 to epoch 352, the last checkpoint before the end anneal, it falls by {word(float(ANTI_FALL[0]))} at the embedding, {word(float(ANTI_FALL[3]))} at slice 3, and {word(float(ANTI_FALL[4]))} at slice 4, where at its start weight it would fall by about {word(float(np.median(FLAT_FALL)))}. So the second step is mostly the easing, and it is largest at the deep slices, whose holds are lowest. The pull share follows the same course after its warm-up.
+From epoch 16 on, an anti term at its start weight would keep its share to within about a factor of two ({word(float(FLAT_HOLD.min()))} to {word(float(FLAT_HOLD.max()))} from epoch 16 to 352, by slice). After epoch 64 its own push barely changes ({word(float(ANTI_FLAT_LATE.min()))} to {word(float(ANTI_FLAT_LATE.max()))}), while the task push grows by {word(float(TASK_LATE.min()))} to {word(float(TASK_LATE.max()))}.
+
+The scheduled share falls further. Epoch 352 is the last checkpoint before the end anneal. From epoch 64 to there, the scheduled share falls by {word(float(ANTI_FALL[0]))} at the embedding, {word(float(ANTI_FALL[3]))} at slice 3, and {word(float(ANTI_FALL[4]))} at slice 4, where at its start weight it would fall by about {word(float(np.median(FLAT_FALL)))}. So the second step is mostly the easing, and it is largest at the deep slices, whose holds are lowest. The pull share follows the same course after its warm-up.
 
 These re-weighted series keep the states of the scheduled runs. A run trained on a flat weight would have other states: the late spill scout found that holding the anti weight lowers spill and removal, so its states would lie differently along e₁.
 
@@ -428,13 +436,15 @@ A flat mute removes a fixed fraction of the outward part, which stays at half th
 rf"""
 ## How far the states lie along e₁ (E3)
 
-What sets the size of the anti push? For a state weakly aligned with e₁, the anti term pushes it off e₁ in proportion to its alignment (on the sphere, to α(1 − α²), so a state near e₁ gets almost no push), so its push follows the mean alignment of all the states. The figure shows that mean on the training batches, with the largest alignment over positions for the anchored op and the rest.
+What sets the size of the anti push? For a state weakly aligned with e₁, the anti term pushes it off e₁ in proportion to its alignment. So the anti push follows the mean alignment of all the states.[^alpha-push]
+
+[^alpha-push]: Push on the sphere: strictly, the push is proportional to α(1 − α²), so a state near e₁ gets almost no push. The figure shows that mean on the training batches, with the largest alignment over positions for the anchored op and the rest.
 
 {alpha_figure()}
 
 The mean alignment over all positions drops {word(float(ALPHA_DROP[1:].min()))} to {word(float(ALPHA_DROP[1:].max()))} at slices 1 to 4 between the untrained model and epoch 64, and then barely moves. Most states belong to other ops, and their largest alignment stays low throughout. On the `difference` probes it climbs within the first forty epochs, to near one at slice 3 and over a half at slices 2 and 4, as the pull places the op, and keeps rising slowly after.
 
-So once the anchor has formed, the anti term has only weakly aligned states of other ops to push on, and the anchored op, which it barely moves at the slices where it is close to e₁. With no run here that drops the anti term, we can't tell whether the states would leave e₁ without it; the anti term reduces the mean alignment, so its early drop may be the term doing its work at full weight.
+So once the anchor has formed, the anti term has little to push on. The states of other ops are only weakly aligned. The anti term barely moves the anchored op at the slices where it lies close to e₁. No run here drops the anti term, so we can't tell whether the states would leave e₁ without it. The anti term reduces the mean alignment, so its early drop may be the term doing its work at full weight.
 """
 
 # %%
