@@ -75,6 +75,8 @@ SHOWN = {
     "update-out-lighter-r2": "lighter update mute",
     "update-out-heavier-r2": "heavier update mute",
     "push-out-mid-r2": "middle directional mute",
+    "push-out-fainter-r2": "fainter directional mute",
+    "push-out-faint-flat-r2": "flat faint directional mute",
 }
 
 
@@ -96,6 +98,8 @@ DECAY_HEAVIER = of_condition("decay-heavier-r2")
 UPDATE_LIGHTER = of_condition("update-out-lighter-r2")
 UPDATE_HEAVIER = of_condition("update-out-heavier-r2")
 MID = of_condition("push-out-mid-r2")
+FAINTER = of_condition("push-out-fainter-r2")
+FAINT_FLAT = of_condition("push-out-faint-flat-r2")
 
 # The controls of the anneal confirmation (no anchor, no mask, seeds 712 to 719), for the range of plain training.
 _AXES = fetch_optional(ac.AXES_REF) or {"runs": []}
