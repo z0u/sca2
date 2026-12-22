@@ -73,6 +73,9 @@ CONDITIONS: dict[str, dict[str, Any]] = {
     # A directional mute on the update of the writers from the contexts with no label, 0.05 early (it does not
     # compound over slices, since it acts on each weight once).
     "update-out-r2": ms.CONDITIONS[BASE] | {"push_scale": 0.2, "update_mute": True},
+    # The directional mute between the light and the faint one: 0.015 early, three times the faint weight.
+    "push-out-mid-r2": ms.CONDITIONS[BASE]
+    | {"push_scale": PUSH_SCALE * 0.03, "push_unlabelled": True, "push_outward": True},
     # A shade either side of the light decay and of the update mute: half and twice the weight.
     "decay-lighter-r2": ms.CONDITIONS[BASE] | {"push_scale": 0.02, "writer_decay": True},
     "decay-heavier-r2": ms.CONDITIONS[BASE] | {"push_scale": 0.08, "writer_decay": True},
@@ -94,6 +97,7 @@ STEPS: dict[str, tuple[tuple[str, int], ...]] = {
         for s in SEEDS[:2]
     ),
     "step7": tuple((c, s) for c in ("decay-lighter-r2", "update-out-heavier-r2") for s in SEEDS[2:]),
+    "step8": tuple(("push-out-mid-r2", s) for s in SEEDS[:2]),
 }
 """The runs each step adds, as (condition, seed). A stage runs its step and every step before it."""
 
@@ -230,7 +234,7 @@ def upto(step: str) -> tuple[tuple[str, int], ...]:
     return tuple(r for name in names[: names.index(step) + 1] for r in STEPS[name])
 
 
-STAGE = "step7"
+STAGE = "step8"
 """Which entry `main` runs: `smoke`, or a step of `STEPS`."""
 
 
