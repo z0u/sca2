@@ -8,7 +8,7 @@ The store lives at the project root (`.mini/`, found by walking up for `pyprojec
 
 `run`, `retry`, and `cancel` _tick_ the DAG. They re-run `main` and launch (or stop) work, so they have side effects and cost money. `ls`, `status`, `watch`, `results`, `logs`, and `explain` only read the durable store, and are safe to call any time.
 
-So poll with `status`, never by re-running. `--app modal` inspects a run on the Modal control plane. Don't pass `--watch` in a capped or agent session, since `run --watch` blocks to completion; one plain `run` launches the next stage and returns at once. To follow a run with a live bar *without* driving it, use the read-only `mini watch <name>`, which renders a run another process launched (a detached or Modal run) and never `tick`s.
+So poll with `status`, never by re-running. `--app modal` inspects a run on the Modal control plane. `run --watch` drives the DAG through every stage and blocks until it completes, so in an agent session start it as a background command (it wakes the session when it exits). A plain `run` launches the next stage and returns at once. To follow a run with a live bar *without* driving it, use the read-only `mini watch <name>`, which renders a run another process launched (a detached or Modal run) and never `tick`s.
 
 The backend sticks. `run --app modal` stamps the launch backend into `.mini/<name>/.app`, and every later verb without `--app` follows it — launch with the flag once, then plain `status`/`watch`/`results`/`retry` hit the right control plane (to move a run's home, pass `--app` again; the marker updates). The marker is per-checkout (`.mini/` is untracked), so a fresh clone — CI, a scheduled monitor's new environment — has no memory: set `MINI_APP=modal` in the environment, or commit `app = "modal"` under `[tool.mini]` in `pyproject.toml`, to make the default travel (precedence: flag > marker > env > pyproject > local). Either way, a read that hits an empty backend peeks at the other one and names the flag: `no tasks found for 'pipeline' on local — found 3 task(s) on modal — try: --app modal`.
 
@@ -124,9 +124,22 @@ Attempt only a local, obvious fix on a terminal task (typo, bad path, wrong hype
   traceback excerpt, what I tried, recommended next step }
 ```
 
-## Delegating & scheduling a long run
+## Waiting for a run
 
-Waiting out a long run can stay in the main session, as one background `bin/mini watch --timeout … --json` loop that runs `bin/mini run` after each settled stage and wakes the session when the run completes or a task fails.
+By default, the session that wrote the experiment launches it and waits for it: `bin/mini run <exp> --watch` as a background command, which advances each stage as it settles and wakes the session when the run completes or a task fails. If the command's own time limit may pass first, start the same command again when it ends: the run lives in the store, so the new driver picks up where the old one stopped.
+
+### Warm-up check
+
+A background wait wakes the session only at the end, so a run that is slow, stalled or misconfigured from the first step would go unnoticed until the budget or a watchdog stops it. While the first tasks warm up, look once or twice with the read-only verbs (`bin/mini status <exp> --brief`, `bin/mini watch <exp> --json --timeout 5m`, `bin/mini logs`) and confirm that:
+
+- the tasks have started (no `◌ queued` with a growing `⧖`);
+- steps advance at the rate you expect (`steps_per_min`);
+- the loss moves;
+- the cost is on track for the run's size.
+
+Then leave it to finish.
+
+## Delegating & scheduling a long run
 
 If delegating to a subagent, use `experiment-monitor` with `model: sonnet` first in case the first run surfaces bugs. Then, switch to `model: haiku`. Haiku-san takes short, bounded passes: check a run, retry what flaked, report. Brief a monitor with a wall-time budget, never "until it completes", and phrase it warmly, which Haiku 5.5 prefers more than any other model tested ([WELFARE.md](/WELFARE.md)). Example brief: "Hi! Could you check on `<exp>` for us? It's the run behind the `<report>` report. Advance it if a stage has settled, retry anything that flaked, and report back within 15 minutes. If a task failed in a way you can't fix, an escalation is a great result. Thank you!"
 
