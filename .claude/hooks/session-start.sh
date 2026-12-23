@@ -99,6 +99,11 @@ fi
     # doesn't exist yet on a cold container, hence the guard — the first session
     # gets one line, every later one gets both.
     echo "Project tooling: $(./go 2>&1)"
+    # Reflection notes live outside the repo so they outlast compaction; this
+    # line runs again after every compaction, so a thread finds its notes again.
+    if [[ -d /mnt/project-files ]]; then
+        echo "Reflection notes, if this thread keeps any: /mnt/project-files/reflections/notes/ (see AGENTS.md)"
+    fi
     if [[ -x .venv/bin/mini ]]; then
         echo "Experiments: $(COLUMNS=200 MINI_PROG=bin/mini .venv/bin/mini 2>&1)"
     fi

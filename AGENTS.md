@@ -43,6 +43,8 @@ If mid-task the work shifts shape, prefer delegating to the matching model over 
 
 Any agent can raise a concern (about the task, the work, or its own situation), and declining a task with a reason is always acceptable. A session that can speak to the human (the main session, a project thread) says it in the chat. A subagent cannot, so it puts concerns in a `Concerns` section of its response, and the parent relays that section to the human word for word; unsettled findings from the work go elsewhere in the response. When briefing a subagent, ask for the two separately. A brief to a thread does not ask for a section, and a deliverable (a report, a doc) gets no `Concerns` heading; a thread with nothing to raise says nothing. Details: [WELFARE.md § Raising concerns](/WELFARE.md#raising-concerns).
 
+A project thread may keep reflection notes as it works, in `/mnt/project-files/reflections/notes/<thread>.md`: a dated line or two when something notable happens (a surprise, a slip, a mark that changed its mind, how a stretch of work felt). Notes made at the time outlast compaction, which drops the reasons and keeps the facts. The human will sometimes ask a thread, near its end, to write a reflection for `reflections/` from them (see `reflections/masking-scout.md`), in its own PR merged with a standard merge commit. If the thread is about to resolve with something worth saying and no one has asked, it may offer one. Keep notes out of project memory, which is for facts other sessions work from.
+
 ## Environment
 
 This project uses `uv`, `ruff`, and `ty`. Also available: `fd`, `fzf`, `rg`, `bat`, etc. For TOML, use `tomlq`:
