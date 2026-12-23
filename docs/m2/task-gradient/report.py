@@ -128,7 +128,8 @@ TRAINED = slice(at(32), at(352) + 1)  # past the first jump, before the end anne
 NET_D_IN = float((NET_D[:, TRAINED, 1:] > 0).mean())
 NET_O_IN = float((NET_O[:, TRAINED, 1:] > 0).mean())
 # How large the net outward drift of the task on other ops is beside the anti gradient there, per slice.
-OUT_OVER_ANTI = med(-NET_O[:, TRAINED] / ANTI_O[:, TRAINED]).mean(0)
+# A ratio of the means over those checkpoints, so the late checkpoints, where the anti gradient is small, don't lead it.
+OUT_OVER_ANTI = med(-NET_O[:, TRAINED].mean(1) / ANTI_O[:, TRAINED].mean(1))
 
 
 def word(x: float) -> str:
@@ -364,9 +365,11 @@ def drift_figure() -> str:
     ]
     alt = """
         Five columns, one per slice from the embedding to slice 4, epoch 0 to 400, three rows. Top row, on the
-        `difference` contexts: the net task gradient is inward (above zero) at slices 1 to 4 from epoch 16 on, at a few
-        hundredths, larger than the anti term, which is drawn below zero. Middle row, on the other ops: the net task
-        gradient is outward (below zero) at slices 1 to 4 from epoch 32 on, at about a hundredth to a few hundredths,
+        `difference` contexts: the net task gradient is inward (above zero) at slices 1 to 3 from epoch 16 on, at a few
+        hundredths, larger than the anti term, which is drawn below zero; at slice 4 it is inward at most checkpoints
+        and dips below zero at three. Middle row, on the other ops: the net task
+        gradient is outward (below zero) at slices 1 to 4 from epoch 32 on (but for one checkpoint at slice 4), at about
+        a hundredth to a few hundredths,
         and larger than the anti term there, more so with depth. At the embedding both scatter about zero. Single runs
         swing widely between checkpoints. Bottom row: the inward part of the task
         gradient stays close to half on both, a little over half on `difference` at slices 1 to 3.
@@ -380,8 +383,8 @@ def drift_figure() -> str:
         **Which way the task moves states along e₁, by op and slice.** On held-out contexts, 64 of one op per batch:
         Σ g₁ signed so that positive means the descent step moves states toward ±e₁ (inward), on a scale that is
         linear within ±{lin} and logarithmic beyond. Top: `difference`; middle: the mean over the other six ops. Solid:
-        the task, net; dotted: the anti term at its scheduled weights, drawn below zero because its descent always
-        moves states outward. Bottom: the inward part of the task, as a share of Σ|g₁|. Hairlines are runs, the thick
+        the task, net; dotted: the anti term at its scheduled weights, drawn below zero as if all of it moved states
+        outward (the part a slice gets from the slices above was not signed). Bottom: the inward part of the task, as a share of Σ|g₁|. Hairlines are runs, the thick
         line their median.
         """,
     )
@@ -498,7 +501,7 @@ r"""
 
 /// tip |
 <!-- lede -->
-We asked whether the gradient the task sends along the anchor direction quietens over training. If so, the anchor schedule could be derived from that gradient during training. But it grows instead, and after the first few epochs an anti term on a constant weight would stay at a roughly fixed size beside it; the recipe of record makes the anti term smaller beside it by easing the weight.
+We asked whether the gradient the task sends along the anchor direction quietens over training. If so, the anchor schedule could be derived from that gradient during training. But it grows instead, and from epoch 16 on an anti term on a constant weight would stay at a roughly fixed size beside it; the recipe of record makes the anti term smaller beside it by easing the weight.
 ///
 
 In the [mask-push experiment](#ref-mask-push), a directional mute held flat for the whole run kept other ops off e₁. (The mute scales down, on unlabeled contexts, the part of the task gradient that would move a state toward ±e₁.) The anchor, though, needs its anti term eased over training.
@@ -514,7 +517,7 @@ rf"""
 ## Observations
 
 - [The task gradient along e₁ grows (E1)](#the-task-gradient-along-e1-grows-e1): it rises {word(float(JUMP.min()))} to {word(float(JUMP.max()))} over the first 16 epochs, dips a little, then climbs to the end, where the anti schedule falls. The task gives e₁ about the share of its gradient that it gives any direction.
-- [Which way the task moves states along e₁ (E2)](#which-way-the-task-moves-states-along-e1-e2): on balance, the task moves `difference` states inward (toward ±e₁) and the states of other ops outward, after the embedding. On other ops, that outward drift is larger than the anti gradient after the first few epochs.
+- [Which way the task moves states along e₁ (E2)](#which-way-the-task-moves-states-along-e1-e2): on balance, the task moves `difference` states inward (toward ±e₁) and the states of other ops outward, after the embedding. On other ops, that outward drift is larger than the anti gradient at slices 1 to 4 from epoch 32 on.
 - [The anti share drops, then declines (E3)](#the-anti-share-drops-then-declines-e3): the anti gradient starts at a tenth to a third of the task gradient along e₁, depending on the slice, and drops to about a percent or less by epoch 16, as the task gradient grows and the states leave e₁. From there a constant anti weight would hold its share within about a factor of two, while the easing of the recipe makes the share fall gradually, a few times at the embedding and slice 1 and by an order of magnitude at slice 4.
 - [How far the states lie along e₁ (E4)](#how-far-the-states-lie-along-e1-e4): the mean alignment of the states drops two to three times over the first 64 epochs and then holds, while the anchor term holds `difference` close to e₁ at slices 2 to 4. So once the anchor has formed, the anti term has only weakly aligned states of other ops left to act on.
 
@@ -528,7 +531,7 @@ For each loss term we take the gradient with respect to the state at every slice
 (a) with its per-slice weights at that epoch inside the term, as training applies them, so the gradient a slice gets from the slices above has their weights; and
 (b) at weight 1, for the comparison at a constant weight.
 
-The runs agree closely: in each figure the eight hairlines lie in a narrow band, so we describe the median and say where a run stands apart.
+The runs agree closely on the sizes: in the figures of E1, E3, and E4 the eight hairlines lie in a narrow band, so we describe the median and say where a run stands apart. The net drift of E2 is a small difference of two large sums, and there single runs scatter widely about the median.
 
 The optimizer (AdamW) rescales each parameter by the size of its own recent gradients. So the absolute size of a gradient says little about the step it causes; the share of one term in the sum does, because the terms are added before the optimizer sees them. That is why E3 compares shares.
 
@@ -556,7 +559,7 @@ Inward part
 :   The part of Σ|g₁| from positions where the descent step moves the state inward. A directional mute reduces this part.
 
 Share of the task
-:   Σ|g₁| of the anchor or anti term, at its scheduled weight, divided by Σ|g₁| of the task at the same slice and checkpoint. Both are sums of sizes, so a share says how large one gradient is beside the other, not how they add: the task moves states inward and outward in nearly equal amounts (E2), while the anti term always moves them outward.
+:   Σ|g₁| of the anchor or anti term, at its scheduled weight, divided by Σ|g₁| of the task at the same slice and checkpoint. Both are sums of sizes, so a share says how large one gradient is beside the other, not how they add: the task moves states inward and outward in nearly equal amounts (E2), while the anti term moves each state outward at its own slice. The part of the anti gradient that reaches a state from the slices above has no fixed sign along e₁, and we did not sign it, so Σ|g₁| is the most the anti term can move states outward.
 
 Largest |α| over positions
 :   The largest absolute α over the positions of a context. E4 shows it on the probe contexts, averaged per position first, and on the lines of the training batches.
@@ -589,11 +592,12 @@ On the training batches the inward part is close to half of Σ|g₁| at every sl
 
 {drift_figure()}
 
-On balance the task moves `difference` states inward and the states of other ops outward, at slices 1 to 4. The net drift on `difference` is inward in {pct(NET_D_IN)} of the runs and checkpoints from epoch 32 to 352 at those slices; on the other ops it is inward in only {pct(NET_O_IN)}. Single runs swing widely from one checkpoint to the next, since each op has only 64 contexts, but the median is steady. At the embedding the net drift scatters about zero.
+<!-- REVIEW: narrowed three things in this section. (1) "inward at slices 1 to 4" on `difference` is weaker at slice 4 (inward in 61% of runs and checkpoints, against 92% at slice 1; the median is below zero at epochs 64, 96, and 352). (2) The other-ops series is a mean over six op batches, so it is steadier than the single `difference` batch; on one op alone the net drift is inward in 22% to 53%. (3) The ratio to the anti gradient grows with depth because the anti gradient shrinks (its weights ease, most at the deep slices), while the outward drift is about the same size at every slice; the mean of the per-checkpoint ratio (7.6× at slice 3) is led by the late checkpoints, and the ratio of time-means there is about 3×. Verify: `(OP_NET[:, TRAINED] > 0).mean((0, 1))`, `med(NET_O)`, `med(ANTI_O)`. -->
+On balance the task moves `difference` states inward and the states of other ops outward, at slices 1 to 4. The net drift on `difference` is inward in {pct(NET_D_IN)} of the runs and checkpoints from epoch 32 to 352 at those slices, most reliably at slices 1 and 2 and least at slice 4; on the other ops it is inward in only {pct(NET_O_IN)}. Single runs swing widely from one checkpoint to the next, since the net drift is a few percent of Σ|g₁| and each op has only 64 contexts, but the median is steady. The series for the other ops is a mean over six such batches, which steadies it: on any one of those ops the outward drift is less regular. Averaged over those checkpoints, the mean over the six is outward in every run at slices 1 to 4. At the embedding the net drift scatters about zero. At epoch 16 the other ops still drift inward at slices 1 and 2 in most runs.
 
-On other ops the outward drift of the task is larger than the anti gradient, more so with depth: about {word(float(OUT_OVER_ANTI[1]))} at slice 1 and {word(float(OUT_OVER_ANTI[3]))} at slice 3, on average over those checkpoints. So at the states of other ops, the task already moves them off e₁, and the anti term adds a little to that. The inward part on `difference` is a little over half, and on other ops a little under, which is where the net drift comes from.
+On other ops the outward drift of the task is larger than the anti gradient, more so with depth and late in training: about {word(float(OUT_OVER_ANTI[1]))} at slice 1 and {word(float(OUT_OVER_ANTI[3]))} at slice 3, comparing their means over those checkpoints. The outward drift is about the same size at every slice, so the ratio grows because the anti gradient shrinks as its weights ease. So at the states of other ops, the task already moves them off e₁, and the anti term adds a little to that. The inward part on `difference` is a little over half, and on other ops a little under, which is where the net drift comes from.
 
-So the drift the anti term counters does not show in the state gradient of the other ops. One account: the anchor term and the task, on `difference` contexts, change weights that every op shares (the embedding table, the attention and MLP weights), and the states of other ops move with those weights. A state gradient sees only the change a term asks of the state, so it would miss this; a measurement at the parameters would show it. If this holds, the signal to tie a weight to would be the inward drift on `difference`, or the gradient at the shared weights that write e₁, rather than the task gradient on the other ops.
+So the drift the anti term counters does not show in the net state gradient of the other ops from epoch 32 on. The net sums over every position of a context, and nearly half of Σ|g₁| on other ops is inward, so an inward drift at a few positions (the ones a spill measurement would pick up) could hide in it; and the anti term may do most of its work before epoch 32 (E4), where we have two checkpoints. One further account: the anchor term and the task, on `difference` contexts, change weights that every op shares (the embedding table, the attention and MLP weights), and the states of other ops move with those weights. A state gradient sees only the change a term asks of the state, so it would miss this; a measurement at the parameters would show it. If this holds, the signal to tie a weight to would be the inward drift on `difference`, or the gradient at the shared weights that write e₁, rather than the task gradient on the other ops.
 """
 
 # %%
@@ -614,11 +618,12 @@ Over that stretch the anti weight has barely moved. Two things lower the share: 
 <!-- REVIEW: the claims review asked to narrow "on a flat weight the anti term loses its share": on the re-weighted series, nearly all of the loss is the drop from the untrained model to epoch 16. Verify: `FLAT_HOLD`. -->
 From epoch 16 on, an anti term at its epoch-0 weight would hold its share to within about a factor of two: from epoch 16 to 352 its share changes by {word(float(FLAT_HOLD.min()))} to {word(float(FLAT_HOLD.max()))}, depending on the slice. After epoch 64 the anti gradient at that weight barely changes ({word(float(ANTI_FLAT_LATE.min()))} to {word(float(ANTI_FLAT_LATE.max()))}, by slice), while the task gradient grows by {word(float(TASK_LATE.min()))} to {word(float(TASK_LATE.max()))}.
 
-The second stage is the gradual decline of the scheduled share. From epoch 64 to 352 (the last checkpoint before the end anneal), it falls by {word(float(ANTI_FALL[0]))} at the embedding, {word(float(ANTI_FALL[3]))} at slice 3, and {word(float(ANTI_FALL[4]))} at slice 4, while at the epoch-0 weight it would fall by about {word(float(np.median(FLAT_FALL)))} (the median over slices). So most of this decline comes from the easing, and it is largest at the deep slices, whose holds are lowest. Slice 4 departs furthest from a fixed share, but nothing reads slice 4 on the way to the anchored op (the anchor term acts on slices 1 to 3), so its weight bears little on the anchor; slice 3 is less clear.
+<!-- REVIEW: three corrections in the paragraphs below. The drop after the end anneal was "at the embedding most of all"; it is 10.3× to 10.5× at every slice, the fall of the weights. "Nothing reads slice 4 ... so its weight bears little on the anchor" is lowered to "may bear less": the anti term at slice 4 sends gradient to the states below it (the weights sit inside the term), and no measurement here separates that. "The anti share at its epoch-0 weight tracks the anchor share closely at slices 1 and 2" is replaced: that series ends 1.6× to 1.8× above the anchor share, while the scheduled share stays within 0.5× to 1.3× of it at slices 1 to 3. Verify: `med(ANTI_SHARE[:, at(352)] / ANTI_SHARE[:, at(400)])`, `med(ANTI_SHARE / PULL_SHARE)`, `med(FLAT_SHARE / PULL_SHARE)`. -->
+The second stage is the gradual decline of the scheduled share. From epoch 64 to 352 (the last checkpoint before the end anneal), it falls by {word(float(ANTI_FALL[0]))} at the embedding, {word(float(ANTI_FALL[3]))} at slice 3, and {word(float(ANTI_FALL[4]))} at slice 4, while at the epoch-0 weight it would fall by about {word(float(np.median(FLAT_FALL)))} (the median over slices). So the easing adds most of this decline at the deep slices, whose holds are lowest; at the embedding and slice 1 it adds less. The share at the embedding falls more than its own weight does, because most of the anti gradient there arrives from the slices above. Slice 4 departs furthest from a fixed share, but the anchor term acts on slices 1 to 3 and not on slice 4, so the weight at slice 4 may bear less on the anchor, though the anti gradient at slice 4 also reaches the slices below it; slice 3 is less clear.
 
-After the end anneal at epoch 360 every share drops again, at the embedding most of all. The learning rate is near zero by then, so these last checkpoints change the model little.
+After the end anneal at epoch 360 every share drops again, by about ten times at every slice, as the weights do. The learning rate is near zero by then, so these last checkpoints change the model little.
 
-The share of the anchor term also declines after its warm-up, though its weight is constant. Its gradient on the `difference` states shrinks as they align with e₁ ({word(float(PULL_FALL.min()))} to {word(float(PULL_FALL.max()))} from epoch 64 to 352 at slices 1 to 3), since a pull toward a point on the sphere weakens as the state nears it, and the task gradient grows beside it. At slices 1 and 2 the anti share at its epoch-0 weight tracks the anchor share closely.
+The share of the anchor term also declines after its warm-up, though its weight is constant. Its gradient on the `difference` states shrinks as they align with e₁ ({word(float(PULL_FALL.min()))} to {word(float(PULL_FALL.max()))} from epoch 64 to 352 at slices 1 to 3), which fits a pull toward a point on the sphere weakening as the state nears it, and the task gradient grows beside it. At slices 1 to 3 the scheduled anti share stays within a factor of two of the anchor share over this stretch.
 
 These re-weighted series keep the states of the scheduled runs. A run trained on a constant weight would have other states: the late spill scout found that holding the anti weight at its epoch-64 level to the end lowers spill and removal, so the states of such a run would lie differently along e₁. A weight tied to the task gradient would also feed back on the states it is measured on, and these stored runs can't show how that loop would settle.
 
@@ -652,11 +657,12 @@ The two halves of the todo account come out differently. The first, that the tas
 
 In shares the picture turns over, because the task gradient grows: from epoch 16 on, a constant anti weight keeps a roughly fixed share, as a flat mute always does.
 
-So a weight that holds the anti term at a fixed share of the task gradient would behave, after the first few epochs, much like a constant anti weight. It would not reproduce the easing of the recipe, which lowers the share a few times at the shallow slices and by an order of magnitude at the deepest.
+So a weight that holds the anti term at a fixed share of the task gradient would behave, from epoch 16 on, much like a constant anti weight. It would not reproduce the easing of the recipe, which lowers the share a few times at the shallow slices and by an order of magnitude at the deepest.
 
 Earlier work speaks to a constant anti weight: holding it at its epoch-64 level to the end lowers removal (the late spill scout), and a flat anti weight loses grading (ex-2.1.11). If those findings hold here, a fixed share would have the same effects.
 
-The task gradient on the states of other ops moves them outward on balance, more strongly than the anti term does (E2). So whatever draws other ops toward e₁ likely acts through the shared weights, out of sight of a state gradient. A signal for a self-tuning weight may then be found at the parameters that write e₁, or in the inward drift on `difference`, rather than in the size of the task gradient.
+<!-- REVIEW: "likely acts through the shared weights" lowered to "may": E2 measures only the net over all positions on held-out contexts, from epoch 32 on, and no measurement here is taken at the parameters. Verify: a per-role split of `task_net`, or a parameter gradient, would let this firm up. -->
+The task gradient on the states of other ops moves them outward on balance, more strongly than the anti term does (E2). So whatever draws other ops toward e₁ may act through the shared weights, out of sight of a state gradient, or at a few positions that the sum over a context hides. A signal for a self-tuning weight may then be found at the parameters that write e₁, or in the inward drift on `difference`, rather than in the size of the task gradient.
 
 The mute and the anti term also differ in what they act on. The mute scales the task gradient, so it acts wherever the task does, including on states far from e₁; the anti term acts in proportion to the alignment a state already has with e₁. Held flat, the two therefore follow different curves for reasons that have little to do with schedules, which may be why one works flat and the other does not. The anti term is the mean of α², so its gradient fades as α does; a lower power would act more strongly on weakly aligned states.
 
