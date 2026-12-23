@@ -45,7 +45,7 @@ class BudgetExpired(MemoError):
 class TaskFailed(MemoError):
     """A task settled FAILED/CANCELLED — terminal, so the DAG can't progress past it.
 
-    ``ctx.run`` raises this as is; ``ctx.map`` (without ``allow_partial``) raises an ``ExceptionGroup`` of them — one per failed cell — so a strict fan-out surfaces *every* failure at once rather than the first. ``except* TaskFailed`` handles the group ergonomically.
+    ``ctx.run`` raises this as is; ``ctx.map`` (without ``allow_partial``) raises an ``ExceptionGroup`` of them — one per failed task — so a strict fan-out surfaces *every* failure at once rather than the first. ``except* TaskFailed`` handles the group ergonomically.
 
     This is a *report* of a past failure, not the failure itself: the task ran in a detached worker that has already exited, so the original exception object is gone. The worker's stored traceback rides along in ``.error`` (and the message), and ``.exc_type`` holds the original exception's fully-qualified type name (a plain string, so triage works even when the driver can't import the worker's libraries) — bucket a fan-out's failures by kind without parsing tracebacks::
 
@@ -65,9 +65,9 @@ class TaskFailed(MemoError):
 
 
 class _Missing:
-    """Sentinel for a ``map`` cell that produced no result.
+    """Sentinel for a ``map`` task that produced no result.
 
-    ``ctx.map(..., allow_partial=True)`` returns this in the position of any task that settled ``FAILED``/``CANCELLED``, so results stay index-aligned with the inputs — downstream code commonly ``zip``s configs with results, and dropping cells would misalign that. It is a *falsey* singleton distinct from ``None`` (which tasks may legitimately return), so both idioms work::
+    ``ctx.map(..., allow_partial=True)`` returns this in the position of any task that settled ``FAILED``/``CANCELLED``, so results stay index-aligned with the inputs — downstream code commonly ``zip``s configs with results, and dropping failed tasks would misalign that. It is a *falsey* singleton distinct from ``None`` (which tasks may legitimately return), so both idioms work::
 
         present = [r for r in results if r]        # drop the gaps
         ok = [(c, r) for c, r in zip(cfgs, results) if r is not MISSING]
@@ -148,7 +148,7 @@ class Ctx:
     ) -> tuple[str, RunState | None, tuple[str, str, Callable, tuple, list] | None]:
         """Resolve a call's key/state and, if it needs launching, claim it RUNNING and return its batch entry — *without* spawning. The caller batches the spawn so a ``map`` fans out in one ``spawn_tasks`` call.
 
-        The key is identity; whether a settled record still *counts* is judged against its attempt's evidence. Stale FAILED/CANCELLED relaunches — the edit is the fix a terminal task was waiting for, so no ``retry`` needed. Stale DONE re-runs too (bias to over-invalidate) unless ``keep_stale``, which bounds a sweep hotfix to the cells that actually need the new code. Same-evidence FAILED/CANCELLED stays terminal (retry takes intent), and a RUNNING task is never relaunched out from under its worker — staleness waits for it to settle.
+        The key is identity; whether a settled record still *counts* is judged against its attempt's evidence. Stale FAILED/CANCELLED relaunches — the edit is the fix a terminal task was waiting for, so no ``retry`` needed. Stale DONE re-runs too (bias to over-invalidate) unless ``keep_stale``, which bounds a sweep hotfix to the tasks that actually need the new code. Same-evidence FAILED/CANCELLED stays terminal (retry takes intent), and a RUNNING task is never relaunched out from under its worker — staleness waits for it to settle.
 
         Launching is a *claim*, not a blind write: ``mark_running`` replaces the record only if its generation still matches what we read, so two concurrent tickers (a cron routine and a human both waking the run) can't both spawn a worker for one key — the loser sees RUNNING and suspends like any other in-flight task.
         """
@@ -236,16 +236,16 @@ class Ctx:
 
         Like ``Executor.map`` / ``Apparatus.map``: the iterables are zipped and each row is passed as positional arguments — ``ctx.map(train, lrs, sizes)`` runs ``train(lr, size)`` per pair. With a single iterable each element is passed as *one* argument, never unpacked (an element that happens to be a tuple stays a tuple). The iterables are collected immediately rather than lazily. Unlike ``Executor.map``, mismatched iterable lengths raise rather than silently truncating the sweep.
 
-        Launches every missing cell in one batch, then raises ``Pending`` while any task is still in flight. By default the map is all-or-nothing: once the fan-out has *settled*, any cell that settled ``FAILED``/``CANCELLED`` raises — all of them together, as an ``ExceptionGroup`` of ``TaskFailed`` (so you see every failure). ``tick`` won't relaunch a terminal cell, so this is the DAG giving up rather than spinning; ``retry`` heals it.
+        Launches every missing task in one batch, then raises ``Pending`` while any task is still in flight. By default the map is all-or-nothing: once the fan-out has *settled*, any task that settled ``FAILED``/``CANCELLED`` raises — all of them together, as an ``ExceptionGroup`` of ``TaskFailed`` (so you see every failure). ``tick`` won't relaunch a terminal task, so this is the DAG giving up rather than spinning; ``retry`` heals it.
 
-        With ``allow_partial=True`` the map still waits for in-flight tasks, but once everything has settled it returns instead of raising: the result list stays index-aligned with the inputs, with ``MISSING`` in the position of each failed/cancelled cell. This lets the pipeline's later steps run on the subset that succeeded.
+        With ``allow_partial=True`` the map still waits for in-flight tasks, but once everything has settled it returns instead of raising: the result list stays index-aligned with the inputs, with ``MISSING`` in the position of each failed/cancelled task. This lets the pipeline's later steps run on the subset that succeeded.
         """
         app = self._route(on, role)
         calls = list(zip(*iterables, strict=True))
         results: list[Any] = []
         batch: list[tuple[str, str, Callable, tuple, list]] = []
         failed: list[tuple[str, RunState]] = []
-        # `self.pending` holds only truly in-flight keys; settled-but-failed cells go
+        # `self.pending` holds only truly in-flight keys; settled-but-failed tasks go
         # to `failed`. Ctx is rebuilt each tick and the first incomplete step raises,
         # so this stays a clean per-tick view across steps.
         for args in calls:
@@ -277,7 +277,7 @@ def tick(experiment: Experiment, apparatus: Apparatus, keep_stale: bool = False)
 
     Returns ``(done, payload)``: ``(True, result)`` if the DAG completed, or ``(False, reason)`` if it suspended waiting on in-flight tasks. Propagates ``TaskFailed`` (or an ``ExceptionGroup`` of them, from a strict ``map``) when a step the DAG depends on has settled terminally — the run can't progress without a ``retry``. Steps can override the apparatus per call via ``ctx.run(..., on=)`` / ``ctx.map(..., on=)``.
 
-    *keep_stale* is the bounded-hotfix lever (``--keep-stale-done``): serve DONE results even when their code has since changed, so an edit re-runs only the cells that never finished. Stale FAILED/CANCELLED always relaunches.
+    *keep_stale* is the bounded-hotfix lever (``--keep-stale-done``): serve DONE results even when their code has since changed, so an edit re-runs only the tasks that never finished. Stale FAILED/CANCELLED always relaunches.
     """
     store = apparatus.memo_store()
     ctx = Ctx(store, apparatus, experiment.resolve_roles(apparatus), keep_stale=keep_stale)

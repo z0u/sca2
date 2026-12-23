@@ -425,7 +425,7 @@ def test_wedged_worker_settles_failed_with_stack_dump(tmp_path: Path):
     app = LocalApparatus("wedge", max_workers=2, data_dir=tmp_path / "wedge").w(watchdog=0.5)
     store = app.memo_store()
     done, _ = tick(exp, app)
-    assert not done  # both cells launched, in flight
+    assert not done  # both tasks launched, in flight
 
     deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
@@ -535,7 +535,7 @@ def test_cancel_by_key_leaves_siblings_running(tmp_path: Path):
     app = LocalApparatus("onecancel", max_workers=2, data_dir=tmp_path / "onecancel")
     store = app.memo_store()
     done, _ = tick(exp, app)
-    assert not done  # both cells launched, in flight
+    assert not done  # both tasks launched, in flight
     k1, k2 = sorted(r["key"] for r in store.records())
 
     assert app.cancel(store, keys=[k1]) == [k1]

@@ -128,7 +128,7 @@ def _flip(store, key: str, fields: dict, delay: float) -> threading.Thread:
 
 
 def test_watch_wakes_on_a_failure_mid_stage(tmp_path: Path):
-    """The watchdog-fired scenario: one cell settles FAILED while its siblings run on. ``watch`` must return *immediately* with an attention outcome — not sit until the whole stage settles (or the caller's command times out)."""
+    """The watchdog-fired scenario: one task settles FAILED while its siblings run on. ``watch`` must return *immediately* with an attention outcome — not sit until the whole stage settles (or the caller's command times out)."""
     app = LocalApparatus("watch_wake", data_dir=tmp_path / "watch_wake")
     store = app.memo_store()
     store.records_backend.merge("t-healthy", _running_rec("t-healthy"))
@@ -142,7 +142,7 @@ def test_watch_wakes_on_a_failure_mid_stage(tmp_path: Path):
 
 
 def test_watch_ignores_terminal_tasks_from_before_the_watch(tmp_path: Path):
-    """A run deliberately advanced past a failed cell must still be watchable: only failures that *happen during* the watch trigger attention, so a pre-existing terminal record doesn't wake every watcher immediately."""
+    """A run deliberately advanced past a failed task must still be watchable: only failures that *happen during* the watch trigger attention, so a pre-existing terminal record doesn't wake every watcher immediately."""
     app = LocalApparatus("watch_pre", data_dir=tmp_path / "watch_pre")
     store = app.memo_store()
     store.records_backend.merge("t-old-fail", {"key": "t-old-fail", "state": "failed", "error": "boom"})

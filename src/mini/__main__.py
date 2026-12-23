@@ -320,7 +320,7 @@ def _worry(rec: dict, rates: dict[str, float]) -> str:
 def _memo_line(rec: dict, rates: dict[str, float] | None = None) -> str:
     """One status line for a memoized task record (shared by `run`/`status`).
 
-    A RUNNING record with no ``env`` yet reads ``queued`` — launched, but no worker has started (see :func:`mini.runs.is_queued`). Its ``heartbeat_at`` is still the launch stamp, so it's shown as time-in-queue, not liveness. *rates* (sibling throughput medians) enables the deviation flags — a cell running far behind its siblings, or projected to overrun its timeout.
+    A RUNNING record with no ``env`` yet reads ``queued`` — launched, but no worker has started (see :func:`mini.runs.is_queued`). Its ``heartbeat_at`` is still the launch stamp, so it's shown as time-in-queue, not liveness. *rates* (sibling throughput medians) enables the deviation flags — a task running far behind its siblings, or projected to overrun its timeout.
     """
     state = _rec_state(rec)
     queued = is_queued(rec)
@@ -580,15 +580,15 @@ def _fmt_counts(current: list[dict]) -> str:
 # below also cover *deviation from expectation* — the class of trouble that used
 # to need a human to notice (seen once: three of five containers running 15–30×
 # slow while every liveness check read green).
-_SLOW_FRACTION = 1 / 3  # of the sibling median before a cell counts as an outlier
+_SLOW_FRACTION = 1 / 3  # of the sibling median before a task counts as an outlier
 _MIN_SIBLINGS = 3  # reporters needed before a median means anything
 _WRONG_WAY_WINDOWS = 3  # consecutive minutes a metric may drift the wrong way before it's worth a look
 
 
 def _fleet_rates(current: list[dict]) -> dict[str, float]:
-    """Median throughput (steps/min) per task fn, over the running cells reporting one.
+    """Median throughput (steps/min) per task fn, over the running tasks reporting one.
 
-    A sweep's own cells are the fair yardstick for each other: same code, same shape of work, different container. Below ``_MIN_SIBLINGS`` reporters there's no fleet to compare against and the fn is left out.
+    A sweep's own tasks are the fair yardstick for each other: same code, same shape of work, different container. Below ``_MIN_SIBLINGS`` reporters there's no fleet to compare against and the fn is left out.
     """
     rates: dict[str, list[float]] = {}
     for rec in current:
@@ -598,7 +598,7 @@ def _fleet_rates(current: list[dict]) -> dict[str, float]:
 
 
 def _slow_outlier(rec: dict, rates: dict[str, float]) -> str | None:
-    """Is this cell crawling relative to its siblings?
+    """Is this task crawling relative to its siblings?
 
     Placement, throttling, a cross-region control plane — all invisible to a liveness probe, which reads green throughout.
     """
@@ -611,7 +611,7 @@ def _slow_outlier(rec: dict, rates: dict[str, float]) -> str | None:
 def _timeout_projection(rec: dict, now: float | None = None) -> str | None:
     """Will this task hit its role timeout before it finishes, at its current rate?
 
-    A timeout sized as a multiple of the expected duration is a safety net right up until throughput drops, at which point it turns into a kill switch — and the task is killed near the end, having burned the whole budget (one sweep lost a cell at step 7,895 of 7,900). Projecting it is the difference between finding out now and finding out at the timeout.
+    A timeout sized as a multiple of the expected duration is a safety net right up until throughput drops, at which point it turns into a kill switch — and the task is killed near the end, having burned the whole budget (one sweep lost a task at step 7,895 of 7,900). Projecting it is the difference between finding out now and finding out at the timeout.
     """
     rate, total, timeout_s = rec.get("steps_per_min"), rec.get("total"), rec.get("timeout_s")
     started = rec.get("started_at")
@@ -657,7 +657,7 @@ def _attention_cause(rec: dict, rates: dict[str, float] | None = None) -> str | 
         return "queued too long" if hb and time.time() - hb > STALE_HEARTBEAT_S else None
     if _rec_state(rec) != RunState.RUNNING:
         # The deviation flags describe a task *now*, and a DONE record keeps the
-        # numbers from its final window forever — so without this, a cell whose last
+        # numbers from its final window forever — so without this, a task whose last
         # minute was slow reads "running under a third of…" after it finished, and a
         # loss that ticked up at the end parks a settled run in the attention list
         # for good. A finished run's numbers are the scientist's problem, not the
@@ -1581,7 +1581,7 @@ def main() -> None:
             action="store_true",
             dest="keep_stale",
             help="bounded hotfix: serve DONE results even where the code has since changed, "
-            "re-running only cells that never finished (default: a stale DONE re-runs too)",
+            "re-running only tasks that never finished (default: a stale DONE re-runs too)",
         )
         p.add_argument(
             "--budget",
@@ -1600,7 +1600,7 @@ def main() -> None:
             "--region",
             default=None,
             help="pin Modal containers to a region, e.g. us-east (--app modal; default: "
-            "[tool.mini] region, else Modal's choice — which may place a sweep's cells "
+            "[tool.mini] region, else Modal's choice — which may place a sweep's tasks "
             "on different continents, far from the shared Volume/Dict). Costs a region "
             "premium; a role's own region= wins over this",
         )

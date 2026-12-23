@@ -115,7 +115,7 @@ def test_failed_is_terminal_until_retry(tmp_path: Path):
 
 
 def test_allow_partial_returns_sentinel_for_failed_cell(tmp_path: Path):
-    """``allow_partial=True`` lets a map settle with a failed cell instead of blocking forever: the result stays index-aligned with the inputs, with ``MISSING`` where a task failed, so a downstream reduce can run on the rest."""
+    """``allow_partial=True`` lets a map settle with a failed task instead of blocking forever: the result stays index-aligned with the inputs, with ``MISSING`` where a task failed, so a downstream reduce can run on the rest."""
     from mini.orchestration import MISSING
 
     def train(x):
@@ -134,7 +134,7 @@ def test_allow_partial_returns_sentinel_for_failed_cell(tmp_path: Path):
 
 
 def test_allow_partial_still_waits_for_in_flight(tmp_path: Path):
-    """Partial is not best-effort: it waits for running tasks to settle before returning, so a slow-but-fine cell still lands a real result (not a gap)."""
+    """Partial is not best-effort: it waits for running tasks to settle before returning, so a slow-but-fine task still lands a real result (not a gap)."""
 
     def train(x):
         if x == 2:
@@ -151,7 +151,7 @@ def test_allow_partial_still_waits_for_in_flight(tmp_path: Path):
 
 
 def test_strict_map_surfaces_failures_as_group(tmp_path: Path):
-    """Without ``allow_partial`` failed cells are terminal: once the fan-out has settled, the map raises an ``ExceptionGroup`` of ``TaskFailed`` — *all* the failures at once, after waiting for the slower siblings to settle too."""
+    """Without ``allow_partial`` failed tasks are terminal: once the fan-out has settled, the map raises an ``ExceptionGroup`` of ``TaskFailed`` — *all* the failures at once, after waiting for the slower siblings to settle too."""
 
     def train(x):
         if x in (2, 3):
@@ -159,7 +159,7 @@ def test_strict_map_surfaces_failures_as_group(tmp_path: Path):
         return x
 
     eg = _drive_to_failure(*_setup("strict", lambda ctx: ctx.map(train, [1, 2, 3]), tmp_path))
-    assert len(eg.exceptions) == 2  # both failing cells, surfaced together
+    assert len(eg.exceptions) == 2  # both failing tasks, surfaced together
     failures = [e for e in eg.exceptions if isinstance(e, TaskFailed)]
     assert len(failures) == 2  # all of them are TaskFailed
     assert {e.state for e in failures} == {RunState.FAILED}
@@ -306,7 +306,7 @@ def test_prune_and_memo_hits_across_config_edits(tmp_path: Path):
     assert {p.name for p in counts.iterdir()} == {"1", "2", "3"}  # 1 retained, never re-run
 
     # 1's record survives on disk, but the manifest no longer requests it — so the
-    # run's *current* view is just the two surviving cells.
+    # run's *current* view is just the two surviving tasks.
     current, stale = store.split_current(store.records())
     assert len(current) == 2 and len(stale) == 1
 
@@ -330,7 +330,7 @@ def test_superseded_records_are_excluded_and_not_retried(tmp_path: Path):
     store = LocalApparatus("hotfix", data_dir=data_dir).memo_store()
     (failed_key,) = [r["key"] for r in store.records() if r.get("state") == RunState.FAILED]
 
-    # The replacement fn is a new identity (different name), so every cell re-keys
+    # The replacement fn is a new identity (different name), so every task re-keys
     # and the old records are superseded. The new sweep completes despite the old
     # failure.
     assert _drive(sweep(good), LocalApparatus("hotfix", data_dir=data_dir)) == [10, 20]
@@ -373,7 +373,7 @@ def _hotfix_sweep(fixed: bool) -> Experiment:
 
 
 def test_hotfix_edit_relaunches_failed_cells_in_place(tmp_path: Path):
-    """The sweep-hotfix story. Editing the fn moves its *evidence*, not its keys: the FAILED cell relaunches automatically (the fix is what it was waiting for — no ``retry``), nothing is orphaned, and by default the stale DONE cell re-runs too (bias to over-invalidate). The healed record keeps the failed attempt in its history."""
+    """The sweep-hotfix story. Editing the fn moves its *evidence*, not its keys: the FAILED task relaunches automatically (the fix is what it was waiting for — no ``retry``), nothing is orphaned, and by default the stale DONE task re-runs too (bias to over-invalidate). The healed record keeps the failed attempt in its history."""
     data_dir = tmp_path / "hot"
     _drive_to_failure(_hotfix_sweep(False), LocalApparatus("hot", data_dir=data_dir))
     store = LocalApparatus("hot", data_dir=data_dir).memo_store()
@@ -391,13 +391,13 @@ def test_hotfix_edit_relaunches_failed_cells_in_place(tmp_path: Path):
 
 
 def test_keep_stale_bounds_hotfix_to_unfinished_cells(tmp_path: Path):
-    """``--keep-stale-done``: after an edit, DONE cells are served as-is and only the cells that never finished re-run with the new code — the bounded hotfix. The kept key lands in run meta so read-only views can badge it."""
+    """``--keep-stale-done``: after an edit, DONE tasks are served as-is and only the tasks that never finished re-run with the new code — the bounded hotfix. The kept key lands in run meta so read-only views can badge it."""
     data_dir = tmp_path / "hot"
     _drive_to_failure(_hotfix_sweep(False), LocalApparatus("hot", data_dir=data_dir))
     store = LocalApparatus("hot", data_dir=data_dir).memo_store()
 
     assert _drive(_hotfix_sweep(True), LocalApparatus("hot", data_dir=data_dir), keep_stale=True) == [10, 20]
-    assert {x: int((data_dir / f"ran_{x}").read_text()) for x in (1, 2)} == {1: 1, 2: 2}  # DONE cell untouched
+    assert {x: int((data_dir / f"ran_{x}").read_text()) for x in (1, 2)} == {1: 1, 2: 2}  # DONE task untouched
     assert store.meta()["kept_stale"] == [task_key(_make_train(True), (1,))]
 
 

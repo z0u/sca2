@@ -179,7 +179,7 @@ def watch(
     - ``"attention"`` — something *happened* that a monitor should act on now, rather than waiting for the rest of the stage: a task settled FAILED/CANCELLED that wasn't terminal when the watch began (e.g. a watchdog fired, or a vanished worker was reaped), or a RUNNING task's liveness went stale (stale heartbeat / frozen step, held across two consecutive polls — the thresholds themselves are the debounce);
     - ``"timeout"`` — *timeout* seconds elapsed with work still in flight.
 
-    Terminal tasks from *before* the watch never trigger attention (a run deliberately advanced past a failed cell would otherwise wake every watcher immediately). Lets ``KeyboardInterrupt`` propagate (the caller reports; workers live on).
+    Terminal tasks from *before* the watch never trigger attention (a run deliberately advanced past a failed task would otherwise wake every watcher immediately). Lets ``KeyboardInterrupt`` propagate (the caller reports; workers live on).
     """
     store = apparatus.memo_store()
     cache = PollCache()  # serve the settled tail from memory; poll only what's in flight

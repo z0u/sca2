@@ -112,7 +112,7 @@ def test_local_state_is_kept_apart_per_storage_profile(tmp_path: Path, monkeypat
 
 
 def test_status_and_ls_report_done_despite_superseded_failure(tmp_path: Path, monkeypatch, capsys):
-    """The scenario a monitor agent hits: a task fails, the fn is *replaced* by one with a new name (a new identity — re-keying every cell), and the run completes under the new keys. ``status``/``ls`` must report the *run* as done — aggregating over the requested set — with the orphaned old records shown but marked, not poisoning the state a poller acts on."""
+    """The scenario a monitor agent hits: a task fails, the fn is *replaced* by one with a new name (a new identity — re-keying every task), and the run completes under the new keys. ``status``/``ls`` must report the *run* as done — aggregating over the requested set — with the orphaned old records shown but marked, not poisoning the state a poller acts on."""
     monkeypatch.chdir(tmp_path)
 
     def bad(x):
@@ -302,7 +302,7 @@ def test_status_json_is_machine_readable(tmp_path: Path, monkeypatch, capsys):
 
 
 def test_status_brief_is_counts_plus_attention_only(tmp_path: Path, monkeypatch, capsys):
-    """``status --brief`` answers the monitor's question — "anything to act on?" — without one line per task: counts by state, plus only the tasks needing attention (here a failed cell and a long-queued one; the healthy lines are the payload bulk on a big sweep and carry no actionable signal)."""
+    """``status --brief`` answers the monitor's question — "anything to act on?" — without one line per task: counts by state, plus only the tasks needing attention (here a failed task and a long-queued one; the healthy lines are the payload bulk on a big sweep and carry no actionable signal)."""
     import json
     from unittest.mock import ANY
 
@@ -701,7 +701,7 @@ def _running(key: str, **fields) -> dict:
 
 
 def test_status_flags_deviation_from_expectation(tmp_path: Path, monkeypatch, capsys):
-    """Healthy is not the same as "nothing failed". A cell crawling at a fraction of its siblings' throughput, one projected to hit its timeout before it finishes, and one whose loss has gone to NaN all pass every liveness check — a monitor that only looks for failures reports "progressing normally" while the run burns (ex-2.1.5). The comparison belongs in the tool, not the reader."""
+    """Healthy is not the same as "nothing failed". A task crawling at a fraction of its siblings' throughput, one projected to hit its timeout before it finishes, and one whose loss has gone to NaN all pass every liveness check — a monitor that only looks for failures reports "progressing normally" while the run burns (ex-2.1.5). The comparison belongs in the tool, not the reader."""
     import json
 
     monkeypatch.chdir(tmp_path)
@@ -787,7 +787,7 @@ def test_a_metric_meant_to_rise_is_flagged_when_it_falls(tmp_path: Path, monkeyp
 
 
 def test_deviation_flags_let_go_of_a_finished_task(tmp_path: Path, monkeypatch, capsys):
-    """The deviation flags describe a task *now*. A settled record keeps the numbers from its final window forever, so without a state guard a cell whose last minute was slow reads "under a third of the sibling median" after it finished, and a loss that ticked up at the end parks a completed run in the attention list for good — which would make "healthy means the scan came back clean" unreachable."""
+    """The deviation flags describe a task *now*. A settled record keeps the numbers from its final window forever, so without a state guard a task whose last minute was slow reads "under a third of the sibling median" after it finished, and a loss that ticked up at the end parks a completed run in the attention list for good — which would make "healthy means the scan came back clean" unreachable."""
     import json
 
     monkeypatch.chdir(tmp_path)
@@ -808,7 +808,7 @@ def test_deviation_flags_let_go_of_a_finished_task(tmp_path: Path, monkeypatch, 
 
 
 def test_throughput_outlier_needs_a_fleet_to_compare_against(tmp_path: Path, monkeypatch, capsys):
-    """Two cells are not a distribution: with too few reporters there is no expectation to deviate from, and flagging the slower of a pair would cry wolf on every uneven sweep."""
+    """Two tasks are not a distribution: with too few reporters there is no expectation to deviate from, and flagging the slower of a pair would cry wolf on every uneven sweep."""
     import json
 
     monkeypatch.chdir(tmp_path)
@@ -990,7 +990,7 @@ def test_results_elides_by_default_and_full_restores_the_repr(tmp_path: Path, mo
     monkeypatch.chdir(tmp_path)
 
     def train(x):
-        return {"label": f"cell-{x}", "val_loss": [0.1 * i for i in range(500)]}
+        return {"label": f"run-{x}", "val_loss": [0.1 * i for i in range(500)]}
 
     exp = Experiment(name="res", main=lambda ctx: ctx.map(train, [1]))
     _drive(exp, LocalApparatus("res"))
@@ -999,7 +999,7 @@ def test_results_elides_by_default_and_full_restores_the_repr(tmp_path: Path, mo
 
     cmd_results(argparse.Namespace(name="res", key=None, app="local", full=False))
     brief = capsys.readouterr().out
-    assert "'label': 'cell-1'" in brief and "500 floats: 0 → 49.9" in brief
+    assert "'label': 'run-1'" in brief and "500 floats: 0 → 49.9" in brief
     assert len(brief) < 200
 
     cmd_results(argparse.Namespace(name="res", key=None, app="local", full=True))

@@ -7,8 +7,8 @@ The fix-a-bug-and-re-run loop, and how a task's identity keeps it fast and corre
 <!-- prettier-ignore -->
 | You want to… | Do this | What re-runs |
 | --- | --- | --- |
-| Fix a bug in a step | Edit the fn, `mini run` | Every stale cell of that fn — in place, same keys (FAILED cells relaunch automatically); *other* steps stay hits |
-| Fix a bug without redoing finished cells | Edit the fn, `mini run --keep-stale-done` | Only cells that never finished; DONE results are kept and badged `(stale code — kept)` |
+| Fix a bug in a step | Edit the fn, `mini run` | Every stale task of that fn — in place, same keys (FAILED tasks relaunch automatically); *other* steps stay hits |
+| Fix a bug without redoing finished tasks | Edit the fn, `mini run --keep-stale-done` | Only tasks that never finished; DONE results are kept and badged `(stale code — kept)` |
 | Add a config to a sweep | Append to `configs`, `mini run` | Only the new key |
 | Remove a config | Delete it from `configs` | Nothing — its old record shows `(superseded)` |
 | Re-run a finished step | Edit the fn, or pass `version=` | That step — a new attempt on the same record |
@@ -16,12 +16,12 @@ The fix-a-bug-and-re-run loop, and how a task's identity keeps it fast and corre
 
 ### Hotfix a sweep in bounded time
 
-Mid-sweep, a bug fails 20 of 100 cells while 80 finish fine. Because keys are identity, fixing the fn doesn't orphan anything — every cell keeps its key, and the tick judges each record against the new evidence:
+Mid-sweep, a bug fails 20 of 100 tasks while 80 finish fine. Because keys are identity, fixing the fn doesn't orphan anything — every task keeps its key, and the tick judges each record against the new evidence:
 
-- Default (`mini run`): all 100 cells are stale, so all 100 re-run, re-paying for the 80 good results.
-- Bounded (`mini run --keep-stale-done`): the 80 DONE cells are served as-is (their results predate the fix — `status` badges them `(stale code — kept)`, and the tick records them in the run's meta), and only the 20 failed cells re-run with the fixed code. No `retry` needed: a FAILED record whose code has since changed relaunches automatically, since it was waiting for the fix.
+- Default (`mini run`): all 100 tasks are stale, so all 100 re-run, re-paying for the 80 good results.
+- Bounded (`mini run --keep-stale-done`): the 80 DONE tasks are served as-is (their results predate the fix — `status` badges them `(stale code — kept)`, and the tick records them in the run's meta), and only the 20 failed tasks re-run with the fixed code. No `retry` needed: a FAILED record whose code has since changed relaunches automatically, since it was waiting for the fix.
 
-Keeping stale DONE results is a *judgment call* — it asserts the edit didn't change what the finished cells computed. The default deliberately re-runs them (bias to over-invalidate); reach for the flag when you know the fix only matters to the cells that failed.
+Keeping stale DONE results is a *judgment call* — it asserts the edit didn't change what the finished tasks computed. The default deliberately re-runs them (bias to over-invalidate); reach for the flag when you know the fix only matters to the tasks that failed.
 
 The same goes for a change to the evidence model itself. When mini starts tracking more of what a fn depends on (as when the walk began to follow modules loaded by path, #354), finished results can turn stale with nothing changed in what they computed. Keep them: run with `--keep-stale-done`, and re-run only when the experiment has its own reason to.
 
@@ -45,7 +45,7 @@ The traceback lives on the I/O plane (`mini logs <name> <key>`); the record keep
 
 ### A failed item fails its `map` — unless you allow partials
 
-By default `ctx.map` raises `Pending` until _every_ item has settled. Once the fan-out settles, any item that settled `FAILED`/`CANCELLED` makes the map raise an `ExceptionGroup` of `TaskFailed`, holding all of them at once so you see every failure. (`ctx.run`, being a single step, raises a bare `TaskFailed`.) The group holds each worker's stored traceback; handle it with `except* TaskFailed`. That's the right default when every cell matters, and since a settled failure won't relaunch, raising is how the DAG gives up instead of spinning. Recover with `retry`.
+By default `ctx.map` raises `Pending` until _every_ item has settled. Once the fan-out settles, any item that settled `FAILED`/`CANCELLED` makes the map raise an `ExceptionGroup` of `TaskFailed`, holding all of them at once so you see every failure. (`ctx.run`, being a single step, raises a bare `TaskFailed`.) The group holds each worker's stored traceback; handle it with `except* TaskFailed`. That's the right default when every task matters, and since a settled failure won't relaunch, raising is how the DAG gives up instead of spinning. Recover with `retry`.
 
 When some failures are expected — a bad hyperparameter region, an OOM at the extreme, a preempted container — pass `allow_partial=True`. The map still waits for in-flight tasks to settle, but then returns instead of raising on the failures. The result list stays index-aligned with the inputs, with the `MISSING` sentinel in each failed/cancelled position:
 
@@ -57,7 +57,7 @@ ok = [(c, r) for c, r in zip(configs, results, strict=True) if r is not MISSING]
 best = min(ok, key=lambda cr: cr[1]["val_loss"])
 ```
 
-`MISSING` is a falsey singleton distinct from `None` (which a task may legitimately return), so `r is MISSING` and `[r for r in results if r]` both work. The failed cells are still terminal — `retry` reruns them, and the next wake fills their real results — `allow_partial` just unblocks the map's downstream in the meantime.
+`MISSING` is a falsey singleton distinct from `None` (which a task may legitimately return), so `r is MISSING` and `[r for r in results if r]` both work. The failed tasks are still terminal — `retry` reruns them, and the next wake fills their real results — `allow_partial` just unblocks the map's downstream in the meantime.
 
 ## Reading results without re-running
 
