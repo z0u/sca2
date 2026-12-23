@@ -28,7 +28,7 @@ src/mini/
 - Store and share large outputs: return `Artifact` handles instead of volume paths, share artifacts across experiments by name, and publish artifacts to a URL, in [storage.md](./references/storage.md).
 - Publish a report to the web: externalize a report's figures and data into a bundle, in [reports.md](./references/reports.md) (a literate script, `mini.lit`, publishes through the same bundle, with its woven Markdown beside the page); the `themed` figure hook that feeds it is in [vis.md](./references/vis.md). Designing the report before the run (preregistration, hypotheses) is a methodological concern, covered by the `science` and `sci-report` skills.
 
-To keep cost down, delegate launching and babysitting to the `experiment-monitor` subagent (it escalates to `experiment-doctor`); see running.md.
+Launch and wait from the session that wrote the experiment: start `bin/mini run <exp> --watch` as a background command, check it once or twice while it warms up, then let it wake you when it exits. A failure then reaches the agent that knows the code. Hand a run to the `experiment-monitor` subagent only when it is too long or too parallel to wait on here, and to `experiment-doctor` when a fix needs a fresh context; see running.md.
 
 ## Apparatus and Volume
 

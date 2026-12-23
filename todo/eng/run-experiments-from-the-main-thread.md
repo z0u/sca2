@@ -1,8 +1,8 @@
 ---
-status: partial
+status: done
 tags: [agents, mini]
-priority: high
 opened: 2026-10-01
+closed: 2026-12-23
 ---
 # Run experiments from the main thread by default
 
@@ -19,3 +19,5 @@ The skill also has to change where it now says the opposite: `references/running
 **2026-10-05, ex-2.2.22** — The run stalled after its first two prep tasks, with `status` showing "DAG suspended at the last tick — re-run to advance", and nothing ran on Modal until it was noticed in review. The `experiment-monitor` agent had launched it with a plain `run`, as `running.md` says, and did not issue the next one. I advanced it by hand and told the monitor to keep doing so. A backgrounded `run -w` from the main thread would have driven it through. Raised to priority, since every multi-stage run goes through this handoff.
 
 **2026-11-03, housekeeping** — Part of this is in place: `references/running.md` (§ Delegating & scheduling a long run) now says a long wait can stay in the main session, as one background `bin/mini watch --timeout … --json` loop that runs `bin/mini run` after each settled stage. What is left (checked again on 2026-12-15, unchanged): `SKILL.md` still makes delegating to `experiment-monitor` the default, the top of `running.md` still says not to pass `--watch` in an agent session, and there is no warm-up check yet.
+
+**2026-12-23** — Done. `SKILL.md` now makes a background `bin/mini run <exp> --watch` from the session that wrote the experiment the default, and keeps `experiment-monitor` for runs too long or too parallel to wait on there. `running.md` no longer warns against `--watch` (it says to run it in the background), and its new § Waiting for a run has the warm-up check.
