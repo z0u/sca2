@@ -69,6 +69,7 @@ BATCH_SEED = 515_000
 
 PREFIX = "reports/m2/task-gradient"
 RESULTS_REF = PREFIX + "/results"
+BY_OP_REF = PREFIX + "/by-op"
 
 
 def stream_with_deltas(model, x, deltas):
@@ -243,6 +244,95 @@ def gradients_one(config, anchor: dict, anti: dict, anchor_slices, anti_slices, 
     return rows
 
 
+N_PER_OP = 64
+# Held-out contexts per op for the measurement by op, the first of each op in the held-out set.
+
+
+def by_op_one(config, anchor: dict, anti: dict, anti_slices, holdout, kept_checkpoints, checkpoint, label: str,
+              epochs: tuple[int, ...], end: int, n_per_op: int = N_PER_OP) -> list[dict]:  # fmt: skip
+    """The e₁ part of the task and anti gradients at each state, on held-out contexts of one op at a time, at each
+    checkpoint of one run: where `gradients_one` sums over training batches with every op mixed, this keeps the
+    anchored op apart from the rest, and keeps the sign.
+
+    Each op is its own batch of *n_per_op* whole contexts (the loss a mean over that batch), so the sums compare
+    across ops. Keys, per op in `OP_NAMES` order and then per slice, each a sum over positions:
+
+    - `task`: Σ |g·e₁|, g the tangent gradient of the cross-entropy;
+    - `task_in`: the part whose descent step moves the state toward ±e₁ (|α| up);
+    - `task_net`: Σ of the descent step's e₁ move, signed toward ±e₁ (positive: |α| up);
+    - `task_norm`: Σ |g|;
+    - `anti`: Σ |g·e₁| for the anti term with its per-slice weights at that epoch inside it (its descent step always
+      moves |α| down);
+    - `alpha_abs`: mean |α| over positions.
+    """
+    import equinox as eqx
+    import jax
+    import jax.numpy as jnp
+    import jax.random as jr
+
+    from sca.anchoring import AnchorSpec, AntiSpec, _take_slices, anti_subspace_term
+    from sca.model import build_model
+    from sca.training.loop import cross_entropy
+    from mini.store import get
+
+    spec_a, spec_n = AnchorSpec(**anchor), AntiSpec(**anti)
+    workdir = ex2221.get_data_dir() / "task-gradient-by-op" / label
+    ho = ex2216.load_holdout(get(holdout, workdir / "holdout.npz"), K)
+    groups = [ho.tokens[np.flatnonzero(ho.op_ids == o)[:n_per_op]] for o in range(len(OP_NAMES))]
+    axis = spec_a.axes[0]
+    anti_sel = tuple(sorted(set(anti_slices)))
+
+    @eqx.filter_jit
+    def grads(model, tokens, anti_w):
+        x, y = tokens[:, :-1], tokens[:, 1:]
+
+        def terms(d):
+            states, logits = stream_with_deltas(model, x, d)
+            live = (x != 0).astype(states.dtype)
+            task = cross_entropy(logits, y)
+            anti_ = anti_subspace_term(_take_slices(states, anti_sel), live, spec_a.axes, slice_w=anti_w)
+            return jnp.stack([task, anti_]), states
+
+        L1 = len(model.transformer.blocks) + 1
+        d0 = jnp.zeros((L1, *x.shape, model.transformer.wte.shape[1]), jnp.float32)
+        jac, states = jax.jacrev(terms, has_aux=True)(d0)
+        h = states / jnp.linalg.norm(states, axis=-1, keepdims=True)
+        jac = jac - (jac * h).sum(-1, keepdims=True) * h
+        c = jac[..., axis]
+        cos = h[..., axis]
+        live = (x != 0).astype(jnp.float32)
+        inward = -c[0] * jnp.sign(cos)
+
+        def tot(v):
+            return (v * live).sum((-1, -2))
+
+        return {
+            "task": tot(jnp.abs(c[0])),
+            "task_in": tot(jnp.maximum(inward, 0.0)),
+            "task_net": tot(inward),
+            "task_norm": tot(jnp.linalg.norm(jac[0], axis=-1)),
+            "anti": tot(jnp.abs(c[1])),
+            "alpha_abs": tot(jnp.abs(cos)) / live.sum(),
+        }
+
+    def measure(model, epoch: int) -> dict:
+        anti_w = np.broadcast_to(np.asarray(spec_n(float(epoch)), np.float64), (len(anti_sel),))
+        per = [grads(model, jnp.asarray(g), jnp.asarray(anti_w, jnp.float32)) for g in groups]
+        keys = per[0].keys()
+        return {"label": label, "epoch": epoch} | {k: [np.asarray(r[k]).tolist() for r in per] for k in keys}
+
+    rows = []
+    for e in epochs:
+        if e == 0:
+            model = build_model(config.model, key=jr.key(config.seed))
+        elif e == end:
+            model, _, _, _ = ex2216._load_run(checkpoint, workdir / "end")
+        else:
+            model = ex2221.kept_checkpoint(kept_checkpoints, e, workdir / "kept")[0]
+        rows.append(measure(model, e))
+    return rows
+
+
 def resolve_runs(seeds: tuple[int, ...]) -> list[dict]:
     """The fixed confirmation's end and kept checkpoints at *seeds*, by ref."""
     from mini.store import get_ref
@@ -278,6 +368,16 @@ def publish(rows: list[list[dict]]) -> dict:
     return {"n_rows": len(body["runs"])}
 
 
+def publish_by_op(rows: list[list[dict]]) -> dict:
+    import json
+
+    from mini.store import put, set_ref
+
+    body = {"design": design() | {"ops": list(OP_NAMES), "n_per_op": N_PER_OP}, "runs": [r for x in rows for r in x]}
+    set_ref(BY_OP_REF, put(json.dumps(body).encode(), name="task-gradient-by-op.json"))
+    return {"n_rows": len(body["runs"])}
+
+
 def run(ctx: Ctx, seeds: tuple[int, ...] = SEEDS, epochs: tuple[int, ...] = MEASURED_EPOCHS,
         n_batches: int = N_BATCHES, publishes: bool = True) -> dict:  # fmt: skip
     resolved = ctx.run(ex2222.resolve_reused, [], role="prep")
@@ -301,8 +401,23 @@ def run(ctx: Ctx, seeds: tuple[int, ...] = SEEDS, epochs: tuple[int, ...] = MEAS
         [n_batches] * n,
         role="measure",
     )
+    by_op = ctx.map(
+        by_op_one,
+        [rows[f["model_seed"]]["config"] for f in found],
+        [rows[f["model_seed"]]["anchor"] for f in found],
+        [rows[f["model_seed"]]["anti"] for f in found],
+        [sps.EVERY] * n,
+        [resolved["holdout"]] * n,
+        [f["kept_checkpoints"] for f in found],
+        [f["checkpoint"] for f in found],
+        [f["label"] for f in found],
+        [epochs] * n,
+        [EPOCHS] * n,
+        role="measure",
+    )
     if not publishes:
-        return {"rows": [len(m) for m in measured], "first": measured[0][0]}
+        return {"rows": [len(m) for m in measured], "first": measured[0][0], "by_op": by_op[0][0]}
+    ctx.run(publish_by_op, by_op, role="prep")
     return ctx.run(publish, measured, role="prep")
 
 
