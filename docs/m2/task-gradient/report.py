@@ -679,7 +679,7 @@ In shares the picture turns over, because the task gradient grows: from epoch 16
 
 So a weight that holds the anti term at a fixed share of the task gradient would behave, from epoch 16 on, much like a constant anti weight. It would not reproduce the easing of the recipe, which lowers the share a few times at the shallow slices and by an order of magnitude at the deepest.
 
-Earlier work speaks to a constant anti weight: holding it at its epoch-64 level to the end lowers removal (the late spill scout), and a flat anti weight loses grading (ex-2.1.11). If those findings hold here, a fixed share would have the same effects.
+Earlier work speaks to a constant anti weight. On the current recipe, a weight of 0.17 at every slice and epoch did about as well as the recipe, though higher weights cost removal on some seeds (the flat-anti experiment). Holding the weight at its epoch-64 level to the end lowers removal (the late spill scout), and on an older recipe a flat anti weight lost grading (ex-2.1.11). So a fixed share may work in a narrow band of levels.
 
 <!-- REVIEW: "likely acts through the shared weights" lowered to "may": E2 measures only the net over all positions on held-out contexts, from epoch 32 on, and no measurement here is taken at the parameters. Verify: a per-role split of `task_net`, or a parameter gradient, would let this firm up. -->
 The task gradient on the states of other ops moves them outward on balance, more strongly than the anti term does (E2). So whatever draws other ops toward e₁ may act through the shared weights, out of sight of a state gradient, or at a few positions that the sum over a context hides. A signal for a self-tuning weight may then be found at the parameters that write e₁, or in the inward drift on `difference`, rather than in the size of the task gradient.
@@ -699,6 +699,9 @@ r"""
 
 <a id="ref-fixed-confirm"></a>[fixed confirmation](/docs/m2/fixed-confirm/report.py)
 :   The recipe of record (`τ_ℓ fixed`) keeps the anchor on all eight runs at seeds 712 to 719, with no run near the spill criterion.
+
+[flat-anti](/docs/m2/flat-anti/report.py)
+:   On the current recipe, an anti weight of 0.17 at every slice and every epoch met the bar for doing about as well as the recipe at eight seeds; a higher one cost removal on some seeds.
 
 [late spill scout](/docs/m2/late-spill-scout/report.py)
 :   Holding the anti weight at its epoch-64 level to the end lowers spill and removal on every seed.
