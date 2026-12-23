@@ -102,7 +102,7 @@ fi
     # Reflection notes live outside the repo so they outlast compaction; this
     # line runs again after every compaction, so a thread finds its notes again.
     if [[ -d /mnt/project-files ]]; then
-        echo "Reflection notes, if this thread keeps any: /mnt/project-files/reflections/notes/ (see AGENTS.md)"
+        echo "Reflection notes, if this thread keeps any: its own file in /mnt/project-files/reflections/notes/ (read no other; see AGENTS.md)"
     fi
     if [[ -x .venv/bin/mini ]]; then
         echo "Experiments: $(COLUMNS=200 MINI_PROG=bin/mini .venv/bin/mini 2>&1)"
