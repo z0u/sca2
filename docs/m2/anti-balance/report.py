@@ -79,7 +79,7 @@ def balance(key: str, i: int):
     """
 
     def f(r: dict) -> float:
-        g = sum(np.asarray(r[key][grp]) for grp in ex.GROUPS)
+        g = np.sum([np.asarray(r[key][grp]) for grp in ex.GROUPS], axis=0)
         return -(g[i, T] + r["pull_w"] * g[i, A]) / g[i, i]
 
     return f
@@ -95,7 +95,7 @@ def whole_over_anti(r: dict) -> float:
     """The length of the whole gradient at the scheduled weights over the length of the scheduled anti gradient, both
     under the AdamW stand-in scaling.
     """
-    g = sum(np.asarray(r["gram_p"][grp]) for grp in ex.GROUPS)
+    g = np.sum([np.asarray(r["gram_p"][grp]) for grp in ex.GROUPS], axis=0)
     v = np.zeros(len(TERMS))
     v[[T, A, S_]] = 1.0, r["pull_w"], 1.0
     return float(np.sqrt((v @ g @ v) / g[S_, S_]))
