@@ -812,7 +812,7 @@ D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in e
 
 - [The anti and anchor gradients on the flat-anti runs](./m2/anti-balance/report.py)
 
-    A check, on the stored flat-anti runs (eight anti weights), of whether the balance between the anti and anchor gradients along e₁ marks a good anti weight. It holds near one at every weight, since the anchor gradient grows to meet a higher weight, so it does not pick out a weight; a controller holding it would settle weakly near 0.2. At the weights, the anti gradient cancels the other gradients along it at every weight.
+    A check, on the stored flat-anti runs (eight anti weights), of whether the balance between the anti and anchor gradients along e₁ marks a good anti weight. It stays near one at every weight from 0.115 to 0.2, since the anchor gradient grows with the weight and absorbs most of the change, so it does not pick out a weight, and a controller holding it would have little to steer by. At the weights, the anti gradient roughly cancels the other gradients along it in every condition.
 
     <span class="tags">`in-context` `anchoring` `reanalysis` `schedules`</span>
 
