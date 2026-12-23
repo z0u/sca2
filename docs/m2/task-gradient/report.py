@@ -123,6 +123,8 @@ ALPHA_DROP = med(ALPHA_MEAN_BATCH[:, at(0)] / ALPHA_MEAN_BATCH[:, at(64)])
 E1_SHARE_EMB_LOW = float(med(E1_SHARE)[1:, 0].min())  # trained, the embedding
 ANTI_START = med(ANTI_SHARE[:, at(0)])  # per slice, on the untrained model
 PULL_FALL = med(PULL[:, at(64), 1:4] / PULL[:, at(352), 1:4])  # the unweighted anchor-term gradient, epoch 64 to 352
+# The scheduled anti gradient along e₁ over the scheduled anchor gradient, at the slices the anchor term pools over.
+ANTI_OVER_PULL = med(table("anti_sched")[:, at(16) :, 1:4] / (PULL * PULL_W)[:, at(16) :, 1:4])
 TRAINED = slice(at(32), at(352) + 1)  # past the first jump, before the end anneal
 # The share of runs and checkpoints in which the task moves states inward on balance, at slices 1 to 4.
 NET_D_IN = float((NET_D[:, TRAINED, 1:] > 0).mean())
@@ -334,7 +336,7 @@ def drift_figure() -> str:
                     "label": "anti term on `difference`",
                 },  # fmt: skip
             ],
-            "ylabel": "Σ g₁, inward +",
+            "ylabel": "`diff`: Σ g₁, inward +",
             "ylim": (-0.3, 0.3),
             "scale": "symlog",
             "linthresh": lin,
@@ -346,7 +348,7 @@ def drift_figure() -> str:
                 {"x": EPOCHS, "y": NET_O, "ink": O_INK, "marker": "o", "label": "task, net, on other ops"},
                 {"x": EPOCHS, "y": -ANTI_O, "ink": O_INK, "marker": "v", "ls": ":", "label": "anti term on other ops"},
             ],
-            "ylabel": "Σ g₁, inward +",
+            "ylabel": "others: Σ g₁, inward +",
             "ylim": (-0.3, 0.3),
             "scale": "symlog",
             "linthresh": lin,
@@ -418,6 +420,22 @@ def share_figure() -> str:
             "scale": "log",
             "height": 1.6,
         },
+        {
+            "series": [
+                {
+                    "x": EPOCHS,
+                    "y": np.where(PULL_W > 0, table("anti_sched") / (PULL * PULL_W), np.nan),
+                    "ink": ANTI_INK,
+                    "marker": "v",
+                    "label": "anti over anchor, both as scheduled",
+                },  # fmt: skip
+                {"x": EPOCHS, "y": np.ones_like(TASK[0]), "ink": GHOST, "ref": True, "ls": "--", "label": "equal"},
+            ],
+            "ylabel": "anti / anchor",
+            "ylim": (0.1, 10),
+            "scale": "log",
+            "height": 0.8,
+        },
     ]
     alt = """
         Five columns, one per slice from the embedding to slice 4, epoch 0 to 400, the share on a log scale, with the
@@ -425,7 +443,7 @@ def share_figure() -> str:
         about a percent or less by epoch 16, rises a little to epoch 32, and then declines to the end anneal at epoch
         360, more at the deeper slices, and drops again. At its epoch-0 weight it declines much less after epoch 64. The
         anchor term's share rises from zero with its warm-up and then declines too. A flat mute stays at a quarter of a
-        percent throughout. Under the panels the anti weight eases from 0.25 to its hold at that slice, the anchor weight
+        percent throughout. A second row shows the anti term over the anchor term: it stays between about a half and one and a half from epoch 16 to the end at slices 1 to 3. Under the panels the anti weight eases from 0.25 to its hold at that slice, the anchor weight
         ramps to 0.1 by epoch 40, τ_p sharpens from 1 to 0.1 by epoch 40, τ_ℓ stays at 0.1, and the learning rate warms
         up and decays.
     """
@@ -439,7 +457,7 @@ def share_figure() -> str:
         weight (for the anti term, its per-slice weights inside the term, as in training), divided by Σ|g₁| of the task
         at the same checkpoint. Dotted: the anti term at its epoch-0 weight on every slice, on the same states. Dashed:
         the share a directional mute at weight {MUTE} removes, held flat (the inward part of the task, times the weight).
-        The anchor term acts on slices 1 to 3; its share at the embedding reaches it from above. {STRIP_KEY}
+        The anchor term acts on slices 1 to 3; its share at the embedding reaches it from above. Lower row: Σ|g₁| of the anti term over that of the anchor term, both at their scheduled weights, where the anchor weight is above zero. {STRIP_KEY}
         """,
     )
 
@@ -516,7 +534,7 @@ We check this on stored runs, with no new training. On the kept checkpoints of t
 rf"""
 ## Observations
 
-- [The task gradient along e₁ grows (E1)](#the-task-gradient-along-e1-grows-e1): it rises {word(float(JUMP.min()))} to {word(float(JUMP.max()))} over the first 16 epochs, dips a little, then climbs to the end, where the anti schedule falls. The task gives e₁ about the share of its gradient that it gives any direction.
+- [The task gradient along e₁ grows (E1)](#the-task-gradient-along-e1-grows-e1): it rises {word(float(JUMP.min()))} to {word(float(JUMP.max()))} over the first 16 epochs, dips a little, then climbs slowly to the end, whereas the anti schedule falls. The task gives e₁ about the share of its gradient that it gives any direction.
 - [Which way the task moves states along e₁ (E2)](#which-way-the-task-moves-states-along-e1-e2): on balance, the task moves `difference` states inward (toward ±e₁) and the states of other ops outward, after the embedding. On other ops, that outward drift is larger than the anti gradient at slices 1 to 4 from epoch 32 on.
 - [The anti share drops, then declines (E3)](#the-anti-share-drops-then-declines-e3): the anti gradient starts at a tenth to a third of the task gradient along e₁, depending on the slice, and drops to about a percent or less by epoch 16, as the task gradient grows and the states leave e₁. From there a constant anti weight would hold its share within about a factor of two, while the easing of the recipe makes the share fall gradually, a few times at the embedding and slice 1 and by an order of magnitude at slice 4.
 - [How far the states lie along e₁ (E4)](#how-far-the-states-lie-along-e1-e4): the mean alignment of the states drops two to three times over the first 64 epochs and then holds, while the anchor term holds `difference` close to e₁ at slices 2 to 4. So once the anchor has formed, the anti term has only weakly aligned states of other ops left to act on.
@@ -525,7 +543,7 @@ rf"""
 
 This is an exploratory re-analysis, with no preregistration and no gate. It reads the recipe of record (`τ_ℓ fixed`) at the eight seeds of the fixed confirmation (712 to 719). Each run kept checkpoints at epochs 16, 32, 64, and every 32 epochs after (evenly spaced from 64 on), and its end checkpoint at epoch 400; the untrained model of each seed (epoch 0) is rebuilt from its seed. That gives fifteen checkpoints per run. The kept checkpoints hold the weights only, so the optimizer state along training is not available.
 
-We measure on two sets of contexts. The first is 32 training batches per checkpoint, drawn the way training draws them, labels included; every checkpoint of a run gets the same draws, so a change along training is a change in the model and not in the batch. These batches mix the ops, and the anchor term acts on the labeled `difference` contexts among them (one in fifty). The second is held-out contexts, 64 of each op, as one batch per op, so that `difference` and the other ops can be compared. The task loss does not see the labels, so its gradient on labeled and unlabeled `difference` contexts differs only by chance, and the held-out set needs none.
+We measure on two sets of contexts. The first is 32 training batches per checkpoint, drawn the way training draws them, labels included; every checkpoint of a run gets the same draws, so a change along training is a change in the model and not in the batch. These batches mix the ops, and the anchor term acts on the labeled `difference` contexts among them (one in fifty). The second is held-out contexts, 64 of each op, as one batch per op, so that `difference` and the other ops can be compared. Both kinds of `difference` context pass through the same model, whose geometry the anchor and anti terms have shaped, and the model sees no label at its input. So the task gradient on labeled and unlabeled `difference` contexts should differ little, apart from anything the model kept of the particular contexts that were labeled in training, and the held-out set needs no labels.
 
 For each loss term we take the gradient with respect to the state at every slice: the full gradient arriving there, through every block above it. The states live on a sphere, so we keep only the part of the gradient tangent to it (the part that moves a state along the sphere rather than off it). The anchor term is taken at weight 1, and its schedule is applied afterwards. The anti term is taken twice:
 (a) with its per-slice weights at that epoch inside the term, as training applies them, so the gradient a slice gets from the slices above has their weights; and
@@ -625,7 +643,7 @@ The second stage is the gradual decline of the scheduled share. From epoch 64 to
 
 After the end anneal at epoch 360 every share drops again, by about ten times at every slice, as the weights do. The learning rate is near zero by then, so these last checkpoints change the model little.
 
-The share of the anchor term also declines after its warm-up, though its weight is constant. Its gradient on the `difference` states shrinks as they align with e₁ ({word(float(PULL_FALL.min()))} to {word(float(PULL_FALL.max()))} from epoch 64 to 352 at slices 1 to 3), which fits a pull toward a point on the sphere weakening as the state nears it, and the task gradient grows beside it. At slices 1 to 3 the scheduled anti share stays within a factor of two of the anchor share over this stretch.
+The share of the anchor term also declines after its warm-up, though its weight is constant. Its gradient on the `difference` states shrinks as they align with e₁ ({word(float(PULL_FALL.min()))} to {word(float(PULL_FALL.max()))} from epoch 64 to 352 at slices 1 to 3), which fits a pull toward a point on the sphere weakening as the state nears it, and the task gradient grows beside it. The scheduled anti term falls with it. At slices 1 to 3, the anti gradient along e₁ stays close to the anchor gradient along e₁ from epoch 16 to the end ({word(float(ANTI_OVER_PULL.min()))} to {word(float(ANTI_OVER_PULL.max()))} of it, over slices and checkpoints), as the lower row of the figure shows. So the hand-designed schedule keeps the two in rough balance, though nothing in it was set to do so; these runs can't tell whether the recipe works because of that balance.
 
 These re-weighted series keep the states of the scheduled runs. A run trained on a constant weight would have other states: the late spill scout found that holding the anti weight at its epoch-64 level to the end lowers spill and removal, so the states of such a run would lie differently along e₁. A weight tied to the task gradient would also feed back on the states it is measured on, and these stored runs can't show how that loop would settle.
 
