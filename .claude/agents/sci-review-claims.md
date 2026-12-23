@@ -19,6 +19,7 @@ What to look for:
 - Claims are in proportion to the evidence. One seed, one task, one architecture, in a synthetic setting, supports a narrower statement than a discussion tends to reach for. Where a claim outruns the data, lower its confidence first ("fits without proving", "may account for it"), and cut it only if it is wrong.
 - Other explanations for the main result are named, and addressed where the data can.
 - A claim about mechanism rests on a statistic the treatment does not optimize, and a side effect of a factor (on a normalizer, a denominator, or the size of a set being averaged over) is separated by another arm. The reasons are in `references/design.md` of `sci-report`.
+- Claims about earlier work match it, and earlier experiments that bear on a claim are cited. Run `./go find -n 5` on what the report varies and on each claim the Discussion makes about earlier results, and name any report it misses.
 - Negative and null results are reported as results, with what they rule out.
 - Numbers match what the code produces. Spot-check the ones the argument rests on, against the experiment module or the stored results, and say which you checked.
 - The report says what this experiment showed and what we make of it, and leaves out what we'll do next.
