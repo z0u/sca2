@@ -1,7 +1,8 @@
 ---
-status: open
+status: done
 tags: [anchoring, D2.3]
 opened: 2026-12-17
+closed: 2026-12-23
 ---
 # The anchor with the embedding table held off e₁
 
@@ -12,3 +13,5 @@ The anchor keeps the table off the axis with its anti term, which acts on the em
 ## Notes
 
 **2026-12-22, housekeeping** — Two earlier runs held the table off e₁ under the anchor, so a first step could start from them. The late-pull experiment (`docs/m2/late-pull/`) has a `deep-clean` arm that zeroes the e₁ component of every embedding after each step, with the pull on blocks 2 to 4 only and the anti term on every slice. There the spill of the full edit fell to about the selectivity criterion, with removal and the task as before, and in its E4 the anti hold changed the spill less than in `deep`. Its `whole` arm is the recipe of record at the same seeds, so a run with the pull on every slice and the table held off e₁ would pair with it. Before the in-context grammar, ex-2.2.7 ran `syntax-off-axis` (stored as `rows-clean`), which held only the syntax embeddings off e₁.
+
+**2026-12-23** — Closed without a run. The earlier runs above already show that a hard constraint on the table helps the anchor, and the recipe of record keeps the anti term alone to stay simple. The routing threads (mask push, update mask) already hold the table off e₁ as part of their base, so the constraint gets tested there as D2.3 needs it.
