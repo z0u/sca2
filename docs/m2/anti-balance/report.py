@@ -346,6 +346,8 @@ def summary_table() -> str:
 # %%
 
 rf"""
+# The anti and anchor gradients on the flat-anti runs
+
 /// tip |
 <!-- lede -->
 <!-- REVIEW: was "The two terms come into balance on their own, so the balance does not pick out a weight" and "At the weights, the balance holds at every weight too"; E1 shows about two thirds of a change in weight absorbed over a 1.7× range, not all of it, and E4 shows the balance at the weights only under the stand-in scaling, around a whole gradient that is not small. Verify: RATIO_UP beside 0.2 / 0.115, and KAPPA_RAW_MED beside KAPPA_MED. -->
