@@ -1,5 +1,6 @@
 ---
 status: open
+priority: high
 tags: [D2.3, anchoring, training]
 opened: 2026-12-05
 ---
