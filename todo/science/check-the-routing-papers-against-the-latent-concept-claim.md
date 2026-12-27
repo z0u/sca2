@@ -1,5 +1,6 @@
 ---
 status: open
+priority: high
 tags: [routing, D2.3, writing]
 opened: 2026-12-18
 ---
