@@ -4,6 +4,7 @@ Two sweeps, two scopes:
 
 - **Per-experiment** (``mini gc <name>``): memo-store state — records, result dirs, staged calls — on either backend. Locally that's files under ``.mini/<name>``; on Modal the records live in a named ``Dict`` (which self-expires after 7 idle days) and the result dirs on the Volume (which never expire) — the same plan logic runs over a :class:`GcIO` adapter.
 - **Project store** (``mini gc --store``): the content-addressed artifact CAS, mark-and-sweep. *Mark* walks every experiment's records (both backends) and the store's refs; *sweep* deletes blobs nothing reaches. See :func:`collect_store_roots` for the safety posture — it fails closed.
+- **Caches** (``mini gc --caches``): the weave cache (``lit-cache/``) and the bucket's warm cache (``store-cache/``) under :func:`~mini.runs.cache_root`. Everything there can be rebuilt from the code and the bucket, so this sweep alone goes by age: it deletes files unused for longer than ``--idle``. A cache hit moves the file's mtime forward (:func:`~mini.store.mark_used`), so the mtime records the last use.
 
 Collectibility is judged against the store's own invariants, not age or size:
 
@@ -41,6 +42,10 @@ __all__ = [
     "collect_store_roots",
     "plan_store_gc",
     "apply_store_gc",
+    "CACHE_DIRS",
+    "CacheGcPlan",
+    "plan_cache_gc",
+    "apply_cache_gc",
 ]
 
 # The worker-written files an attempt owns; anything else in a result dir is
@@ -53,6 +58,9 @@ _ATTEMPT_FILE = re.compile(
 # ``--grace``). Two weeks is git's prune horizon, and comfortably longer than
 # any window in which an unseen writer could have referenced an old blob.
 GRACE_DEFAULT = "14d"
+
+# Delete cache files unused for longer than this by default (overridable via ``--idle``).
+IDLE_DEFAULT = "30d"
 
 
 # ---------------------------------------------------------------------------
@@ -437,3 +445,67 @@ def plan_store_gc(store: Store, roots: set[str], *, grace: float, now: float | N
 def apply_store_gc(store: Store, plan: StoreGcPlan) -> None:
     """Delete every blob in *plan* (and purge any warm cache of them)."""
     store.delete_blobs([b.sha256 for b in plan.unreferenced])
+
+
+# ---------------------------------------------------------------------------
+# Caches: rebuildable, so swept by age
+# ---------------------------------------------------------------------------
+
+
+# The cache directories under ``cache_root()`` that the sweep reaches. Both hold only copies: the weave cache
+# re-renders from the code, and the warm cache re-pulls from the bucket.
+CACHE_DIRS = ("lit-cache", "store-cache")
+
+
+@dataclass
+class CacheGcPlan:
+    idle: list[tuple[Path, int]] = field(default_factory=list)  # (file, size): what apply_cache_gc deletes
+    total_files: dict[str, int] = field(default_factory=dict)  # per cache dir
+    total_size: dict[str, int] = field(default_factory=dict)
+    idle_size: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def size(self) -> int:
+        return sum(size for _, size in self.idle)
+
+
+def plan_cache_gc(root: Path, *, idle: float, now: float | None = None) -> CacheGcPlan:
+    """Every file under *root*'s cache dirs (:data:`CACHE_DIRS`) last modified more than *idle* seconds ago.
+
+    A hit refreshes the mtime (:func:`~mini.store.mark_used`) and a write sets it, so an old mtime means neither has happened within the window. A file that vanishes mid-walk (another session's sweep, a temp file renamed in) is skipped.
+    """
+    now = time.time() if now is None else now
+    plan = CacheGcPlan()
+    for name in CACHE_DIRS:
+        files = size = idle_size = 0
+        for p in sorted((root / name).rglob("*")):
+            try:
+                st = p.lstat()
+            except FileNotFoundError:
+                continue
+            if not p.is_file() or p.is_symlink():
+                continue
+            files += 1
+            size += st.st_size
+            if now - st.st_mtime > idle:
+                plan.idle.append((p, st.st_size))
+                idle_size += st.st_size
+        plan.total_files[name], plan.total_size[name], plan.idle_size[name] = files, size, idle_size
+    return plan
+
+
+def apply_cache_gc(root: Path, plan: CacheGcPlan) -> None:
+    """Delete every file in *plan*, then the record directories under ``lit-cache/assets/`` that it left empty.
+
+    Other directories stay: the warm cache's ``cas/<ab>/`` fan-out is bounded, and removing one could race a writer that has just made it.
+    """
+    for p, _ in plan.idle:
+        p.unlink(missing_ok=True)
+    assets = root / "lit-cache" / "assets"
+    if not assets.is_dir():
+        return
+    for d in sorted((d for d in assets.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
+        try:
+            d.rmdir()  # only succeeds when empty
+        except OSError:
+            pass

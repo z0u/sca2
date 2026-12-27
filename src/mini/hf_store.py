@@ -26,7 +26,18 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, cast
 
-from mini.store import Artifact, BlobStat, LocalStore, Store, _cas_key, _hash_file, _tree_sha, artifact_shas, tmp_suffix
+from mini.store import (
+    Artifact,
+    BlobStat,
+    LocalStore,
+    Store,
+    _cas_key,
+    _hash_file,
+    _tree_sha,
+    artifact_shas,
+    mark_used,
+    tmp_suffix,
+)
 
 __all__ = ["HFStore"]
 
@@ -236,7 +247,9 @@ class HFStore(Store):
         return self._cache.has(sha256) or self._remote_has(_cas_key(sha256))
 
     def _cache_blob(self, sha256: str, src: Path) -> None:
-        if not self._cache.has(sha256):
+        if self._cache.has(sha256):
+            mark_used(self._cache._blob_path(sha256))
+        else:
             self._cache._write_blob(sha256, src)
 
     # -- blobs ----------------------------------------------------------------
@@ -252,7 +265,12 @@ class HFStore(Store):
 
         The single place bytes come off the bucket. Batching matters as much when downloading as when uploading: each ``download_bucket_files`` call pays the fixed paths-info + metadata round trips before any bytes move, so pulling *n* blobs one call at a time serializes that floor *n* times over.
         """
-        missing = [s for s in dict.fromkeys(sha256s) if not self._cache.has(s)]
+        missing = []
+        for s in dict.fromkeys(sha256s):
+            if self._cache.has(s):
+                mark_used(self._cache._blob_path(s))
+            else:
+                missing.append(s)
         if not missing:
             return
         infos = self._paths_info([_cas_key(s) for s in missing])
@@ -342,6 +360,7 @@ class HFStore(Store):
             cached = self._ref_cache_path(info)
             if cached is not None and cached.exists():
                 out[paths[path]] = cached.read_text()
+                mark_used(cached)
             else:
                 pull[path] = (info, cached)
         if not pull:

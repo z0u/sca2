@@ -33,6 +33,7 @@ import mimetypes
 import os
 import uuid
 import shutil
+import time
 import tomllib
 import types
 from abc import ABC, abstractmethod
@@ -659,6 +660,21 @@ def _hf_token() -> str | None:
 def tmp_suffix() -> str:
     """A temp-file suffix unique to this writer, across containers that share a cache folder (their pids can coincide)."""
     return f".tmp.{os.getpid()}-{uuid.uuid4().hex[:8]}"
+
+
+MARK_USED_EVERY = 3600.0
+
+
+def mark_used(path: Path) -> None:
+    """Note a cache hit on *path* by moving its mtime to now, so ``mini gc --caches`` can tell recent use from disuse.
+
+    The modification time stands in for the access time because the shared folder's mount does not keep one. A file touched within the last :data:`MARK_USED_EVERY` seconds is left alone, so a burst of hits costs one metadata write, and any error is ignored: the mark only steers the sweep.
+    """
+    try:
+        if time.time() - path.stat().st_mtime > MARK_USED_EVERY:
+            os.utime(path)
+    except OSError:
+        pass
 
 
 def store_for(root: Path | str, *, cache_root: Path | str | None = None) -> Store:

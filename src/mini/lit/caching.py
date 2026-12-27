@@ -21,7 +21,7 @@ from typing import Any, Callable, ParamSpec, TypeVar, overload
 
 from mini.memo import _builtin_name, _is_project_source, _value_json, reachable_values, task_key_parts
 from mini.reports import current_publisher
-from mini.store import tmp_suffix
+from mini.store import mark_used, tmp_suffix
 
 __all__ = ["memo", "cache_dir", "set_cache_dir"]
 
@@ -135,6 +135,10 @@ def memo(fn: Callable[P, R] | None = None, /, *, version: str | None = None) -> 
                     )
                 ):
                     _hot[key, evidence] = rec
+                    mark_used(path)
+                    copies = _asset_copies(key, evidence)
+                    for n in rec["assets"]:
+                        mark_used(copies / n)
                     return rec["value"]
 
             mark = len(pub.log) if pub is not None else 0

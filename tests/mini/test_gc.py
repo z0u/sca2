@@ -181,17 +181,19 @@ def test_cmd_gc_dry_run_then_apply(with_superseded, capsys):
 
     from mini.__main__ import cmd_gc, cmd_status
 
-    cmd_gc(argparse.Namespace(name="gccli", app="local", apply=False, store=False))
+    cmd_gc(argparse.Namespace(name="gccli", app="local", apply=False, store=False, caches=False))
     out = capsys.readouterr().out
     assert "dry run" in out and "superseded" in out
     assert len(store.records()) == 3  # nothing deleted
 
-    cmd_gc(argparse.Namespace(name="gccli", app="local", apply=True, store=False))
+    cmd_gc(argparse.Namespace(name="gccli", app="local", apply=True, store=False, caches=False))
     assert "reclaimed" in capsys.readouterr().out
     assert len(store.records()) == 2
 
     cmd_status(argparse.Namespace(name="gccli", app="local"))  # the cleaned store still reads done
     assert "—  done  (2 tasks)" in capsys.readouterr().out
 
-    cmd_gc(argparse.Namespace(name="gccli", app="local", apply=False, store=False))  # idempotent: nothing left
+    cmd_gc(
+        argparse.Namespace(name="gccli", app="local", apply=False, store=False, caches=False)
+    )  # idempotent: nothing left
     assert "nothing to collect" in capsys.readouterr().out

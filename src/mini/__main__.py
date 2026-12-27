@@ -3,7 +3,7 @@
 
 An experiment is a ``main(ctx)`` DAG (or a single sweep, lowered to one ``ctx.map``). Each subcommand is a quick, stateless call against the durable memo store, so an agent (or you) can drive, poll, and gather without holding a session open:
 
-    python -m mini run    docs/pipeline/experiment.py --watch  # drive a DAG to completion (live bar) python -m mini run    docs/pipeline/experiment.py          # advance one wake, then return python -m mini run    docs/pipeline/experiment.py --budget 2h  # auto-cancel the run past a wall-clock budget python -m mini retry  docs/pipeline/experiment.py          # reset FAILED/CANCELLED, then advance python -m mini ls                                          # experiments + task state python -m mini watch  pipeline                             # block until the run settles, read-only (exit 0 iff DONE) python -m mini watch  pipeline --timeout 10m --json        # bounded wait: exit 0 done / 1 failed / 3 attention / 124 timeout python -m mini status pipeline                             # per-task state + metrics, by NAME (--json for scripts) python -m mini status pipeline --brief                     # aggregate + counts + only tasks needing attention python -m mini results pipeline                            # per-task results python -m mini logs   pipeline <key>                       # a failed task's traceback python -m mini explain pipeline <key>                      # why this re-ran: evidence + attempt timeline python -m mini lineage pipeline                            # provenance: git, who/what ran it, environment, upstreams python -m mini cost    pipeline                            # reconcile the run's Modal cost (post-run billing) python -m mini cancel pipeline                             # stop in-flight tasks python -m mini gc     pipeline                             # plan a memo-storage sweep (--apply to delete) python -m mini gc     --store                              # plan an artifact-CAS sweep (--apply to delete)
+    python -m mini run    docs/pipeline/experiment.py --watch  # drive a DAG to completion (live bar) python -m mini run    docs/pipeline/experiment.py          # advance one wake, then return python -m mini run    docs/pipeline/experiment.py --budget 2h  # auto-cancel the run past a wall-clock budget python -m mini retry  docs/pipeline/experiment.py          # reset FAILED/CANCELLED, then advance python -m mini ls                                          # experiments + task state python -m mini watch  pipeline                             # block until the run settles, read-only (exit 0 iff DONE) python -m mini watch  pipeline --timeout 10m --json        # bounded wait: exit 0 done / 1 failed / 3 attention / 124 timeout python -m mini status pipeline                             # per-task state + metrics, by NAME (--json for scripts) python -m mini status pipeline --brief                     # aggregate + counts + only tasks needing attention python -m mini results pipeline                            # per-task results python -m mini logs   pipeline <key>                       # a failed task's traceback python -m mini explain pipeline <key>                      # why this re-ran: evidence + attempt timeline python -m mini lineage pipeline                            # provenance: git, who/what ran it, environment, upstreams python -m mini cost    pipeline                            # reconcile the run's Modal cost (post-run billing) python -m mini cancel pipeline                             # stop in-flight tasks python -m mini gc     pipeline                             # plan a memo-storage sweep (--apply to delete) python -m mini gc     --store                              # plan an artifact-CAS sweep (--apply to delete) python -m mini gc     --caches                             # plan a sweep of idle cache files (--apply to delete)
 
 State is addressed by experiment NAME (one memo store per experiment). ``--app`` picks the backend; when omitted, every verb follows the backend the experiment was launched on (stamped in ``.mini/<name>/.app``), then ``$MINI_APP`` / ``[tool.mini] app``, then local — so after ``run --app modal``, a plain ``status`` reads the Modal control plane.
 """
@@ -25,7 +25,7 @@ from typing import Any, cast
 
 from mini.apparatus import Apparatus
 from mini.experiment import Experiment, load_experiment
-from mini.gc import GRACE_DEFAULT
+from mini.gc import GRACE_DEFAULT, IDLE_DEFAULT
 from mini.local_apparatus import LocalApparatus
 from mini.memo import META_KEY, MemoStore
 from mini.orchestration import BudgetExpired, TaskFailed, retry, tick
@@ -1278,14 +1278,21 @@ _GC_LABEL = {
 def cmd_gc(args: argparse.Namespace) -> None:
     """Reclaim storage no current read path can reach. Dry run unless ``--apply``.
 
-    Two scopes: ``mini gc <name>`` sweeps one experiment's memo state (superseded records with their result dirs, replaced attempt files, orphaned result dirs, staged calls) on whichever backend it ran on; ``mini gc --store`` mark-and-sweeps the project artifact CAS. Neither touches a current record — a DONE result is a future memo hit, and deleting a FAILED record would silently turn a terminal failure into a relaunch.
+    Three scopes: ``mini gc <name>`` sweeps one experiment's memo state (superseded records with their result dirs, replaced attempt files, orphaned result dirs, staged calls) on whichever backend it ran on; ``mini gc --store`` mark-and-sweeps the project artifact CAS; ``mini gc --caches`` deletes cache files unused for longer than ``--idle``. The first two never touch a current record — a DONE result is a future memo hit, and deleting a FAILED record would silently turn a terminal failure into a relaunch.
     """
-    if args.store and args.name:
-        raise SystemExit("pass an experiment name or --store, not both (the store sweep is project-wide)")
+    if sum(map(bool, (args.name, args.store, args.caches))) > 1:
+        raise SystemExit("pass one of an experiment name, --store or --caches (the last two are project-wide)")
     if args.store:
         return _gc_store(args)
+    if args.caches:
+        return _gc_caches(args)
     if not args.name:
-        raise SystemExit("pass an experiment name (memo sweep) or --store (artifact CAS sweep)")
+        raise SystemExit("pass an experiment name (memo sweep), --store (artifact CAS sweep) or --caches")
+    _gc_experiment(args)
+
+
+def _gc_experiment(args: argparse.Namespace) -> None:
+    """Sweep one experiment's memo state. Dry run unless ``--apply``."""
     from mini.gc import apply_gc, plan_gc
 
     apparatus = _build_apparatus(args.name, args)
@@ -1512,6 +1519,27 @@ def _gc_store(args: argparse.Namespace) -> None:
         print(f"dry run — pass --apply to reclaim {_human_size(plan.size)}")
 
 
+def _gc_caches(args: argparse.Namespace) -> None:
+    """Delete files in the shareable caches (weave and warm) unused for longer than ``--idle``. Dry run unless ``--apply``."""
+    from mini.gc import CACHE_DIRS, apply_cache_gc, plan_cache_gc
+    from mini.runs import cache_root
+
+    root = cache_root()
+    plan = plan_cache_gc(root, idle=duration(args.idle))
+    print(f"caches under {root} — gc plan (unused for {args.idle}):")
+    for name in CACHE_DIRS:
+        total, idle = plan.total_size[name], plan.idle_size[name]
+        print(f"  {name}/: {plan.total_files[name]} file(s), {_human_size(total)}; idle {_human_size(idle)}")
+    if not plan.idle:
+        print("  nothing to collect")
+        return
+    if args.apply:
+        apply_cache_gc(root, plan)
+        print(f"reclaimed {_human_size(plan.size)}")
+    else:
+        print(f"dry run — pass --apply to reclaim {_human_size(plan.size)}")
+
+
 def cmd_cancel(args: argparse.Namespace) -> None:
     apparatus = _build_apparatus(args.name, args)
     keys = [args.key] if args.key else None
@@ -1714,11 +1742,17 @@ def main() -> None:
 
     p = sub.add_parser(
         "gc",
-        help="reclaim stale storage — an experiment's memo state by name, or --store for the artifact CAS "
-        "(dry run by default)",
+        help="reclaim stale storage — an experiment's memo state by name, --store for the artifact CAS, "
+        "or --caches for the weave and warm caches (dry run by default)",
     )
-    p.add_argument("name", nargs="?", help="experiment to sweep (omit with --store)")
+    p.add_argument("name", nargs="?", help="experiment to sweep (omit with --store or --caches)")
     p.add_argument("--store", action="store_true", help="mark-and-sweep the project artifact store instead")
+    p.add_argument("--caches", action="store_true", help="delete files in the weave and warm caches unused for --idle")
+    p.add_argument(
+        "--idle",
+        default=IDLE_DEFAULT,
+        help=f"delete cache files unused for longer than this (cache sweep; default {IDLE_DEFAULT})",
+    )
     p.add_argument(
         "--grace",
         default=GRACE_DEFAULT,

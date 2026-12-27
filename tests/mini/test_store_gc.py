@@ -409,7 +409,7 @@ def test_modal_gc_plan_and_apply_over_fakes(tmp_path: Path):
 
 
 def _store_ns(**kw) -> argparse.Namespace:
-    base = dict(name=None, store=True, apply=False, grace="0d", app=None)
+    base = dict(name=None, store=True, caches=False, apply=False, grace="0d", app=None)
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -440,5 +440,5 @@ def test_cmd_gc_store_dry_run_then_apply(
 def test_cmd_gc_rejects_name_and_store_together():
     from mini.__main__ import cmd_gc
 
-    with pytest.raises(SystemExit, match="not both"):
-        cmd_gc(argparse.Namespace(name="x", store=True, apply=False, grace="14d", app=None))
+    with pytest.raises(SystemExit, match="pass one of"):
+        cmd_gc(argparse.Namespace(name="x", store=True, caches=False, apply=False, grace="14d", app=None))
