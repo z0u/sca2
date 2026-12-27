@@ -20,4 +20,4 @@ Related: [anchor-the-not-difference-end-of-the-arc](./anchor-the-not-difference-
 
 ## Notes
 
-**2026-12-28** — The late HSV rise still shows in the routed runs, so this item is relevant to D2.3 as well. The masking scout's SGTM runs learned the other ops late (E9), and in the update-mask runs one run per update condition learned the HSV ops around epoch 230. Whether the recipe of record still rises late is unchecked; the fixed-confirm trajectories would answer that without training.
+**2026-12-28** — The late HSV rise still shows in the routed runs, so this item is relevant to D2.3 as well. The masking scout's SGTM runs learned the other ops late (E9), and in the update-mask runs one run per update condition learned the HSV ops around epoch 230. The recipe of record shows it too, on one seed in eight: in fixed-confirm, seed 718 learned the HSV ops late and missed the task gate at 400 epochs.
