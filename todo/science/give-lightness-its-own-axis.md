@@ -17,3 +17,7 @@ Two ways to change where lightness lands, from simplest:
 Check first whether the recipe of record still has late risers at all: the [fixed-confirm](/docs/m2/fixed-confirm/report.py) runs (seeds 712–719) record per-op scores along training, so that is an analysis of stored trajectories. Gradient routing is a third option (route the gradients of HSV contexts into a reserved region), but it gives the skill a place without the features, so it seems less likely to help.
 
 Related: [anchor-the-not-difference-end-of-the-arc](./anchor-the-not-difference-end-of-the-arc.md), which also proposes a second anchored axis.
+
+## Notes
+
+**2026-12-28** — The late HSV rise still shows in the routed runs, so this item is relevant to D2.3 as well. The masking scout's SGTM runs learned the other ops late (E9), and in the update-mask runs one run per update condition learned the HSV ops around epoch 230. Whether the recipe of record still rises late is unchecked; the fixed-confirm trajectories would answer that without training.
