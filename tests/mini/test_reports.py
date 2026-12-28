@@ -21,6 +21,7 @@ from mini.reports import (
     mark_verdicts,
     load_pins,
     mark_figures,
+    picture_themed_pairs,
     relative_urls,
     report_figures,
     report_glossary,
@@ -79,6 +80,41 @@ def test_report_figures_folds_themed_pairs_in_document_order():
     assert (figs[0].width, figs[0].height) == (640, 480)  # the light tag's size, seen first
     assert figs[1].alt == "A lone diagram"
     assert (figs[1].width, figs[1].height) == (None, None)  # a plain tag carries none
+
+
+def test_report_figures_folds_a_picture_like_a_pair():
+    html = (
+        '<figure><picture><source media="screen and (prefers-color-scheme: dark)" srcset="_assets/g-dark.png"'
+        ' width="641" height="480" /><img class="mini-themed-img" src="_assets/g-light.png" alt="Three panels"'
+        ' width="640" height="480" /></picture></figure>'
+    )
+    (fig,) = report_figures(html)
+    assert (fig.stem, fig.light, fig.dark, fig.alt) == (
+        "g",
+        "_assets/g-light.png",
+        "_assets/g-dark.png",
+        "Three panels",
+    )
+
+
+def test_picture_themed_pairs_folds_an_older_export():
+    """A reading mode ignores the CSS that hid one of the pair, and showed both."""
+    html = (
+        '<figure class="mini-themed-figure">\n'
+        '<img class="mini-themed-img-light" src="_assets/g-light.png" alt="A" width="640" height="480" />\n'
+        '<img class="mini-themed-img-dark" src="_assets/g-dark.png" alt="A" width="641" height="480" />\n'
+        "</figure>"
+    )
+    out = picture_themed_pairs(html)
+    assert out == (
+        '<figure class="mini-themed-figure">\n'
+        '<picture><source media="screen and (prefers-color-scheme: dark)" srcset="_assets/g-dark.png"'
+        ' width="641" height="480" />'
+        '<img class="mini-themed-img" src="_assets/g-light.png" alt="A" width="640" height="480" /></picture>\n'
+        "</figure>"
+    )
+    assert picture_themed_pairs(out) == out
+    assert [(f.light, f.dark) for f in report_figures(out)] == [("_assets/g-light.png", "_assets/g-dark.png")]
 
 
 def test_report_figures_reads_the_escaped_session_blob():

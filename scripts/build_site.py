@@ -27,6 +27,7 @@ from mini.report_print import print_bundle, print_stamp
 from mini.reports import (
     PDF_LEAF,
     PDF_TYPE,
+    DARK_SOURCE_MEDIA,
     PUBLISH_LOCK,
     ReportFigure,
     alternates,
@@ -35,6 +36,7 @@ from mini.reports import (
     insert_base,
     load_pins,
     mark_figures,
+    picture_themed_pairs,
     publish_lock,
     report_figures,
     reports,
@@ -581,6 +583,7 @@ def build_reports(
 
         html = resolve_html_links(page_html, links, from_dir=from_dir, out_dir=key, externalizing=externalizing)
         html = set_alternate(html, type=PDF_TYPE, href=pdf_url)  # the build's, in place of any an older export declared
+        html = picture_themed_pairs(html)  # an older export's light/dark <img> pair, as one <picture>
         html = mark_figures(html, link=ASSET_LINK)  # defer offscreen figures; mark them zoomable
         html = set_lightbox(html)  # click a figure for the full-size image, over a dimmed page
         index_url, source_url = _nav_urls(links, key=key, nb_rel=nb_rel, externalizing=externalizing)
@@ -761,7 +764,7 @@ def _figure_strip_html(strip: FigureStrip, *, from_dir: str, externalizing: bool
             f' loading="lazy" tabindex="0" data-mini-zoom{full}>'
         )
         if dark:
-            img = f'<picture><source media="(prefers-color-scheme: dark)" srcset="{base}{dark}">{img}</picture>'
+            img = f'<picture><source media="{DARK_SOURCE_MEDIA}" srcset="{base}{dark}">{img}</picture>'
         parts.append(img)
     return f'<div class="fig-strip">{"".join(parts)}</div>'
 

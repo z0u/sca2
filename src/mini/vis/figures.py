@@ -16,7 +16,6 @@ from __future__ import annotations
 import logging
 import re
 from functools import wraps
-from textwrap import dedent
 from typing import Callable, ParamSpec, TypeVar, overload
 
 from .plt import use_style
@@ -26,7 +25,7 @@ from collections.abc import Sequence
 
 from matplotlib.figure import Figure
 
-from mini.reports import Publisher, current_publisher, externalize_html
+from mini.reports import DARK_SOURCE_MEDIA, Publisher, current_publisher, externalize_html
 from mini.vis.plt import Stylesheet
 
 
@@ -234,11 +233,13 @@ def themed_figure_html(
 ) -> str:
     """Render light/dark matplotlib figures as an HTML figure element.
 
-    With ``publish`` set, each PNG is written out and referenced by a relative URL (named ``<name>-light.png`` / ``<name>-dark.png`` so a saved file reads sensibly); otherwise both inline as ``data:`` URIs. *name* is also surfaced as a ``data-asset-name`` attribute on each ``<img>`` for provenance.
+    With ``publish`` set, each PNG is written out and referenced by a relative URL (named ``<name>-light.png`` / ``<name>-dark.png`` so a saved file reads sensibly); otherwise both inline as ``data:`` URIs. *name* is also surfaced as a ``data-asset-name`` attribute on the ``<img>`` for provenance.
+
+    The pair goes out as one ``<picture>``: a ``<source>`` for the dark variant, taken on a screen in a dark colour scheme, and the light one as its ``<img>``. The browser fetches only the variant it shows, and a reading mode, which lifts images out of the page without its CSS, finds one image rather than both.
 
     *caption* is an HTML fragment (not Markdown — this seam is renderer-agnostic) placed in a ``<figcaption>`` inside the ``<figure>``. The :func:`themed` decorator renders its Markdown ``caption`` here for you.
 
-    Each ``<img>`` has explicit ``width``/``height`` attributes: the figure's *physical* size (PNG pixels × 96 CSS px/in ÷ save dpi), not its pixel count. Without them the browser displays 1 image px per CSS px, so the render dpi would leak into layout — a 192 dpi figure would paint at twice its figsize, and text sized to match the page would not. Pinning the CSS size makes the extra pixels crispness on high-dpr screens instead of extra inches, and lets the browser reserve the right space before the image loads.
+    The ``<img>`` and the ``<source>`` have explicit ``width``/``height`` attributes: the figure's *physical* size (PNG pixels × 96 CSS px/in ÷ save dpi), not its pixel count. Without them the browser displays 1 image px per CSS px, so the render dpi would leak into layout — a 192 dpi figure would paint at twice its figsize, and text sized to match the page would not. Pinning the CSS size makes the extra pixels crispness on high-dpr screens instead of extra inches, and lets the browser reserve the right space before the image loads.
     """
     import base64
     import html
@@ -298,13 +299,15 @@ def themed_figure_html(
         else "max-width: 100%; height: auto;"
     )
     escaped_style = html.escape(style)
-    # One stable class: the light/dark switch and the caption are rules in mini.lit's
-    # sheet (lit.css), which every page that shows a figure carries.
-    figure_class = "mini-themed-figure"
+    # One <picture>: the browser fetches and shows the variant that matches the reader's
+    # colour scheme, and anything that lifts images out of the page (a reading mode, a
+    # feed reader) finds one <img>. The light one is the fallback, and paper gets it too:
+    # the dark source asks for a screen.
     light_w, light_h = _css_size(light_png)
     dark_w, dark_h = _css_size(dark_png)
-    imgs = dedent(f"""
-        <img class="mini-themed-img-light" src="{light_uri}" alt="{escaped_alt}" width="{light_w}" height="{light_h}" style="{escaped_style}" data-asset-name="{escaped_name}" />
-        <img class="mini-themed-img-dark" src="{dark_uri}" alt="{escaped_alt}" width="{dark_w}" height="{dark_h}" style="{escaped_style}" data-asset-name="{escaped_name}" />
-        """)
-    return figure_html(imgs, caption=caption, class_=figure_class)
+    imgs = (
+        f'<picture><source media="{DARK_SOURCE_MEDIA}" srcset="{dark_uri}" width="{dark_w}" height="{dark_h}" />'
+        f'<img class="mini-themed-img" src="{light_uri}" alt="{escaped_alt}" width="{light_w}" height="{light_h}"'
+        f' style="{escaped_style}" data-asset-name="{escaped_name}" /></picture>'
+    )
+    return figure_html(imgs, caption=caption, class_="mini-themed-figure")

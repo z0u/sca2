@@ -519,7 +519,7 @@ def stray_links(html: str, *, link: str = "_assets") -> list[str]:
 # One <img> tag, whole. Safe against the tag's own text: attribute values are
 # HTML-escaped at authoring time (themed_figure_html html.escape()s them), so a
 # literal ">" never appears inside one.
-_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_IMG_TAG = re.compile(r"<(?:img|source)\b[^>]*>", re.IGNORECASE)
 
 # src / alt attribute values within one tag's text, in plain HTML or JSON-escaped inside
 # a JSON blob (hence the optional backslash before each quote). src stops at a
@@ -528,6 +528,9 @@ _IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 # layer), so a backslash is consumed only when it escapes a non-quote character — which
 # leaves the closing \" delimiter to end the match.
 _IMG_SRC_ATTR = re.compile(r'(?<![\w-])src\s*=\s*\\?["\']([^"\'\\]+)', re.IGNORECASE)
+# A <source>'s one candidate (the themed figure's dark variant). A srcset can list
+# several, but none of ours does, so its first URL is the file.
+_SRCSET_ATTR = re.compile(r'(?<![\w-])srcset\s*=\s*\\?["\']\s*([^"\'\\\s,]+)', re.IGNORECASE)
 _IMG_ALT_ATTR = re.compile(r'(?<![\w-])alt\s*=\s*\\?["\']((?:\\[^"\']|[^"\'\\])*)', re.IGNORECASE)
 _IMG_WIDTH_ATTR = re.compile(r'(?<![\w-])width\s*=\s*\\?["\']?(\d+)', re.IGNORECASE)
 _IMG_HEIGHT_ATTR = re.compile(r'(?<![\w-])height\s*=\s*\\?["\']?(\d+)', re.IGNORECASE)
@@ -589,7 +592,7 @@ def _thumbnail_prefix(html: str) -> str | None:
 def report_figures(html: str, *, link: str = "_assets") -> list[ReportFigure]:
     """The asset-served figures in a report's exported HTML, in document order.
 
-    A ``themed`` figure arrives as two sibling ``<img>`` tags — ``<stem>-light.png`` and ``<stem>-dark.png``, one hidden by CSS — which fold into a single :class:`ReportFigure` keyed by the stem; an unpaired image keeps its filename stem and no ``dark``. The first alt text seen for a stem wins (the variants share it). This is how the site build draws an index page's thumbnails from the HTML it already fetched, rather than listing the bucket: the HTML also knows the *narrative* order, which a directory listing doesn't.
+    A ``themed`` figure arrives as a ``<picture>`` — a ``<source>`` naming ``<stem>-dark.png`` and an ``<img>`` naming ``<stem>-light.png`` — or, exported before that, as two sibling ``<img>`` tags with one hidden by CSS. Either way the variants fold into a single :class:`ReportFigure` keyed by the stem; an unpaired image keeps its filename stem and no ``dark``. The first alt text seen for a stem wins (the variants share it). This is how the site build draws an index page's thumbnails from the HTML it already fetched, rather than listing the bucket: the HTML also knows the *narrative* order, which a directory listing doesn't.
 
     When the HTML has the :data:`THUMBNAIL_META` tag, each figure's ``light_thumb``/``dark_thumb`` names the small copy under that prefix — same leaf, so the build derives the URL without listing anything.
     """
@@ -606,7 +609,7 @@ def report_figures(html: str, *, link: str = "_assets") -> list[ReportFigure]:
         html = html.replace(esc, ch)
     order: dict[str, dict[str, str | None]] = {}
     for tag in _IMG_TAG.findall(html):
-        m = _IMG_SRC_ATTR.search(tag)
+        m = (_SRCSET_ATTR if tag[1:7].lower() == "source" else _IMG_SRC_ATTR).search(tag)
         if m is None or not m.group(1).startswith(prefix):
             continue
         src = m.group(1)
@@ -621,8 +624,8 @@ def report_figures(html: str, *, link: str = "_assets") -> list[ReportFigure]:
         entry[role] = entry[role] or src
         if entry["alt"] is None and (alt := _IMG_ALT_ATTR.search(tag)) is not None:
             entry["alt"] = _decode_attr(alt.group(1))
-        # First tag seen wins, like alt: the export writes the light variant first, and
-        # the pair's sizes differ by at most a pixel of tight-bbox rounding.
+        # First tag seen wins, like alt: the sizes of a pair differ by at most a pixel of
+        # tight-bbox rounding, so whichever variant the export wrote first will do.
         if entry["width"] is None and (w := _IMG_WIDTH_ATTR.search(tag)) and (h := _IMG_HEIGHT_ATTR.search(tag)):
             entry["width"], entry["height"] = w.group(1), h.group(1)
     return [
@@ -700,6 +703,39 @@ def write_thumbnails(
     meta = f'<meta name="{THUMBNAIL_META}" content="{prefix}{THUMBNAIL_DIR}/" />'
     html = _THUMBNAIL_META_TAG.sub("", html)  # re-stamp rather than stack, if the HTML already carried one
     return re.sub(r"(<head[^>]*>)", lambda m: f"{m.group(1)}\n    {meta}", html, count=1), written
+
+
+#: The ``media`` of a themed figure's dark ``<source>``. On a screen only, so a page printed
+#: from a browser in dark mode still puts the light figure on paper.
+DARK_SOURCE_MEDIA = "screen and (prefers-color-scheme: dark)"
+
+# A themed pair as exports wrote it before ``<picture>``: the light ``<img>`` then the
+# dark one, each opening with its class. Plain markup only; a pair buried in a script
+# blob stays as it is, and the stylesheet still picks one of the two.
+_LEGACY_THEMED_PAIR = re.compile(
+    r'<img class="mini-themed-img-light"(?P<light>[^>]*?)\s*/?>\s*<img class="mini-themed-img-dark"(?P<dark>[^>]*?)\s*/?>'
+)
+
+
+def picture_themed_pairs(html: str) -> str:
+    """Fold each light/dark ``<img>`` pair an older export wrote into the ``<picture>`` :func:`mini.vis.figures.themed_figure_html` writes now.
+
+    The pair showed one image by hiding the other with CSS, which anything that reads the page without its stylesheet (Chrome's reading mode, a feed reader) misses, so it shows both. Runs at build time, like :func:`mark_figures`, so it reaches reports published before the change with no re-export. Idempotent: a folded figure has no pair left to match.
+    """
+
+    def repl(m: re.Match) -> str:
+        dark = m["dark"]
+        src = _IMG_SRC_ATTR.search(dark)
+        if src is None:
+            return m[0]
+        w, h = _IMG_WIDTH_ATTR.search(dark), _IMG_HEIGHT_ATTR.search(dark)
+        size = f' width="{w.group(1)}" height="{h.group(1)}"' if w and h else ""
+        return (
+            f'<picture><source media="{DARK_SOURCE_MEDIA}" srcset="{src.group(1)}"{size} />'
+            f'<img class="mini-themed-img"{m["light"]} /></picture>'
+        )
+
+    return _LEGACY_THEMED_PAIR.sub(repl, html)
 
 
 #: Stamped on every asset-served figure the build marks (:func:`mark_figures`, and the
@@ -862,11 +898,8 @@ _LIGHTBOX_JS = r"""
       // with no theme of its own, so the device preference is the whole of the answer.
       return (dark&&matchMedia('(prefers-color-scheme: dark)').matches&&dark)||light||dark;
     }
-    // A themed report figure is a light/dark pair of siblings with one hidden by CSS.
-    // Whichever is on screen is the variant the page settled on, however it decided.
-    var pair=(img.parentElement||img).querySelectorAll('img.mini-themed-img-light,img.mini-themed-img-dark');
-    for(var i=0;i<pair.length;i++) if(pair[i].offsetParent) return pair[i].src;
-    return img.src;
+    // A themed report figure is a <picture>, and currentSrc is the variant it chose.
+    return img.currentSrc||img.src;
   }
   function want(img){
     // The size the report asked for, stamped by the export on the figure's tag and on the

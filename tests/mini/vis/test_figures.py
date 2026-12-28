@@ -31,10 +31,11 @@ def _dummy_plot(x: int, y: int) -> Figure:
     return fig
 
 
-def test_html_contains_both_variants():
+def test_html_is_one_picture_with_both_variants():
+    """One <img>, so a reader that ignores the page's CSS (a reading mode) shows one figure; the dark render is a <source> for a screen in a dark scheme."""
     result = themed(_dummy_plot)(1, 2)
-    assert "mini-themed-img-light" in result
-    assert "mini-themed-img-dark" in result
+    assert result.count("<picture>") == 1 and result.count("<img ") == 1
+    assert '<source media="screen and (prefers-color-scheme: dark)" srcset="data:image/png;base64,' in result
 
 
 def test_themed_value_is_used():
@@ -91,12 +92,13 @@ def test_decorator_factory():
 
     result = plot(1)
     assert 'alt="Factory plot"' in result
-    assert "mini-themed-img-light" in result
+    assert "<picture>" in result
 
 
 def test_default_inlines_as_data_uri():
     result = themed(_dummy_plot)(1, 2)
-    assert result.count('src="data:image/png;base64,') == 2
+    assert result.count('src="data:image/png;base64,') == 1
+    assert result.count('srcset="data:image/png;base64,') == 1
     assert "_assets/" not in result
 
 
@@ -105,7 +107,7 @@ def test_publish_externalizes_to_relative_urls(tmp_path: Path):
     result = themed(_dummy_plot, publish=pub)(1, 2)
     # Both variants reference relative _assets/ URLs, not inline data.
     assert 'src="data:image' not in result
-    srcs = re.findall(r'src="([^"]+)"', result)
+    srcs = re.findall(r'(?:src|srcset)="([^"]+)"', result)
     assert len(srcs) == 2
     # Path is the readable leaf (derived from the plot fn name) — the stable URL and
     # what a "Save as" suggests; no content hash in the path.
@@ -119,10 +121,10 @@ def test_publish_externalizes_to_relative_urls(tmp_path: Path):
 def test_name_overrides_the_asset_leaf(tmp_path: Path):
     pub = Publisher(tmp_path / "_assets")
     result = themed(_dummy_plot, name="loss-curve", publish=pub)(1, 2)
-    srcs = re.findall(r'src="([^"]+)"', result)
+    srcs = re.findall(r'(?:src|srcset)="([^"]+)"', result)
     assert all(re.fullmatch(r"_assets/loss-curve-(light|dark)\.png", s) for s in srcs), srcs
     # The readable name is also surfaced for provenance.
-    assert result.count('data-asset-name="loss-curve"') == 2
+    assert result.count('data-asset-name="loss-curve"') == 1
 
 
 def test_stable_url_overwrites_in_place(tmp_path: Path):
@@ -179,7 +181,7 @@ def test_img_pins_physical_size_from_dpi():
     import base64
 
     result = themed(_dummy_plot)(1, 2)
-    imgs = re.findall(r'<img[^>]+width="(\d+)" height="(\d+)"', result)
+    imgs = re.findall(r'<(?:img|source)[^>]+width="(\d+)" height="(\d+)"', result)
     assert len(imgs) == 2
     # Decode the light PNG's pixel dims and check the attribute is the 96/192 scaling.
     m = re.search(r'src="data:image/png;base64,([^"]+)"', result)
@@ -187,11 +189,11 @@ def test_img_pins_physical_size_from_dpi():
     png = base64.b64decode(m.group(1))
     px_w = int.from_bytes(png[16:20], "big")
     px_h = int.from_bytes(png[20:24], "big")
-    w, h = map(int, imgs[0])
+    w, h = map(int, imgs[1])  # the <img>, after the dark <source>
     assert (w, h) == (round(px_w * 96 / 192), round(px_h * 96 / 192))
     assert w < px_w  # displayed smaller than its pixel count: the rest is dpr crispness
     # Responsive: shrinks to the container but never past the physical size.
-    assert result.count("max-width: 100%; height: auto;") == 2
+    assert result.count("max-width: 100%; height: auto;") == 1
 
 
 def test_svg_figure_externalizes_through_the_report_publisher(tmp_path: Path):
