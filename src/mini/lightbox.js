@@ -134,8 +134,8 @@
 
   // A <dialog> opened with showModal renders in the top layer, so it needs no z-index,
   // and brings Escape to close, a focus trap and an inert page behind it.
-  var dlg, stage, big, cap, count, zoomBtn, prevBtn, nextBtn;
-  var seq = 0, set = [], at = 0, opener = null;
+  var dlg, stage, big, cap, count, zoomBtn, prevBtn, nextBtn, gotoBtn;
+  var seq = 0, set = [], at = 0, opener = null, going = false;
   // The zoom level by name, kept from one figure to the next while stepping through a set.
   var mode = 'fit';
   var cur = { ar: 0, base: 0, natural: 0 };
@@ -148,6 +148,7 @@
     dlg.innerHTML =
       '<div class="mini-lightbox-tools">' +
       '<span class="mini-lightbox-count" aria-live="polite"></span>' +
+      '<button type="button" class="mini-lightbox-goto" title="Close, and scroll the page to this figure">Go to figure</button>' +
       '<button type="button" class="mini-lightbox-zoom" aria-keyshortcuts="Z"></button>' +
       '<button type="button" class="mini-lightbox-close" aria-label="Close">\u00d7</button>' +
       '</div>' +
@@ -161,6 +162,7 @@
     zoomBtn = dlg.querySelector('.mini-lightbox-zoom');
     prevBtn = dlg.querySelector('.mini-lightbox-prev');
     nextBtn = dlg.querySelector('.mini-lightbox-next');
+    gotoBtn = dlg.querySelector('.mini-lightbox-goto');
 
     dlg.addEventListener('click', function (ev) {
       var t = ev.target;
@@ -170,6 +172,7 @@
       else if (t.closest('.mini-lightbox-prev')) step(-1);
       else if (t.closest('.mini-lightbox-next')) step(1);
       else if (t.closest('.mini-lightbox-zoom')) zoom(1, null, true);
+      else if (t.closest('.mini-lightbox-goto')) { going = true; dlg.close(); }
     });
     dlg.addEventListener('keydown', function (ev) {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -186,13 +189,14 @@
       if (done) ev.preventDefault();
     });
     dlg.addEventListener('close', function () {
-      // Stepping moved the reader on: leave them at the figure they were last looking at.
+      // Go to figure: leave the reader at the figure they were looking at. Otherwise the
+      // page stays where it was, and focus goes back to the figure they opened.
       var last = set[at];
-      if (last && last !== opener && last.isConnected) {
-        last.scrollIntoView({ block: 'nearest' });
+      if (going && last && last.isConnected) {
+        last.scrollIntoView({ block: 'center' });
         last.focus({ preventScroll: true });
       }
-      set = []; opener = null;
+      going = false; set = []; opener = null;
     });
     pan();
     swipe();
@@ -203,12 +207,23 @@
   // The full-size file behind a figure on the page.
   function fullSrc(img) {
     var light = img.getAttribute('data-mini-full'), dark = img.getAttribute('data-mini-full-dark');
+    var pic = img.parentNode && img.parentNode.tagName === 'PICTURE' ? img.parentNode : null;
     if (light || dark) {
       // An index thumbnail names its full-size counterparts. The index is a plain page
       // with no theme of its own, so the device preference is the whole of the answer.
       return (dark && matchMedia('(' + DARK + ')').matches && dark) || light || dark;
     }
-    // A themed report figure is a <picture>, and currentSrc is the variant it chose.
+    // A themed report figure is a <picture>: its first source whose media matches, else
+    // its <img>. Worked out here rather than read from currentSrc, which lags a change of
+    // scheme until the page's own copy has loaded.
+    if (pic) {
+      var srcs = pic.querySelectorAll('source');
+      for (var i = 0; i < srcs.length; i++) {
+        var m = srcs[i].getAttribute('media');
+        if (!m || matchMedia(m).matches) return new URL(srcs[i].getAttribute('srcset').trim().split(/\s/)[0], document.baseURI).href;
+      }
+      return img.src;
+    }
     return img.currentSrc || img.src;
   }
   // The size the report asked for, stamped by the export on the figure's tag and on the
@@ -299,6 +314,13 @@
     }
     void big.offsetWidth;
     big.style.transition = '';
+    // The tools sit above the panel where the window has room for them, and over its
+    // corner where it doesn't.
+    if (dlg.open) {
+      dlg.classList.remove('mini-lightbox-tools-out');
+      var room = dlg.getBoundingClientRect().top, need = dlg.querySelector('.mini-lightbox-tools').offsetHeight + 8;
+      dlg.classList.toggle('mini-lightbox-tools-out', room >= need);
+    }
   }
 
   // Drag to move a zoomed figure about; a press that doesn't move is a click, which zooms.
@@ -324,7 +346,9 @@
     stage.addEventListener('pointerup', end);
     stage.addEventListener('pointercancel', end);
     stage.addEventListener('click', function (ev) {
-      if (dragged || ev.target !== big) return;
+      // A press on a zoomed figure captures the pointer for a drag, so the click that
+      // follows is reported against the stage rather than the image.
+      if (dragged || (ev.target !== big && ev.target !== stage)) return;
       zoom(1, { x: ev.clientX, y: ev.clientY }, true);
     });
   }
@@ -363,10 +387,12 @@
     if (src) { var p = new Image(); p.src = src; }
   }
 
-  function show(img) {
+  // *again* is the same figure in its other variant: the one on screen stands in, at its
+  // zoom and scroll, until the new one has loaded.
+  function show(img, again) {
     var fig = img.closest('figure'), own = fig && fig.querySelector('figcaption'),
       full = fullSrc(img), shown = img.currentSrc || img.src, d = want(img);
-    cur = { ar: ratio(img), base: d.w, natural: shown === full ? img.naturalWidth : 0 };
+    if (!again) cur = { ar: ratio(img), base: d.w, natural: shown === full ? img.naturalWidth : 0 };
     // Fix the box before any bytes arrive: an image that hasn't loaded has no intrinsic
     // size, so without this the panel opens flat and jumps open when the figure lands.
     big.style.aspectRatio = cur.ar ? cur.ar.toFixed(4) : '';
@@ -379,15 +405,18 @@
     prevBtn.hidden = nextBtn.hidden = !many;
     prevBtn.disabled = at === 0;
     nextBtn.disabled = at === set.length - 1;
+    gotoBtn.hidden = img === opener;
     // Start from the image the page is already showing (on the index a cached
     // thumbnail, on a report the figure itself), so the panel paints this frame rather
     // than holding the figure opened before it. Blown up from a thumbnail it is soft, so
     // it reads as a placeholder until the real one arrives.
     var turn = ++seq;
-    if (img.complete && img.naturalWidth) big.src = shown;
-    else big.removeAttribute('src');
-    big.classList.toggle('mini-lightbox-loading', shown !== full || !img.complete);
-    stage.scrollLeft = stage.scrollTop = 0;
+    if (!again) {
+      if (img.complete && img.naturalWidth) big.src = shown;
+      else big.removeAttribute('src');
+      big.classList.toggle('mini-lightbox-loading', shown !== full || !img.complete);
+      stage.scrollLeft = stage.scrollTop = 0;
+    }
     apply();
     var pre = new Image();
     // Swapping to a decoded image paints without an empty frame in between. A step
@@ -431,4 +460,12 @@
     if (img) { ev.preventDefault(); open(img); }
   });
   window.addEventListener('resize', function () { if (dlg && dlg.open) apply(); });
+  // A change of colour scheme while the panel is open: show the other variant, at the same zoom.
+  var scheme = matchMedia('(' + DARK + ')');
+  function rescheme() {
+    if (!dlg || !dlg.open || !set[at]) return;
+    show(set[at], true);
+  }
+  if (scheme.addEventListener) scheme.addEventListener('change', rescheme);
+  else if (scheme.addListener) scheme.addListener(rescheme);
 })();

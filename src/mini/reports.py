@@ -885,7 +885,7 @@ def set_lightbox(html: str) -> str:
 
     A figure on the page is sized to the reading column, and the PNG behind it is often several times that wide; clicking one now opens it at full size over a dimmed page, captioned, and closes on Escape, on the backdrop, or on the button. It stays on the page throughout — no navigation — so the overlay can have a themed background, and a figure's transparent PNG looks right in dark mode as well as light.
 
-    With more than one figure on the page (or in an index strip), arrows at the window's edges, the arrow keys and a swipe step through them. A zoom button, a click on the figure, and Z go from Fit through 1× and 2× of the size the report sets, with one image pixel per screen pixel as a level of its own where that differs. Drag or scroll to move a zoomed figure about.
+    With more than one figure on the page (or in an index strip), arrows at the window's edges, the arrow keys and a swipe step through them. A zoom button, a click on the figure, and Z go from Fit through 1× and 2× of the size the report sets, with one image pixel per screen pixel as a level of its own where that differs. Drag or scroll to move a zoomed figure about. Closing leaves the page where it was; Go to figure closes and scrolls the page to the figure on show.
 
     The same script loads the figures sooner than the browser would by itself (``lightbox.js``): it widens the margin around the viewport, fetches the rest one at a time once the page is idle, and before a print loads every figure and pins each themed one to its light variant. Cmd/Ctrl-P waits for that; the browser's menu can't be held, so it prints what the idle walk has fetched by then.
 

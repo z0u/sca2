@@ -72,9 +72,11 @@ def test_steps_through_the_figures_from_buttons_that_stay_put(browser, page_url)
     page.keyboard.press("Home")
     assert page.evaluate(_STATE)["first"]
     page.keyboard.press("End")
-    page.keyboard.press("Escape")
-    # Closing leaves the reader at the figure they stepped to.
+    # Closing leaves the page where it was; Go to figure moves it to the figure on show.
+    y = page.evaluate("scrollY")
+    page.click(".mini-lightbox-goto")
     page.wait_for_function("document.activeElement.alt === 'Figure 3'", timeout=2000)
+    assert page.evaluate("scrollY") > y
 
 
 @pytest.mark.parametrize(
@@ -138,3 +140,28 @@ def test_a_thumbnail_holds_the_box_open_while_the_full_size_figure_loads(browser
     held[0].continue_()
     page.wait_for_function("!document.querySelector('.mini-lightbox-loading')")
     assert page.evaluate(_STATE)["src"] == "full.png"
+
+
+def test_each_click_on_the_figure_zooms_again(browser, page_url):
+    """A press on a zoomed figure captures the pointer for a drag, so its click lands on the stage."""
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(page_url)
+    page.locator("main img").nth(1).click()
+    page.wait_for_function("!document.querySelector('.mini-lightbox-loading')")
+    seen = []
+    for _ in range(3):
+        box = page.locator(".mini-lightbox-stage").bounding_box()
+        assert box is not None
+        page.mouse.click(box["x"] + 40, box["y"] + 40)
+        seen.append(page.evaluate(_STATE)["zoom"])
+    assert seen == ["1×", "2×", "Fit"]
+
+
+def test_follows_a_change_of_colour_scheme_while_open(browser, page_url):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(page_url)
+    page.locator("main img").nth(1).click()
+    page.click(".mini-lightbox-zoom")
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_function("document.querySelector('.mini-lightbox-stage img').src.endsWith('f1-dark.png')")
+    assert page.evaluate(_STATE)["zoom"] == "1×"  # at the zoom it had

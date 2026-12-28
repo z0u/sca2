@@ -17,11 +17,13 @@ dialog.mini-lightbox-zoomed img{max-width:none;max-height:none}
 dialog.mini-lightbox img.mini-lightbox-loading{filter:blur(4px) grayscale(.35);opacity:.55}
 @media (prefers-reduced-motion:reduce){dialog.mini-lightbox img{transition:none}}
 dialog.mini-lightbox figure{margin:0}
-dialog.mini-lightbox figcaption{margin:0;padding:.5rem .75rem;max-width:70ch;
+dialog.mini-lightbox figcaption{margin:0 auto;padding:.5rem .75rem;max-width:70ch;
   font:italic .8125rem/1.5 system-ui,sans-serif;color:color-mix(in srgb,CanvasText 70%,transparent)}
-/* Count, zoom and close sit together in the panel's top right corner. */
+/* Count, go to, zoom and close sit together: above the panel's top right corner where
+ * the window has room (the script sets -tools-out), else over it. */
 .mini-lightbox-tools{position:absolute;top:.35rem;right:.35rem;z-index:1;display:flex;align-items:center;gap:.3rem;
   font:.8125rem/1 system-ui,sans-serif}
+.mini-lightbox-tools-out .mini-lightbox-tools{top:auto;bottom:100%;right:0;margin-bottom:.4rem}
 .mini-lightbox-count:not(:empty){padding:.3rem .5rem;border-radius:1rem;font-variant-numeric:tabular-nums;
   background:color-mix(in srgb,Canvas 70%,transparent)}
 .mini-lightbox-tools button{height:1.9rem;min-width:1.9rem;padding:0 .45rem;cursor:pointer;color:CanvasText;
