@@ -150,7 +150,8 @@
       '<span class="mini-lightbox-count" aria-live="polite"></span>' +
       '<button type="button" class="mini-lightbox-goto" title="Close, and scroll the page to this figure">Go to figure</button>' +
       '<button type="button" class="mini-lightbox-zoom" aria-keyshortcuts="Z"></button>' +
-      '<button type="button" class="mini-lightbox-close" aria-label="Close">\u00d7</button>' +
+      '<button type="button" class="mini-lightbox-close" aria-label="Close">' +
+      '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>' +
       '</div>' +
       '<figure><div class="mini-lightbox-stage"><img alt=""></div><figcaption></figcaption></figure>' +
       '<button type="button" class="mini-lightbox-step mini-lightbox-prev" aria-label="Previous figure" aria-keyshortcuts="ArrowLeft"><span>\u2039</span></button>' +
@@ -174,8 +175,10 @@
       else if (t.closest('.mini-lightbox-zoom')) zoom(1, null, true);
       else if (t.closest('.mini-lightbox-goto')) { going = true; dlg.close(); }
     });
-    dlg.addEventListener('keydown', function (ev) {
-      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    // On the document rather than the dialog: a step button that has just disabled itself
+    // (the end of the set) drops focus to the body, and the keys should still work.
+    document.addEventListener('keydown', function (ev) {
+      if (!dlg.open || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       var k = ev.key, done = true;
       if (k === 'ArrowRight' || k === 'PageDown') step(1);
       else if (k === 'ArrowLeft' || k === 'PageUp') step(-1);
@@ -405,7 +408,10 @@
     prevBtn.hidden = nextBtn.hidden = !many;
     prevBtn.disabled = at === 0;
     nextBtn.disabled = at === set.length - 1;
-    gotoBtn.hidden = img === opener;
+    // Go to figure only where it would move the page: not for the figure the panel opened
+    // on, nor one already in full view (an index thumbnail beside the one opened).
+    var r = img.getBoundingClientRect();
+    gotoBtn.hidden = img === opener || (r.top >= 0 && r.bottom <= window.innerHeight && r.width > 0);
     // Start from the image the page is already showing (on the index a cached
     // thumbnail, on a report the figure itself), so the panel paints this frame rather
     // than holding the figure opened before it. Blown up from a thumbnail it is soft, so

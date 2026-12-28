@@ -165,3 +165,23 @@ def test_follows_a_change_of_colour_scheme_while_open(browser, page_url):
     page.emulate_media(color_scheme="dark")
     page.wait_for_function("document.querySelector('.mini-lightbox-stage img').src.endsWith('f1-dark.png')")
     assert page.evaluate(_STATE)["zoom"] == "1×"  # at the zoom it had
+
+
+def test_tools_line_up_and_go_to_figure_hides_for_a_figure_in_view(browser, tmp_path: Path):
+    thumbs = ""
+    for i in range(3):
+        Image.new("RGB", (64, 48), (200, 0, 0)).save(tmp_path / f"t{i}.png")
+        thumbs += f'<img src="t{i}.png" alt="T{i}" width="640" height="480" tabindex="0" data-mini-zoom>'
+    page_html = f'<!doctype html><html><head><style>.fig-strip img {{ height: 72px; width: auto }}</style></head><body><div class="fig-strip">{thumbs}</div></body></html>'
+    (tmp_path / "index.html").write_text(set_lightbox(page_html))
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto((tmp_path / "index.html").as_uri())
+    page.locator(".fig-strip img").nth(0).click()
+    page.keyboard.press("ArrowRight")
+    assert page.evaluate(_STATE)["count"] == "2 / 3"
+    assert not page.is_visible(".mini-lightbox-goto")  # the thumbnail is on screen already
+    boxes = page.evaluate(
+        "[...document.querySelectorAll('.mini-lightbox-tools > :not([hidden])')]"
+        ".map(e => { const r = e.getBoundingClientRect(); return [r.top, r.height]; })"
+    )
+    assert len({tuple(b) for b in boxes}) == 1, boxes  # one row: same top, same height
