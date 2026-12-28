@@ -1,15 +1,55 @@
 [data-mini-zoom]{cursor:zoom-in}
-dialog.mini-lightbox{border:0;padding:0;margin:auto;max-width:96vw;max-height:96vh;
+/* --lb-w and --lb-h are the room the figure has. With a set to step through, the
+ * buttons take a gutter at each side of the window. */
+dialog.mini-lightbox{--lb-w:96vw;--lb-h:84vh;--lb-gutter:3.5rem;
+  border:0;padding:0;margin:auto;max-width:96vw;max-height:96vh;overflow:visible;
   background:Canvas;color:CanvasText;border-radius:.5rem;box-shadow:0 1rem 3rem rgb(0 0 0/.45)}
+dialog.mini-lightbox.mini-lightbox-set{--lb-w:calc(100vw - 2 * var(--lb-gutter));max-width:var(--lb-w)}
 dialog.mini-lightbox::backdrop{background:rgb(0 0 0/.62);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
-dialog.mini-lightbox img{display:block;margin:0 auto;max-width:96vw;max-height:84vh;width:auto;height:auto;
-  transition:filter .18s ease-out,opacity .18s ease-out,width .18s ease-out}
+.mini-lightbox-stage{max-width:var(--lb-w);max-height:var(--lb-h);overflow:auto;border-radius:.5rem .5rem 0 0;
+  overscroll-behavior:contain;touch-action:pan-y pinch-zoom}
+dialog.mini-lightbox img{display:block;margin:0 auto;max-width:var(--lb-w);max-height:var(--lb-h);width:auto;height:auto;
+  cursor:zoom-in;transition:filter .18s ease-out,opacity .18s ease-out,width .18s ease-out}
+dialog.mini-lightbox img.mini-lightbox-last-zoom{cursor:zoom-out}
+dialog.mini-lightbox-zoomed .mini-lightbox-stage{touch-action:auto}
+dialog.mini-lightbox-zoomed img{max-width:none;max-height:none}
+.mini-lightbox-dragging,.mini-lightbox-dragging img{cursor:grabbing!important;user-select:none}
 dialog.mini-lightbox img.mini-lightbox-loading{filter:blur(4px) grayscale(.35);opacity:.55}
 @media (prefers-reduced-motion:reduce){dialog.mini-lightbox img{transition:none}}
+dialog.mini-lightbox figure{margin:0}
 dialog.mini-lightbox figcaption{margin:0;padding:.5rem .75rem;max-width:70ch;
   font:italic .8125rem/1.5 system-ui,sans-serif;color:color-mix(in srgb,CanvasText 70%,transparent)}
-.mini-lightbox-close{position:absolute;top:.35rem;right:.35rem;width:1.9rem;height:1.9rem;
-  font:1.25rem/1 system-ui,sans-serif;cursor:pointer;color:CanvasText;border-radius:50%;
-  background:color-mix(in srgb,Canvas 70%,transparent);
-  border:1px solid color-mix(in srgb,CanvasText 20%,transparent)}
-@media print{dialog.mini-lightbox{display:none}}
+/* Count, zoom and close sit together in the panel's top right corner. */
+.mini-lightbox-tools{position:absolute;top:.35rem;right:.35rem;z-index:1;display:flex;align-items:center;gap:.3rem;
+  font:.8125rem/1 system-ui,sans-serif}
+.mini-lightbox-count:not(:empty){padding:.3rem .5rem;border-radius:1rem;font-variant-numeric:tabular-nums;
+  background:color-mix(in srgb,Canvas 70%,transparent)}
+.mini-lightbox-tools button{height:1.9rem;min-width:1.9rem;padding:0 .45rem;cursor:pointer;color:CanvasText;
+  border-radius:1rem;background:color-mix(in srgb,Canvas 70%,transparent);
+  border:1px solid color-mix(in srgb,CanvasText 20%,transparent);font:inherit;font-variant-numeric:tabular-nums}
+.mini-lightbox-close{font-size:1.25rem!important;padding:0!important}
+/* Previous and next: full-height strips pinned to the window's edges, so they stay put
+ * from one figure to the next and a second click lands where the first did. */
+.mini-lightbox-step{position:fixed;top:0;bottom:0;width:var(--lb-gutter);margin:0;padding:0;border:0;
+  background:none;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.mini-lightbox-prev{left:0}
+.mini-lightbox-next{right:0}
+.mini-lightbox-step span{display:flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;
+  border-radius:50%;font:2rem/1 system-ui,sans-serif;padding-bottom:.2rem;box-sizing:border-box;
+  background:rgb(0 0 0/.35);transition:background .12s}
+.mini-lightbox-step:hover span,.mini-lightbox-step:focus-visible span{background:rgb(0 0 0/.6)}
+.mini-lightbox-step:disabled{cursor:default}
+.mini-lightbox-step:disabled span{opacity:.25}
+/* On a narrow screen the figure takes the whole width, and the buttons sit over its edges,
+ * clear of the tools above. */
+@media (max-width:40rem){
+  dialog.mini-lightbox{--lb-gutter:0px}
+  .mini-lightbox-step{top:25%;bottom:25%;width:2.75rem}
+}
+.mini-lightbox [hidden]{display:none!important}
+/* Shown while Cmd/Ctrl-P waits for the figures to load. */
+.mini-print-toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:2147483647;
+  padding:.5rem .9rem;border-radius:1rem;font:.875rem/1.3 system-ui,sans-serif;
+  background:CanvasText;color:Canvas;box-shadow:0 .25rem 1rem rgb(0 0 0/.3)}
+.mini-print-toast[hidden]{display:none}
+@media print{dialog.mini-lightbox,.mini-print-toast{display:none}}

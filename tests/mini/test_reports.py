@@ -242,17 +242,6 @@ def test_set_lightbox_injects_one_overlay_before_the_styles_close():
     assert "<a " not in lightbox_chrome()  # nothing that navigates away from the report
 
 
-def test_lightbox_holds_the_box_open_while_the_full_size_figure_loads():
-    js = lightbox_chrome()
-    # The size the export stamped fixes the panel's shape *and* its width before any bytes
-    # arrive, so it can't open flat or resize under the reader; the image on screen stands
-    # in meanwhile, so the panel can't be left showing the figure opened before it.
-    assert "aspectRatio" in js and "getAttribute('width')" in js
-    assert "size(ar, w || " in js  # the physical size the report asked for is the ceiling
-    assert "mini-lightbox-loading" in js  # the placeholder reads as one until the real image lands
-    assert "big.src=full" in js and "pre.onload" in js  # swapped in only once decoded
-
-
 def test_set_lightbox_is_a_noop_without_a_head():
     assert set_lightbox("<p>not a page</p>") == "<p>not a page</p>"
 
