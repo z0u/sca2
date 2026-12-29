@@ -64,20 +64,14 @@ fi
 # Replay conflict resolutions: long-lived branches re-merge main and hit the same ones.
 ( set -x; git -C "$SCRIPT_DIR/.." config rerere.enabled true )
 
-# Install versioned git hooks
-HOOKS_SRC="$SCRIPT_DIR/hooks"
-HOOKS_DST="$SCRIPT_DIR/../.git/hooks"
-if [[ -d "$HOOKS_DST" ]]; then
-    for hook in "$HOOKS_SRC"/*; do
-        name="$(basename "$hook")"
-        ln -sf "../../scripts/hooks/$name" "$HOOKS_DST/$name"
-        echo "Installed git hook: $name"
-    done
+# Use the versioned git hooks in place, by path, so every worktree of the clone gets
+# them and an edit to one takes effect without a reinstall. The relative path resolves
+# against the root of whichever worktree runs the hook.
+( set -x; git -C "$SCRIPT_DIR/.." config core.hooksPath scripts/hooks )
 
-    # Skip mechanical reformats in `git blame`. GitHub honours this file by
-    # default, but a local clone needs the config set (it can't be committed).
-    git config --local blame.ignoreRevsFile .git-blame-ignore-revs
-    echo "Configured blame.ignoreRevsFile"
-fi
+# Skip mechanical reformats in `git blame`. GitHub honours this file by
+# default, but a local clone needs the config set (it can't be committed).
+git -C "$SCRIPT_DIR/.." config --local blame.ignoreRevsFile .git-blame-ignore-revs
+echo "Configured blame.ignoreRevsFile"
 
 echo "✅ Installation complete"

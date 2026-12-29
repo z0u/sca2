@@ -151,9 +151,13 @@ fi
 #    local checkouts; the web image runs neither, and the config is repo-local so
 #    it can't be committed. Fast and local, so it runs synchronously here rather
 #    than in the async block below.
+#    The same goes for the versioned git hooks (scripts/hooks), which run the
+#    pre-push checks during the push; see .claude/hooks/pre-push-check.sh.
 if [[ -d .git ]]; then
     git config --local blame.ignoreRevsFile .git-blame-ignore-revs \
         && log 'configured blame.ignoreRevsFile' || true
+    git config --local core.hooksPath scripts/hooks \
+        && log 'configured core.hooksPath' || true
 fi
 
 # Everything below is slow; run it in the background so the session starts now.
@@ -162,7 +166,7 @@ fi
 echo '{"async": true, "asyncTimeout": 600000}'
 
 # 5. Sync the project venv so linters, type-checker, tests, and reports work.
-#    Mirrors `./go install` (minus npm/git-hooks, which the agent doesn't need).
+#    Mirrors `./go install` (minus npm, which only the pre-commit auto-fix uses).
 #    --no-group cuda: locally we run CPU-only; the CUDA plugin is for Modal.
 log "syncing venv (uv $(uv --version 2>/dev/null | awk '{print $2}'))"
 uv sync --all-groups --no-group cuda --locked >/dev/null 2>&1 || log 'uv sync failed (stale uv.lock? run `uv lock`); venv may be incomplete'

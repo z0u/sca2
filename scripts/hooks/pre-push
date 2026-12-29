@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+#
+# Git pre-push hook: run CI's fast checks before a push, so failures surface here
+# instead of after a CI round-trip. Mirrors the lint/format/type steps of
+# .github/workflows/lint-check.yml, plus the publish, growth and tics checks.
+#
+# Git runs it during the push itself, so a single command that fixes, commits and
+# pushes is judged on the tree as it stands when the push starts, not before the fix.
+# `./go install` and the web session-start hook enable it with
+# `git config core.hooksPath scripts/hooks`. The Claude Code PreToolUse hook
+# (.claude/hooks/pre-push-check.sh) runs this same script before the command, as a
+# fallback for a checkout where git won't.
+#
+# Only lint + format + ty run from `./go check`: they take seconds. Tests stay in CI,
+# since this hook is synchronous and the suite would stall every push. When a session
+# is watching the PR, CI test failures get picked up there instead.
+#
+# Soft by design, so it never wedges a productive push:
+#   - bypass entirely with `git push --no-verify`;
+#   - steps aside if the venv isn't ready yet.
+#
+# Exits 1 with the reason on stderr to refuse the push.
+#
+set -uo pipefail  # not -e: exit codes are managed explicitly below
+
+# Git passes one line per ref on stdin: <local ref> <local sha> <remote ref> <remote sha>.
+# A push that only deletes remote branches has nothing to check. No lines at all (the
+# PreToolUse fallback) means check.
+refs=0
+updates=0
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+    refs=$((refs + 1))
+    [[ "$local_sha" =~ ^0+$ ]] || updates=$((updates + 1))
+done
+if (( refs > 0 && updates == 0 )); then
+    exit 0
+fi
+
+cd "$(git rev-parse --show-toplevel)" || exit 0
+
+# Step aside if the toolchain isn't ready (e.g. the SessionStart sync is still
+# running). Better to let the push through than to block on a half-built env.
+[[ -x .venv/bin/ty && -x .venv/bin/ruff && -x .venv/bin/python ]] || exit 0
+
+if ! fast_out="$(./go check --lint --format --typecheck 2>&1 < /dev/null)"; then
+    {
+        echo 'Pre-push checks failed (lint/format/ty) — CI gates on these too.'
+        echo 'Fix them, then push again — or run `git push --no-verify` to skip.'
+        echo 'Auto-fix lint/format: `./go check --fix`'
+        echo
+        echo "$fast_out"
+    } >&2
+    exit 1
+fi
+
+# Reports changed without a `./go publish`. The failure this catches is a quiet one —
+# the report merges and the site keeps serving the previous export's figures — so it
+# blocks here, in the session that still has a warm store and can publish cheaply. Pure
+# git plus docs/publish.lock: no store access, no render, seconds at most. CI repeats it
+# read-only, for the pushes that skip this hook.
+#
+# Fetch the base first. A fresh container's origin/main is often behind, and a stale base
+# names every report that a merge in the gap changed without publishing (one under the
+# `skip-publish-check` label, say), as though this branch had changed it. Soft like the rest:
+# offline or slow, the fetch is skipped and the check runs against whatever ref is there.
+timeout 20 git fetch --quiet origin main < /dev/null >/dev/null 2>&1 || true
+base="$(git rev-parse --verify --quiet origin/main 2>/dev/null || true)"
+[[ -n "$base" ]] || exit 0
+
+# Files under docs/ that grew by a large factor and a large amount: the shape an
+# empty-pattern substitution leaves (todo/eng/guard-against-runaway-edits-in-docs.md).
+if grown="$(.venv/bin/python scripts/runaway_edits.py "$base" 2>/dev/null < /dev/null)" \
+    && [[ -n "$grown" ]]; then
+    {
+        echo 'Files under docs/ grew implausibly — an empty-pattern substitution looks like this:'
+        sed 's/^/  - /' <<< "$grown"
+        echo
+        echo 'Check the diff of each. If the growth is meant, push with `git push --no-verify`'
+        echo 'and add the `skip-growth-check` label to the PR.'
+    } >&2
+    exit 1
+fi
+
+# Writing tics in the prose this branch added (scripts/tics.py). The edit hook names
+# them as they are written; this catches the ones that were left, before CI does.
+found="$(.venv/bin/python scripts/tics.py "$base" 2>/dev/null < /dev/null || true)"
+if [[ -n "$found" ]]; then
+    {
+        echo 'Writing tics in the prose this branch added (see the text-lint skill):'
+        sed 's/^/  - /' <<< "$found"
+        echo
+        echo 'Rephrase them, or mark a deliberate use with `tic-ok` on the line. To push anyway,'
+        echo 'use `git push --no-verify` and add the `skip-tics-check` label to the PR.'
+    } >&2
+    exit 1
+fi
+
+if stale="$(.venv/bin/python scripts/unpublished_reports.py "$base" 2>/dev/null < /dev/null)" \
+    && [[ -n "$stale" ]]; then
+    {
+        echo 'Reports changed without a publish — the site would serve the previous export:'
+        sed 's/^/  - /' <<< "$stale"
+        echo
+        echo 'Publish them, then push again:'
+        # shellcheck disable=SC2001  # a loop here would be longer than the sed
+        echo "  ./go publish $(tr '\n' ' ' <<< "$stale" | sed 's/ $//')"
+        echo
+        echo 'Or push anyway with `git push --no-verify` — CI will still flag it, and the'
+        echo '`skip-publish-check` label on the PR silences that. For a report you always'
+        echo 'publish by hand, put `# mini:manual-publish` in the report.'
+    } >&2
+    exit 1
+fi
+
+exit 0

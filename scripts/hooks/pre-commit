@@ -4,6 +4,13 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
+# The web session-start hook enables these hooks without installing npm packages,
+# so step aside when lint-staged isn't there rather than letting npx fetch it.
+if [[ ! -x node_modules/.bin/lint-staged ]]; then
+    echo "pre-commit: lint-staged isn't installed (npm ci), so staged files are not auto-fixed" >&2
+    exit 0
+fi
+
 # Auto-fix formatting and linting on staged Python files.
 # lint-staged stashes unstaged changes so only staged content is processed.
 npx lint-staged
