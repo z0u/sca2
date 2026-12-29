@@ -1,6 +1,5 @@
 ---
 status: open
-priority: high
 tags: [D2.3, anchoring, training]
 opened: 2026-12-05
 ---
@@ -22,3 +21,5 @@ Related: [anchor-the-not-difference-end-of-the-arc](./anchor-the-not-difference-
 ## Notes
 
 **2026-12-28** — The late HSV rise still shows in the routed runs, so this item is relevant to D2.3 as well. The masking scout's SGTM runs learned the other ops late (E9), and in the update-mask runs one run per update condition learned the HSV ops around epoch 230. The recipe of record shows it too, on one seed in eight: in fixed-confirm, seed 718 learned the HSV ops late and missed the task gate at 400 epochs.
+
+**2026-12-29** — Taken off the shortlist in favor of [anchor-an-hsv-op-depth-and-timing](./anchor-an-hsv-op-depth-and-timing.md), which asks about the same plateau by anchoring an HSV op. Across the stored routed runs and the controls, the step comes anywhere between epoch 60 and 300, with or without masks.
