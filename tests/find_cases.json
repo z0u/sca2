@@ -9,6 +9,10 @@
     {"query": "anchor overhead compute cost step time", "path": "docs/m2/d2.2/post-outline.md"},
     {"query": "write bound tolerance 1.25", "path": "docs/m2/write-floor/report.py"},
     {"query": "how much do the anchor and anti terms add to step time", "path": "docs/m2/term-cost/experiment.py"},
-    {"query": "is the arc there in controls trained without the anchor", "path": "docs/m2/arc-in-controls/experiment.py"}
+    {"query": "is the arc there in controls trained without the anchor", "path": "docs/m2/arc-in-controls/experiment.py"},
+    {"query": "SGTM undiscovered label rate paper tested", "path": "docs/m2/d2.3/routing-papers.md"},
+    {"query": "cost per step extra backward pass focus", "path": "docs/m2/method-cost/report.py"},
+    {"query": "other ops along e1 at the answers muted squashed alpha", "path": "docs/m2/mask-push/report.py"},
+    {"query": "constant anti weight", "path": "docs/m2/anti-balance/report.py"}
   ]
 }

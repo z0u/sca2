@@ -37,6 +37,7 @@ ALIAS_WEIGHT = 0.5  # how much a glossary alias counts against a word the query 
 SNIPPET = 320  # characters of excerpt per hit
 LOGGED_HITS = 5  # top paths kept per logged query
 REWORD_SECONDS = 180  # a second query from the same session this soon after a first is counted as a rewording
+PARALLEL_SECONDS = 3  # closer than this, the two were parallel tool calls, not a rewording
 STOP = frozenset(
     "a an and are as at be by for from has have how in into is it its of on or that the this to was we were what when where which with".split()
 )
@@ -369,7 +370,11 @@ def log_report(log_dir: Path, since: str, rank: Callable[[str, str], int | None]
     rewordings = []
     for a, b in pairwise(sorted(queries, key=lambda q: (q["session"], q["time"]))):
         gap = datetime.fromisoformat(b["time"]) - datetime.fromisoformat(a["time"])
-        if a["session"] == b["session"] and gap.total_seconds() <= REWORD_SECONDS and a["query"] != b["query"]:
+        if (
+            a["session"] == b["session"]
+            and PARALLEL_SECONDS <= gap.total_seconds() <= REWORD_SECONDS
+            and a["query"] != b["query"]
+        ):
             rewordings.append(f"  {a['query']!r} → {b['query']!r}")
     if rewordings:
         out += ["", "Reworded within a few minutes (the first may have missed):", *rewordings]
