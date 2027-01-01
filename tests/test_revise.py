@@ -148,7 +148,7 @@ def test_main_marks_a_capped_response_and_exits_truncated(monkeypatch, tmp_path)
     result = revise.Result(
         "## Spill (E2)\n\nHalf", "", {"prompt_tokens": 10, "completion_tokens": 5}, "length", "dev", 1.0
     )
-    monkeypatch.setattr(revise, "call", lambda messages, max_tokens, effort: result)
+    monkeypatch.setattr(revise, "call", lambda messages, max_tokens, effort: result)  # noqa: V107 — call's signature
     code = revise.main(["docs/x/report.py", "--section", "E2", "-o", str(tmp_path), "--max-tokens", "5"])
     assert code == revise.EXIT_TRUNCATED
     assert "TRUNCATED at 5 output tokens" in (tmp_path / "e2.revise.md").read_text()
@@ -158,7 +158,7 @@ def test_main_marks_a_capped_response_and_exits_truncated(monkeypatch, tmp_path)
 def test_main_says_what_to_do_when_unavailable(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(revise, "render", lambda report: RENDER)
 
-    def unavailable(messages, max_tokens, effort):
+    def unavailable(messages, max_tokens, effort):  # noqa: V107 — call's signature
         raise revise.Unavailable("dev: HTTP 402 Payment Required")
 
     monkeypatch.setattr(revise, "call", unavailable)
