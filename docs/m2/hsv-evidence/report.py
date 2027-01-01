@@ -30,7 +30,7 @@ r"""
 
 ## Scope
 
-This is an exploratory re-analysis, with no preregistration and no gate. It covers 18 runs: the recipe of record (`difference` anchored) and its controls at seeds 712 to 719, at 400 epochs, and two controls of the masking scout at seeds 902 and 903, at 400 epochs. The controls of the two experiments differ in their label rate, which an unanchored run never uses. Only the recipe of record and the masking-scout controls kept checkpoints along training, so the timing in E2 rests on eight anchored runs and two unanchored ones, and on a grid of 32 epochs at best.
+This is an exploratory re-analysis, with no preregistration and no gate. It covers 18 runs: the recipe of record (`difference` anchored) and its controls at seeds 712 to 719, at 400 epochs, and two controls of the masking scout at seeds 902 and 903, at 400 epochs. The controls of the two experiments differ in their label rate, which an unanchored run never uses. Only the recipe of record and the masking-scout controls kept checkpoints along training, so the timing in E2 rests on eight anchored runs and two unanchored ones, and on a grid of 32 epochs at best. The anchored runs and the anneal-confirmation controls share their initialization, batches, and label draws seed by seed, so E1 can set each anchored run beside its control; shared seeds make the pair alike at the start, not a control for what happens later.
 
 A probe that finds the judgement says the state holds it in a linear form, not that a later block reads it from there. An answer of one op often coincides with an answer of another, so a probe for an HSV op could find it through `lighten`, `darken`, `mix`, or `difference`, which every run learns first. The exclusive form of the probe below leaves those examples out.
 
@@ -54,9 +54,9 @@ Embedding decoding
 r"""
 ## Where the evidence is readable (E1)
 
-At the end of training, at which slice is the judgement that an example fits each HSV op first readable, and how does the profile over slices compare with `difference`, with and without the anchor? If block 1 can compare the operands with the answer in HSV terms, the HSV probes would be near their highest at slice 1, as `difference` is; if it takes block 2, they would rise between slices 1 and 2.
+At the end of training, at which slice is the judgement that an example fits each HSV op first readable, and how does the profile over slices compare with `difference`, with and without the anchor? If block 1 can compare the operands with the answer in HSV terms, the HSV probes would be near their highest at slice 1, as `difference` is; if it takes block 2, they would rise between slices 1 and 2. The block that does the comparison may differ from seed to seed, so the section sets the HSV ops beside `difference` run by run, as well as in the median.
 
-TODO: the fits probe by slice, for `difference` and each HSV op, anchored beside control (median over seeds, with the seed range).
+TODO: the fits probe by slice, for `difference` and each HSV op (exclusive form), one panel per seed, anchored beside control.
 """
 
 # %%
