@@ -850,4 +850,10 @@ D2.3 starts from the low runs of D2.2: under a fixed label draw, a few runs in e
 
     <!-- mini:figures ./m2/method-cost/report.py -->
 
+- [Where the evidence for an HSV op is written, and when](./m2/hsv-evidence/report.py)
+
+    A plan, not yet run: a reanalysis of stored checkpoints that asks at which slice and at what point in training the model writes the evidence for each HSV op, to judge whether an anchor on an HSV op could pull at the depth and time it needs.
+
+    <span class="tags">`in-context` `reanalysis`</span>
+
 </details>
