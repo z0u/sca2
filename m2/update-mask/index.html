@@ -1,0 +1,2298 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <base href="https://huggingface.co/datasets/z0u/sca2-pub/resolve/fcb89ddd3819109f4bc4a8ff9ede01a3c768416e/exports/m2/update-mask/" />
+    <link rel="alternate" type="application/pdf" href="https://huggingface.co/buckets/z0u/sca2-print/resolve/prints/dc9bd899670d610508498e000606e15c/m2-update-mask.pdf" />
+    <meta name="mini-thumbnails" content="_assets/thumbs/" />
+    <link rel="alternate" type="text/markdown" href="index.md" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Block-local masks: the focused mask on each block&#x27;s own weights</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora:wght@400..700&family=PT+Sans:wght@400;700&family=Fira+Mono:wght@400;500;700&display=swap">
+<style>
+/* The base sheet: tokens, type, code, tables, images, quotes, heading anchors. It reaches
+ * a page two ways: mini.lit.page inlines it ahead of lit.css (the page frame) into every
+ * page it renders, a report or a Markdown page; and VS Code's Markdown preview lists it
+ * with docs/md-prose.css and scripts/md.css (.vscode/settings.json). A value changed here
+ * changes every page, so the report-only and Markdown-only rules live in other sheets. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1a1a1a;
+  --fg-muted: #555555;
+  --link: #0066cc;
+  --border: #dddddd;
+  --code-bg: #f5f5f5;
+  --code-accent: #0066cc;
+  --mark: #fff3a8;
+  /* Table rules, in the booktabs manner: the text colour, eased off a little. */
+  --rule: color-mix(in srgb, var(--fg) 75%, transparent);
+  /* The faces, loaded by the one Google Fonts <link> every page shares
+   * (mini.lit.page.FONTS). Inline SVG figures read --font-mono too (src/subline). */
+  --font-sans: "PT Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Lora", serif;
+  --font-mono:
+    "Fira Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1f1f1f;
+    --fg: #ffffff;
+    --fg-muted: #aaaaaa;
+    --link: #6cb6ff;
+    --border: #5a5a5a;
+    --code-bg: #2d2d2d;
+    --code-accent: #66d9aa;
+    --mark: #6b5d00;
+  }
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  /* Prose lands at ~14.4px (a 90% base), the size the reports settled on. */
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-serif);
+  /* Lora at the regular weight rather than the browser-default bold, with ligatures
+   * on — otherwise the variable font shows its 700 master. */
+  font-weight: 400;
+  font-feature-settings:
+    "rlig" 1,
+    "calt" 1;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+  line-height: 1.3;
+  /* Keep a short label like "(H1)" from wrapping onto a line of its own. `pretty` does this best; browsers without
+     it (Firefox, for now) drop that line and keep `balance`. */
+  text-wrap-style: balance;
+  text-wrap-style: pretty;
+}
+h1 {
+  margin-top: 0;
+  font-size: 2.25em;
+}
+h2 {
+  margin-top: 4em;
+}
+p {
+  margin-block: 1em;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+code {
+  background-color: var(--code-bg);
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+}
+pre {
+  background-color: var(--code-bg);
+  padding: 1em;
+  border-radius: 4px;
+  border-left: 3px solid var(--code-accent);
+  overflow-x: auto;
+  margin-block: 1.5em;
+}
+pre code {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-size: 1em;
+}
+
+/* A ```mermaid fence (mini.lit.page): it holds a diagram rather than code, so it drops the
+ * code-block frame; until the script has run it shows the diagram source. */
+pre.mermaid {
+  background: none;
+  border-left: none;
+  padding: 0;
+  text-align: center;
+}
+pre.mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Anchor links on headings. */
+a.anchor-link {
+  opacity: 0;
+  color: var(--fg-muted);
+  transition: opacity 0.2s ease;
+}
+a.anchor-link::after {
+  content: "#";
+  font-size: 0.8em;
+  margin-inline: 0.4em;
+}
+:hover > a.anchor-link {
+  opacity: 1;
+}
+
+/* Tables in the booktabs manner: horizontal rules only — one above the headings, one
+ * under them, one under the last row — and no boxes around cells. Ragged right by
+ * default; a numeric column opts in with `---:` in the Markdown. Top-aligned: a row
+ * whose prose cell wraps to four lines would otherwise leave its short cells floating
+ * in the middle. */
+table {
+  border-collapse: collapse;
+  margin-block: 1.5em;
+  margin-inline: auto;
+}
+th,
+td {
+  padding: 0.35em 0.8em;
+  border: 0;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  font-weight: 600;
+}
+/* \toprule, \midrule, \bottomrule. The rules are on the cells rather than the table
+ * so that they travel with the content when a wide table scrolls inside its own box. */
+:is(thead, tbody:first-child) > tr:first-child > :is(th, td) {
+  border-top: 2px solid var(--rule);
+}
+thead > tr:last-child > :is(th, td) {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.5em;
+}
+tbody > tr:first-child > :is(th, td) {
+  padding-top: 0.5em;
+}
+tbody > tr:last-child > :is(th, td) {
+  border-bottom: 2px solid var(--rule);
+}
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+blockquote {
+  margin-inline: 0;
+  padding-inline: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--fg-muted);
+}
+
+/* The page frame for a woven document, on top of base.css (tokens, type, code, tables).
+ *
+ * Where the rest of the CSS lives, and how each reaches a page:
+ *   base.css (beside this)     tokens, type, code, tables; mini.lit.page inlines
+ *                              base + this + the Pygments styles into every page it renders
+ *   docs/report.css            report polish and the print block; inlined after this at
+ *                              render, export and site build (mini.reports.set_report_styles),
+ *                              so an edit there reaches published reports without a re-export
+ *   docs/md-prose.css          a Markdown page's prose: inlined after report.css into a
+ *                              Markdown page (mini.reports.report_styles), so a render, the
+ *                              live server, the site and every print show it
+ *   scripts/md.css             the site's Markdown pages only (the figure strips), inlined
+ *                              by scripts/build_site.py; VS Code's preview reads it with
+ *                              base.css and md-prose.css
+ *   mini/chips.css             the nav and provenance chips the site build injects
+ *   mini/lightbox.css          the click-to-enlarge overlay, injected with its script
+ *   subline/theme.css          inside each subline SVG, reading this page's tokens
+ */
+
+:root {
+  /* The reading measure, and the page's own side inset. Every block in the content
+   * column is capped at --measure and centred; the print stylesheet redefines it in
+   * absolute units (see docs/report.css). */
+  --measure: 40rem;
+  --gutter: 1.5rem;
+  --subfigure-gap: 1.5rem;
+}
+
+/* The page is a vertical flexbox, so the nav and data-provenance chips that
+ * `mini.reports` injects sit above and below the content column in normal flow. */
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+/* The content column. `main.lit` spans the page and each block *inside* it is capped
+ * at the reading measure and centred — rather than capping the column as a whole —
+ * which is what lets a figure or a table opt out and take the full page width. */
+main.lit {
+  flex: 1 0 auto;
+  padding-inline: var(--gutter);
+  padding-block: 2rem;
+}
+/* Border-box, so a block with padding (a list's bullet indent, a blockquote, a code
+ * block) shares its right edge with the paragraphs, and so do the notes floated off it. */
+main.lit > * {
+  box-sizing: border-box;
+  max-width: var(--measure);
+  margin-inline: auto;
+}
+/* Figures and tables run the full width of the page, out into the column's margins:
+ * a wide plot or a many-column table gets the room, and anything narrower than the
+ * measure still centres on it. Element selectors, so no report has to opt in. */
+main.lit > :is(figure, table) {
+  max-width: none;
+  margin-block: 3rem;
+}
+/* Display math the same way: KaTeX centres it in its box, so an equation wider than the
+ * measure would start at the column's left edge and overhang to the right. */
+main.lit > div.arithmatex {
+  max-width: none;
+}
+
+/* Highlighted code (Pygments, appended to this sheet by mini.lit.page). */
+.highlight pre { background-color: var(--code-bg); }
+.highlight { background: none; }
+
+/* What a cell printed, and what went wrong in one. */
+pre.stdout { border-left-color: var(--fg-muted); color: var(--fg-muted); }
+pre.error { border-left-color: #c33; white-space: pre-wrap; }
+
+/* The cell the live server is waiting on; the page below it is provisional. */
+pre.running { border-left-color: var(--link); color: var(--fg-muted); animation: lit-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes lit-pulse { from { opacity: 0.5; } to { opacity: 1; } }
+
+/* A value the document could not compute yet: a name used after `stop()`. */
+mark.pending { background: var(--mark); padding: 0 0.2em; border-radius: 2px; font-size: 0.85em; }
+code mark.pending { font-size: inherit; }
+
+/* Figures: the box runs the full page width (above), and the body centres within it,
+ * so anything smaller than the page sits over the reading column. Sub-figures sit side
+ * by side and reflow to a stack on a narrow viewport. Captions are muted italic. */
+figure {
+  margin-inline: 0; text-align: center;
+}
+figure img {
+  margin-inline: auto; display: block;
+}
+figure:has(> figure) {
+  display: flex;
+  flex-wrap: wrap;  /* for a browser without `balance` */
+  flex-wrap: balance;
+  justify-content: center;
+  gap: var(--subfigure-gap) 0.5rem;
+}
+figure:has(> figure) > figure {
+  margin: 0;
+}
+/* A caption is prose, so it keeps the reading measure even under a full-width figure.
+ * `100%` is the ceiling for a sub-figure, whose own box is narrower than that. */
+figcaption {
+  max-width: min(var(--measure), 100%);
+  margin-top: 0.6em;
+  margin-inline: auto;
+  font-size: 0.9em;
+  font-style: italic;
+  opacity: 0.75;
+  text-wrap: balance;
+  text-align: center;
+}
+/* The main caption of a sub-figure group is a flex item: a full row of its own (a
+ * `max-width` would cap the basis and let a sub-figure share the row, so the measure is
+ * padding here), and the row gap above it comes off, so it sits under the figures as
+ * any caption does. */
+figure:has(> figure) > figcaption {
+  flex-basis: 100%;
+  box-sizing: border-box;
+  max-width: none;
+  padding-inline: max(0px, calc((100% - var(--measure)) / 2));
+  margin-top: calc(0.6em - var(--subfigure-gap));
+}
+/* A caption rendered from Markdown arrives in a <p>; its margins would pad the caption. */
+figcaption > :is(:first-child, :last-child) {
+  margin-block: 0;
+}
+
+/* A themed figure (mini.vis.figures.themed) is a <picture>, and the browser picks its
+ * variant from the colour scheme. The picture box steps aside so the <img> lays out as
+ * a figure's own image would. */
+figure picture { display: contents; }
+
+/* A themed figure exported before the <picture> carries both renders as sibling <img>s
+ * (the site build folds them, mini.reports.picture_themed_pairs), and the page shows one.
+ * The print rules in docs/report.css pin the light one. */
+.mini-themed-figure .mini-themed-img-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  .mini-themed-figure .mini-themed-img-dark { display: block; }
+  .mini-themed-figure .mini-themed-img-light { display: none; }
+}
+
+/* Admonitions (pymdownx blocks) and details. Their side padding is --column-inset, so
+ * a margin note inside one can reach past it to the column's edge (Notes, below). */
+.admonition, details {
+  --column-inset: 1em;
+  margin-block: 1.5em;
+  padding: 0.6em var(--column-inset);
+  border-left: 3px solid var(--link);
+  background: var(--code-bg);
+  border-radius: 4px;
+}
+.admonition-title, details > summary { font-weight: 600; margin: 0; }
+.admonition.warning { border-left-color: #d9822b; }
+.admonition.tip, .admonition.success { border-left-color: #2a9d5c; }
+.admonition.danger, .admonition.error { border-left-color: #c33; }
+.admonition > :first-child { margin-top: 0; }
+.admonition > :last-child { margin-bottom: 0; }
+
+/* Footnotes. */
+.footnote { font-size: 0.9em; color: var(--fg-muted); border-top: 1px solid var(--border); margin-top: 3em; }
+.footnote > hr { display: none; }  /* the border above is the rule; python-markdown writes an <hr> too */
+.footnote-backref { text-decoration: none; }
+
+/* Notes (mini.lit.notes): a footnote's text beside its marker, and a glossary term's
+ * definition at its first use in a section. Where a note shows depends on the room:
+ *   narrow screen   hidden until its marker is hovered or focused (tapped), then a box
+ *                   under the line, across the column; the footnote list stays too
+ *   wide screen     in the right margin, beside the line that cites it; the list keeps
+ *                   only what has no margin note
+ *   paper           in the margin as well, with the page geometry in docs/report.css
+ * Margin notes are right floats, each clearing the one before (`clear: right`), so a
+ * note that would overlap the one above slides down instead. A note in a table cell, a
+ * caption or a heading (`.popover`) cannot float out of its box, so it stays a hover
+ * box everywhere, and its footnote stays in the list. */
+/* How far a block's content sits in from the text column's right edge. Registered as a
+ * length so that `1em` resolves on the padded block, and not in the note's smaller type. */
+@property --column-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+:root {
+  --note-width: 14rem;
+  --note-gap: 1.5rem;
+}
+main.lit { position: relative; }  /* what a hover box spans */
+sup.fnref > a { text-decoration: none; }
+/* A term with a note is marked by a small raised ring after it, drawn in docs/report.css
+ * (which the site re-inlines at build time, so it reaches reports exported before it). */
+dfn.term {
+  font-style: inherit;
+  cursor: help;
+}
+/* A line does not break between a term's last word and its ring, nor between the term
+ * (or the link that holds it), its note, and a stop right after them. The note and the
+ * term itself wrap as usual. */
+.term-end,
+.term-keep { white-space: nowrap; }
+.term-keep > * { white-space: normal; }
+/* A cited work (another experiment) is italic at every use; the dfn above marks the use
+ * that carries its note. */
+cite { font-style: italic; }
+.sidenote {
+  display: none;
+  position: absolute;
+  left: var(--gutter);
+  right: var(--gutter);
+  z-index: 10;
+  max-width: var(--measure);
+  margin-top: 0.3em;
+  margin-inline: auto;
+  padding: 0.5em 0.8em;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-style: normal;
+  font-weight: normal;
+  line-height: 1.45;
+  text-align: left;
+  text-indent: 0;
+  color: var(--fg);
+}
+:is(sup.fnref, dfn.term, a:has(> dfn.term)):is(:hover, :focus, :focus-within) + .sidenote,
+.sidenote:is(:hover, :focus) {
+  display: block;
+}
+.sidenote-number { font-weight: 700; }
+.glossnote-term { font-weight: 700; }
+.glossnote-term::after { content: "."; }
+.sidenote .more > .sidenote-p { display: block; margin-top: 0.4em; }
+
+/* A note in the margin, on a wide screen (below) or on paper, is only its gloss until it
+ * opens, with an ellipsis that takes no width, so it never wraps onto a line of its own. */
+@media print, screen and (min-width: 74rem) {
+  .sidenote:not(.popover) {
+    & .more, & .lead-colon { display: none; }
+    &:has(> .more) > .gloss::after {
+      content: "…";
+      display: inline-block;
+      width: 0;
+      white-space: nowrap;
+    }
+  }
+}
+
+/* Wide enough for the centred column plus a note strip on each side:
+ * 40rem measure + 2 × (14rem note + 1.5rem gap) + 2 × 1.5rem gutter = 74rem. */
+@media screen and (min-width: 74rem) {
+  /* Figures and tables start below any note still running beside the text above them. */
+  main.lit > :is(figure, table, h2, hr, .footnote) { clear: right; }
+  .sidenote:not(.popover) {
+    display: block;
+    position: relative;
+    z-index: auto;
+    float: right;
+    clear: right;
+    width: var(--note-width);
+    max-width: none;
+    margin: 0.3em calc(-1 * (var(--note-width) + var(--note-gap) + var(--column-inset))) 0.8em 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+    text-align: justify;
+    hyphens: auto;
+    /* Only the gloss (mini.lit.notes) until the note or its marker is hovered, or
+     * focused: a click on either keeps it open. The rest then opens in a box over the
+     * notes below, so the float keeps its size and nothing else moves. */
+    opacity: 0.6;
+    transition: opacity 0.2s;
+    & .more {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      padding-bottom: 0.4em;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+    }
+  }
+  :is(sup.fnref, dfn.term, a:has(> dfn.term)):is(:hover, :focus, :focus-within) + .sidenote:not(.popover),
+  .sidenote:not(.popover):is(:hover, :focus, :focus-within) {
+    opacity: 1;
+    z-index: 5;  /* over the notes below, which are positioned too */
+    & .more { display: block; }
+    & .lead-colon { display: inline; }
+    & > .gloss::after { content: none; }
+  }
+  .sidenote:focus { outline: none; }
+  .footnote li.sidenoted,
+  .footnote.all-sidenoted {
+    display: none;
+  }
+}
+
+/* Colour swatches (see the style-fig skill). */
+.sw { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px; margin-inline: 0.5ch; border: 1px solid #8886; background: var(--sw); }
+.sw-dot { border-radius: 50%; width: 0.6em; height: 0.6em; }
+.sw-open { background: none; border-color: var(--sw); }
+
+/* Definition lists. */
+dl > dt { font-weight: 600; margin-top: 0.8em; }
+
+/* Print: only what the frame needs on its own. The page size, type and page breaks
+ * are docs/report.css's print block, which every rendered report carries. */
+@media print {
+  :root { color-scheme: light; }
+  /* Paper has no viewport to fill, and the chips are hidden, so the flexbox comes off. */
+  body { display: block; min-height: 0; }
+  /* The page's own margins are the gutter here (`@page` in the report stylesheet), so
+   * the column rules above carry over unchanged: prose is capped at --measure, and a
+   * figure or table reaches past it to the full width of the printed page. */
+  main.lit { padding: 0; }
+  a { color: inherit; }
+  a.anchor-link { display: none; }
+  /* Paper cannot hover, so a note shows only where a stylesheet gives it a margin
+   * (docs/report.css does); otherwise the footnote list carries them all. */
+  .sidenote { display: none; }
+}
+
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.highlight .hll { background-color: #ffffcc }
+.highlight { background: #f8f8f8; }
+.highlight .c { color: #3D7B7B; font-style: italic } /* Comment */
+.highlight .err { border: 1px solid #F00 } /* Error */
+.highlight .k { color: #008000; font-weight: bold } /* Keyword */
+.highlight .o { color: #666 } /* Operator */
+.highlight .ch { color: #3D7B7B; font-style: italic } /* Comment.Hashbang */
+.highlight .cm { color: #3D7B7B; font-style: italic } /* Comment.Multiline */
+.highlight .cp { color: #9C6500 } /* Comment.Preproc */
+.highlight .cpf { color: #3D7B7B; font-style: italic } /* Comment.PreprocFile */
+.highlight .c1 { color: #3D7B7B; font-style: italic } /* Comment.Single */
+.highlight .cs { color: #3D7B7B; font-style: italic } /* Comment.Special */
+.highlight .gd { color: #A00000 } /* Generic.Deleted */
+.highlight .ge { font-style: italic } /* Generic.Emph */
+.highlight .ges { font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.highlight .gr { color: #E40000 } /* Generic.Error */
+.highlight .gh { color: #000080; font-weight: bold } /* Generic.Heading */
+.highlight .gi { color: #008400 } /* Generic.Inserted */
+.highlight .go { color: #717171 } /* Generic.Output */
+.highlight .gp { color: #000080; font-weight: bold } /* Generic.Prompt */
+.highlight .gs { font-weight: bold } /* Generic.Strong */
+.highlight .gu { color: #800080; font-weight: bold } /* Generic.Subheading */
+.highlight .gt { color: #04D } /* Generic.Traceback */
+.highlight .kc { color: #008000; font-weight: bold } /* Keyword.Constant */
+.highlight .kd { color: #008000; font-weight: bold } /* Keyword.Declaration */
+.highlight .kn { color: #008000; font-weight: bold } /* Keyword.Namespace */
+.highlight .kp { color: #008000 } /* Keyword.Pseudo */
+.highlight .kr { color: #008000; font-weight: bold } /* Keyword.Reserved */
+.highlight .kt { color: #B00040 } /* Keyword.Type */
+.highlight .m { color: #666 } /* Literal.Number */
+.highlight .s { color: #BA2121 } /* Literal.String */
+.highlight .na { color: #687822 } /* Name.Attribute */
+.highlight .nb { color: #008000 } /* Name.Builtin */
+.highlight .nc { color: #00F; font-weight: bold } /* Name.Class */
+.highlight .no { color: #800 } /* Name.Constant */
+.highlight .nd { color: #A2F } /* Name.Decorator */
+.highlight .ni { color: #717171; font-weight: bold } /* Name.Entity */
+.highlight .ne { color: #CB3F38; font-weight: bold } /* Name.Exception */
+.highlight .nf { color: #00F } /* Name.Function */
+.highlight .nl { color: #767600 } /* Name.Label */
+.highlight .nn { color: #00F; font-weight: bold } /* Name.Namespace */
+.highlight .nt { color: #008000; font-weight: bold } /* Name.Tag */
+.highlight .nv { color: #19177C } /* Name.Variable */
+.highlight .ow { color: #A2F; font-weight: bold } /* Operator.Word */
+.highlight .w { color: #BBB } /* Text.Whitespace */
+.highlight .mb { color: #666 } /* Literal.Number.Bin */
+.highlight .mf { color: #666 } /* Literal.Number.Float */
+.highlight .mh { color: #666 } /* Literal.Number.Hex */
+.highlight .mi { color: #666 } /* Literal.Number.Integer */
+.highlight .mo { color: #666 } /* Literal.Number.Oct */
+.highlight .sa { color: #BA2121 } /* Literal.String.Affix */
+.highlight .sb { color: #BA2121 } /* Literal.String.Backtick */
+.highlight .sc { color: #BA2121 } /* Literal.String.Char */
+.highlight .dl { color: #BA2121 } /* Literal.String.Delimiter */
+.highlight .sd { color: #BA2121; font-style: italic } /* Literal.String.Doc */
+.highlight .s2 { color: #BA2121 } /* Literal.String.Double */
+.highlight .se { color: #AA5D1F; font-weight: bold } /* Literal.String.Escape */
+.highlight .sh { color: #BA2121 } /* Literal.String.Heredoc */
+.highlight .si { color: #A45A77; font-weight: bold } /* Literal.String.Interpol */
+.highlight .sx { color: #008000 } /* Literal.String.Other */
+.highlight .sr { color: #A45A77 } /* Literal.String.Regex */
+.highlight .s1 { color: #BA2121 } /* Literal.String.Single */
+.highlight .ss { color: #19177C } /* Literal.String.Symbol */
+.highlight .bp { color: #008000 } /* Name.Builtin.Pseudo */
+.highlight .fm { color: #00F } /* Name.Function.Magic */
+.highlight .vc { color: #19177C } /* Name.Variable.Class */
+.highlight .vg { color: #19177C } /* Name.Variable.Global */
+.highlight .vi { color: #19177C } /* Name.Variable.Instance */
+.highlight .vm { color: #19177C } /* Name.Variable.Magic */
+.highlight .il { color: #666 } /* Literal.Number.Integer.Long */
+@media (prefers-color-scheme: dark) {
+pre { line-height: 125%; }
+td.linenos .normal { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #e6edf3; background-color: #6e7681; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 5px; padding-right: 5px; }
+.highlight .hll { background-color: #6e7681 }
+.highlight { background: #0d1117; color: #E6EDF3 }
+.highlight .c { color: #8B949E; font-style: italic } /* Comment */
+.highlight .err { color: #F85149 } /* Error */
+.highlight .esc { color: #E6EDF3 } /* Escape */
+.highlight .g { color: #E6EDF3 } /* Generic */
+.highlight .k { color: #FF7B72 } /* Keyword */
+.highlight .l { color: #A5D6FF } /* Literal */
+.highlight .n { color: #E6EDF3 } /* Name */
+.highlight .o { color: #FF7B72; font-weight: bold } /* Operator */
+.highlight .x { color: #E6EDF3 } /* Other */
+.highlight .p { color: #E6EDF3 } /* Punctuation */
+.highlight .ch { color: #8B949E; font-style: italic } /* Comment.Hashbang */
+.highlight .cm { color: #8B949E; font-style: italic } /* Comment.Multiline */
+.highlight .cp { color: #8B949E; font-weight: bold; font-style: italic } /* Comment.Preproc */
+.highlight .cpf { color: #8B949E; font-style: italic } /* Comment.PreprocFile */
+.highlight .c1 { color: #8B949E; font-style: italic } /* Comment.Single */
+.highlight .cs { color: #8B949E; font-weight: bold; font-style: italic } /* Comment.Special */
+.highlight .gd { color: #FFA198; background-color: #490202 } /* Generic.Deleted */
+.highlight .ge { color: #E6EDF3; font-style: italic } /* Generic.Emph */
+.highlight .ges { color: #E6EDF3; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.highlight .gr { color: #FFA198 } /* Generic.Error */
+.highlight .gh { color: #79C0FF; font-weight: bold } /* Generic.Heading */
+.highlight .gi { color: #56D364; background-color: #0F5323 } /* Generic.Inserted */
+.highlight .go { color: #8B949E } /* Generic.Output */
+.highlight .gp { color: #8B949E } /* Generic.Prompt */
+.highlight .gs { color: #E6EDF3; font-weight: bold } /* Generic.Strong */
+.highlight .gu { color: #79C0FF } /* Generic.Subheading */
+.highlight .gt { color: #FF7B72 } /* Generic.Traceback */
+.highlight .g-Underline { color: #E6EDF3; text-decoration: underline } /* Generic.Underline */
+.highlight .kc { color: #79C0FF } /* Keyword.Constant */
+.highlight .kd { color: #FF7B72 } /* Keyword.Declaration */
+.highlight .kn { color: #FF7B72 } /* Keyword.Namespace */
+.highlight .kp { color: #79C0FF } /* Keyword.Pseudo */
+.highlight .kr { color: #FF7B72 } /* Keyword.Reserved */
+.highlight .kt { color: #FF7B72 } /* Keyword.Type */
+.highlight .ld { color: #79C0FF } /* Literal.Date */
+.highlight .m { color: #A5D6FF } /* Literal.Number */
+.highlight .s { color: #A5D6FF } /* Literal.String */
+.highlight .na { color: #E6EDF3 } /* Name.Attribute */
+.highlight .nb { color: #E6EDF3 } /* Name.Builtin */
+.highlight .nc { color: #F0883E; font-weight: bold } /* Name.Class */
+.highlight .no { color: #79C0FF; font-weight: bold } /* Name.Constant */
+.highlight .nd { color: #D2A8FF; font-weight: bold } /* Name.Decorator */
+.highlight .ni { color: #FFA657 } /* Name.Entity */
+.highlight .ne { color: #F0883E; font-weight: bold } /* Name.Exception */
+.highlight .nf { color: #D2A8FF; font-weight: bold } /* Name.Function */
+.highlight .nl { color: #79C0FF; font-weight: bold } /* Name.Label */
+.highlight .nn { color: #FF7B72 } /* Name.Namespace */
+.highlight .nx { color: #E6EDF3 } /* Name.Other */
+.highlight .py { color: #79C0FF } /* Name.Property */
+.highlight .nt { color: #7EE787 } /* Name.Tag */
+.highlight .nv { color: #79C0FF } /* Name.Variable */
+.highlight .ow { color: #FF7B72; font-weight: bold } /* Operator.Word */
+.highlight .pm { color: #E6EDF3 } /* Punctuation.Marker */
+.highlight .w { color: #6E7681 } /* Text.Whitespace */
+.highlight .mb { color: #A5D6FF } /* Literal.Number.Bin */
+.highlight .mf { color: #A5D6FF } /* Literal.Number.Float */
+.highlight .mh { color: #A5D6FF } /* Literal.Number.Hex */
+.highlight .mi { color: #A5D6FF } /* Literal.Number.Integer */
+.highlight .mo { color: #A5D6FF } /* Literal.Number.Oct */
+.highlight .sa { color: #79C0FF } /* Literal.String.Affix */
+.highlight .sb { color: #A5D6FF } /* Literal.String.Backtick */
+.highlight .sc { color: #A5D6FF } /* Literal.String.Char */
+.highlight .dl { color: #79C0FF } /* Literal.String.Delimiter */
+.highlight .sd { color: #A5D6FF } /* Literal.String.Doc */
+.highlight .s2 { color: #A5D6FF } /* Literal.String.Double */
+.highlight .se { color: #79C0FF } /* Literal.String.Escape */
+.highlight .sh { color: #79C0FF } /* Literal.String.Heredoc */
+.highlight .si { color: #A5D6FF } /* Literal.String.Interpol */
+.highlight .sx { color: #A5D6FF } /* Literal.String.Other */
+.highlight .sr { color: #79C0FF } /* Literal.String.Regex */
+.highlight .s1 { color: #A5D6FF } /* Literal.String.Single */
+.highlight .ss { color: #A5D6FF } /* Literal.String.Symbol */
+.highlight .bp { color: #E6EDF3 } /* Name.Builtin.Pseudo */
+.highlight .fm { color: #D2A8FF; font-weight: bold } /* Name.Function.Magic */
+.highlight .vc { color: #79C0FF } /* Name.Variable.Class */
+.highlight .vg { color: #79C0FF } /* Name.Variable.Global */
+.highlight .vi { color: #79C0FF } /* Name.Variable.Instance */
+.highlight .vm { color: #79C0FF } /* Name.Variable.Magic */
+.highlight .il { color: #A5D6FF } /* Literal.Number.Integer.Long */
+}
+</style>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body, {delimiters: [{left: '\\(', right: '\\)', display: false}, {left: '\\[', right: '\\]', display: true}]})"></script>
+    <style>
+/* Shared report styles.
+ *
+ * Single source of truth for cross-report presentation polish, and the whole of the
+ * print block. Applied two ways (see eng/ and mini.reports.set_report_styles):
+ *   - inlined into every page mini.lit renders (`./go render`, `./go serve`, and the
+ *     export), so it shows live while editing and ships in the raw bundle;
+ *   - re-injected from *this* file at site-build time, so central edits here update
+ *     every published report without re-exporting anything.
+ * Keep it small and selector-scoped; it layers on top of mini.lit's own sheets
+ * (base.css and lit.css, which map where the rest of the CSS lives). `main.lit` is a
+ * literate script's content column; those sheets already cover figures, captions,
+ * tables, admonitions and footnotes on screen, so the rules here are the
+ * report-specific pieces and the print ones. */
+
+/* A glossary term or cited work with a note beside it (mini.lit.notes) carries a small
+ * raised ring, in place of the dotted underline that pages exported before this rule
+ * still bake in (hence the reset). The ring is a bordered box, so it is the same in every
+ * font. mini.lit.notes writes it as an element (.term-ring) beside the term's last word,
+ * so a line cannot break between the two; pages rendered before that draw it after the
+ * term instead. */
+main.lit dfn.term {
+  text-decoration: none;
+}
+main.lit .term-ring,
+main.lit dfn.term:not(:has(.term-ring))::after {
+  display: inline-block;
+  width: round(0.16em, 1px);
+  height: round(0.16em, 1px);
+  margin-left: 0.06em;
+  border: 0.06em solid color-mix(in srgb, var(--fg) 55%, transparent);
+  border-radius: 50%;
+  vertical-align: 0.6em;
+}
+main.lit dfn.term:not(:has(.term-ring))::after {
+  content: "";
+}
+
+/* Colour swatch: a small square tinted via the `--sw` custom property, so each
+ * occurrence is just `<span class="sw" style="--sw:#rrggbb">`. See the style-fig skill.
+ * The base `.sw`, `.sw-dot` and `.sw-open` rules live in mini.lit's sheet. */
+.sw-ghost {
+  --sw: transparent;
+  border-color: transparent;
+}
+/* A swatch whose colour is themed: it carries a `--sw-light` / `--sw-dark` pair instead of
+ * a single `--sw`, so the square tracks the same pair a `light_dark` figure uses. The two
+ * hexes ride in separate properties because the element's own `style=` would outrank any
+ * rule that tried to reassign `--sw` directly. It follows the colour scheme, as a themed
+ * figure does. */
+.sw-themed {
+  --sw: var(--sw-light);
+}
+@media (prefers-color-scheme: dark) {
+  .sw-themed {
+    --sw: var(--sw-dark);
+  }
+}
+
+/* A status badge on the title page — `<mark class="draft">DRAFT</mark>` written before
+ * the h1 — floats to the top right. */
+main.lit p:has(+ h1) > mark:only-child {
+  float: right;
+  background: none;
+  color: inherit;
+  padding-inline: 0.25em;
+  font-family: inherit;
+  font-size: 2.25em;
+  font-weight: inherit;
+  line-height: 1.25;
+
+  &.draft {
+    opacity: 0.5;
+  }
+}
+
+/* A verdict badge in a hypothesis heading — `<mark class="verdict pass">✓ Pass</mark>`,
+ * hoisted from the section's verdict admonition at page-build time
+ * (mini.reports.mark_verdicts). The hoist wraps the heading's words in a span, and the
+ * heading becomes a flex row of the two, so the badge sits at the right edge on the
+ * first line however the words wrap. Plain coloured text, which also prints: in ink the
+ * glyph and the word carry it without the colour. */
+main.lit :is(h2, h3):has(> mark.verdict) {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.4em;
+
+  > .heading-words {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+main.lit :is(h2, h3) > mark.verdict {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.6em;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+
+  &.pass {
+    color: #2a9d5c;
+  }
+  &.miss {
+    color: #c33;
+  }
+  &.partial {
+    color: #d9822b;
+  }
+  &.unresolved {
+    opacity: 0.7;
+  }
+  &.decided {
+    color: #2b6cb0;
+  }
+}
+
+/* Every table in a report, Markdown or authored HTML, is styled the same way, with no
+ * class on the table: a step smaller than the prose so more columns fit. Headings
+ * left-align with their columns by default; annotate numeric columns (header and cells)
+ * with class="num" to right-align on tabular figures. */
+main.lit table {
+  font-size: 0.75em;
+}
+main.lit table th {
+  text-align: left;
+}
+main.lit table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+main.lit table :is(th, td):not(:first-child) {
+  padding-left: 2ex;
+}
+
+/* A spread quoted beside the value it belongs to (±half-range over seeds), and rows that
+ * are context rather than measurement — an external reference, a row of nulls. Both recede
+ * so the eye lands on the measured numbers first. */
+main.lit table .range {
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+/* A value over runs, `mini.vis.spread`: the median, then the max stacked over the min,
+ * small and faded so the eye lands on the median. The bounds box has a floor on its
+ * width, and a single run gets an empty one, so values line up down a right-aligned
+ * column. A bound's minus sign hangs into the gap before it, so its digits line up
+ * with those of a positive bound. Two lines at 0.65em fit in one line of text, so a
+ * row of spreads is no taller than a row of plain numbers. */
+.spread {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.spread-bounds {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  position: relative;
+  top: -0.2em; /* `middle` sits the pair a little below the centre of the digits */
+  min-width: 3em;
+  margin-left: 0.4em;
+  font-size: 0.65em;
+  line-height: 1;
+  text-align: left;
+  opacity: 0.75;
+}
+.spread-key .spread-bounds {
+  min-width: 0;
+  margin-left: 0.15em;
+}
+.spread-bounds :is(sup, sub) {
+  vertical-align: baseline;
+  font-size: inherit;
+  line-height: inherit;
+}
+.spread-bounds .minus {
+  display: inline-block;
+  width: 0;
+  direction: rtl;
+}
+/* A direction arrow (`mini.lit` wraps each ↑ and ↓, and the space before it, in `.dir`)
+ * goes in the top-right corner of its header cell, in a light weight. It hangs into the
+ * right padding and the gap between columns, so the header's words still line up with
+ * the numbers below, and a header that wraps doesn't end its last line on an arrow.
+ * `top` matches the cell's top padding, so the arrow shares the first line. */
+main.lit table th:has(.dir) {
+  position: relative;
+}
+main.lit table th .dir {
+  position: absolute;
+  top: 0.35em;
+  right: -0.35em;
+  font-weight: 200;
+  opacity: 0.8;
+}
+/* The last column has no gap after it, and on screen the table's scroll box would clip
+ * an arrow that hangs past the edge, so there the arrow stays inside the padding. */
+@media screen {
+  main.lit table th:last-child .dir {
+    right: 0;
+  }
+}
+main.lit table tr.ref :is(th, td) {
+  opacity: 0.65;
+}
+
+/* On screen, cells don't wrap: a table wider than the page (e.g. a per-seed completions
+ * grid) scrolls horizontally inside its own box rather than forcing the whole page to
+ * scroll sideways. The table is its own scroll box, so a report needs no wrapper. Print
+ * lets the cells wrap instead (below). */
+main.lit table {
+  display: block;
+  overflow-x: auto;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  scrollbar-color: light-dark(#c1c1c1, #6b6b6b) transparent;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+/* Quiet details elements. mini.lit's sheet boxes them like admonitions, which are
+ * designed to be eye-catching — the opposite of what a details element should do. */
+main.lit details {
+  background: transparent;
+  border-radius: 0;
+  padding-block: 0;
+  transition: 0.3s;
+
+  > summary {
+    transition: 0.3s;
+    &:after {
+      content: "…";
+      visibility: hidden;
+    }
+  }
+  > summary + * {
+    margin-top: 0px;
+  }
+}
+main.lit details:not(:open) {
+  border-left-color: transparent;
+
+  > summary {
+    padding: 0;
+    opacity: 0.7;
+    &:after {
+      visibility: visible;
+    }
+  }
+}
+
+/* Print / PDF. Tuned for reading and annotating on a reMarkable 2, whose screen is
+ * 157.8 × 210.4 mm (1404 × 1872 px at 226 ppi). The page is that wide, so it fills the
+ * screen with no letterboxing and 1pt on the page is 1pt on the device; it is far
+ * taller, so a section (which starts a fresh page, below) is one long page to scroll
+ * within, and the swipe between pages is the swipe between sections. Not meant for
+ * paper. The height below is for the browser's print dialog (headers/footers off): the
+ * export (`mini.report_print`) prints taller than this, until no section breaks across
+ * pages, and then clips each page to its content, so a short section is a short page. */
+@media print {
+  @page {
+    size: 158mm 1010mm;
+    /* Side margins are small here and the reading measure comes from `--measure`
+     * below, so a figure or a table can reach past the text into the page's margins
+     * the way it does on screen. Text still sits 20mm in from the paper edge. */
+    margin: 10mm 5mm 12mm;
+  }
+  :root {
+    /* 118mm — the line length the 20mm side margins used to give, kept as it was. */
+    --measure: 118mm;
+    /* Margin notes (below). The centred column leaves 15mm beside it inside the page's
+     * margins, where Chromium stops painting. A note stops --note-edge short of that,
+     * clear of the change bars and stamp of a review print, and overlaps the text by
+     * the rest. */
+    --note-width: 22mm;
+    --note-gap: 2mm;
+    --note-edge: 2mm;
+  }
+  /* Type. 11pt body on a ~120mm column is about 60 characters a line. Both elements:
+   * the root sets the rem, and the body's own 0.9rem screen size comes off. */
+  html,
+  body {
+    font-size: 11pt;
+  }
+  main.lit p,
+  main.lit li,
+  main.lit dd {
+    /* Spacious, for hand-written annotations. */
+    line-height: 2.5;
+  }
+
+  /* Ink. Half-transparent text is faint on e-ink, so lift the muted elements, and darken
+   * links: a screen link blue prints as a mid grey that reads as faded text. */
+  main.lit .footnote {
+    color: inherit;
+  }
+  main.lit a,
+  main.lit a:visited {
+    color: #1d3f78;
+  }
+  /* Dark blue is close to black on e-ink, so a faint underline marks the link. */
+  main.lit a:not(.footnote-backref) {
+    text-decoration: underline;
+    text-decoration-color: rgb(29 63 120 / 0.35);
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.2em;
+  }
+  /* No tint behind admonitions on paper: a filled block flickers on e-ink as the page
+   * redraws, and the left rule marks the block on its own. */
+  .admonition,
+  main.lit details {
+    background: none;
+    border-radius: 0;
+    padding-block: 0;
+  }
+
+  /* Each top-level section starts a fresh page, so the reader swipes between sections and
+   * scrolls within one. The title has no h2, so the first page is the title, the
+   * findings, and whatever else precedes the first section. */
+  main.lit h2 {
+    break-before: page;
+    margin-top: 0;
+  }
+
+  /* Keep things together. A hint rather than a rule: a block taller than a page still
+   * breaks. */
+  .admonition,
+  figure,
+  pre,
+  table,
+  blockquote,
+  main.lit details {
+    break-inside: avoid;
+  }
+  h1,
+  h2,
+  h3,
+  .admonition-title,
+  figcaption:first-child {
+    break-after: avoid;
+  }
+  figcaption:last-child {
+    break-before: avoid;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
+  }
+
+  /* Figures are always the light variant. A <picture> asks for its dark source on a
+   * screen only; these rules do the same for a pair exported before the <picture>. */
+  .mini-themed-figure .mini-themed-img-light {
+    display: block !important;
+  }
+  .mini-themed-figure .mini-themed-img-dark {
+    display: none !important;
+  }
+
+  /* Margin notes (mini.lit.notes, laid out on screen by mini.lit's sheet), beside the
+   * text, in type small enough to leave the text alone (zoom in to read it). Floats that
+   * clear each other stack, so a note never overlaps the one before it; it slides down.
+   * A note is only its gloss here (mini.lit's sheet), so the footnote list keeps the whole
+   * of each note, and a report's own glossary the whole of each definition. */
+  main.lit > :is(figure, table, h2, hr, .footnote) {
+    clear: right;
+  }
+  main.lit .sidenote:not(.popover) {
+    display: block;
+    position: static;
+    max-width: none;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    float: right;
+    clear: right;
+    width: var(--note-width);
+    margin-block: 0.4em;
+    margin-left: var(--note-gap);
+    margin-right: calc(-1 * min((100vw - var(--measure)) * 0.5 - var(--note-edge), var(--note-width) + var(--note-gap)) - var(--column-inset));
+    font-family: var(--font-sans);
+    font-size: 6pt;
+    font-style: normal;
+    font-weight: normal;
+    line-height: 1.3;
+    text-indent: 0;
+    color: inherit;
+    text-align: left;  /* a narrow justified line opens wide gaps between words */
+    hyphens: auto;
+  }
+  .sidenote-number,
+  .glossnote-term {
+    font-weight: 700;
+  }
+  /* A term with its note beside it keeps its small raised ring (above), and a link in
+   * one, a link holding one, or one naming another experiment, takes no link underline of
+   * its own, so it does not read as a plain link (and the underline does not stop short
+   * at the ring). */
+  main.lit :is(dfn.term a, a:has(dfn.term), a:has(cite)):not(.footnote-backref) {
+    text-decoration: none;
+  }
+
+  /* Tables. Nothing scrolls on paper, so the screen tricks come off: the horizontal
+   * scroll box and the nowrap that fed it. The table becomes a real table again, so
+   * auto layout can wrap its cells to fit the column. A swatch stays with its word
+   * through the no-break space that `colors.swatch` puts between them. */
+  main.lit table {
+    display: table;
+    overflow: visible;
+    white-space: normal;
+    width: auto;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  /* Cell padding is the widest thing in a nine-column table once the words wrap. */
+  main.lit table :is(th, td) {
+    padding-inline: 0.35em;
+  }
+  /* The padding is narrower on paper, so the arrow hangs a little further out. */
+  main.lit table th .dir {
+    right: -0.6em;
+  }
+  /* A value and its spread, `0.023 ±0.004`, each read as one number. Keep the parts
+   * whole and let the break fall between them when a column is tight. */
+  main.lit table td.num .range {
+    white-space: nowrap;
+  }
+}
+    </style>
+    <style data-mini-chip-css>[data-mini-banner],[data-mini-provenance]{
+  box-sizing:border-box;line-height:1.4;font-family:system-ui,sans-serif;
+  width:min(var(--measure, 50rem), 100% - 2 * var(--gutter, 1.5rem));margin-inline:auto}
+[data-mini-banner]{order:-1;margin-block:1rem;
+  display:flex;gap:1rem;align-items:center;font-size:.8125rem}
+[data-mini-banner] a{color:inherit;text-decoration:none;opacity:.7}
+[data-mini-banner] a:hover{text-decoration:underline;opacity:1}
+[data-mini-provenance]{order:1;margin-block:0 2.5rem;font-size:.75rem;
+  background:none;border:0;border-radius:0;padding:.5rem 0 0;
+  border-top:1px solid color-mix(in srgb, CanvasText 15%, transparent)}
+[data-mini-provenance] > summary{cursor:pointer;font-weight:400}
+/* The summary, and the "via <ref>" line under each experiment, recede. */
+[data-mini-provenance] > summary,[data-mini-provenance] > div > div{
+  color:color-mix(in srgb, CanvasText 60%, transparent)}
+@media print{[data-mini-banner],[data-mini-provenance]{display:none}}</style>
+    <style>[data-mini-zoom]{cursor:zoom-in}
+/* --lb-w and --lb-h are the room the figure has. With a set to step through, the
+ * buttons take a gutter at each side of the window. */
+dialog.mini-lightbox{--lb-w:96vw;--lb-h:84vh;--lb-gutter:3.5rem;
+  border:0;padding:0;margin:auto;max-width:96vw;max-height:96vh;overflow:visible;
+  background:Canvas;color:CanvasText;border-radius:.5rem;box-shadow:0 1rem 3rem rgb(0 0 0/.45)}
+dialog.mini-lightbox.mini-lightbox-set{--lb-w:calc(100vw - 2 * var(--lb-gutter));max-width:var(--lb-w)}
+dialog.mini-lightbox::backdrop{background:rgb(0 0 0/.62);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.mini-lightbox-stage{max-width:var(--lb-w);max-height:var(--lb-h);overflow:auto;border-radius:.5rem .5rem 0 0;
+  overscroll-behavior:contain;touch-action:pan-y pinch-zoom}
+dialog.mini-lightbox img{display:block;margin:0 auto;max-width:var(--lb-w);max-height:var(--lb-h);width:auto;height:auto;
+  cursor:zoom-in;transition:filter .18s ease-out,opacity .18s ease-out,width .18s ease-out}
+dialog.mini-lightbox img.mini-lightbox-last-zoom{cursor:zoom-out}
+dialog.mini-lightbox-zoomed .mini-lightbox-stage{touch-action:auto}
+dialog.mini-lightbox-zoomed img{max-width:none;max-height:none}
+.mini-lightbox-dragging,.mini-lightbox-dragging img{cursor:grabbing!important;user-select:none}
+dialog.mini-lightbox img.mini-lightbox-loading{filter:blur(4px) grayscale(.35);opacity:.55}
+@media (prefers-reduced-motion:reduce){dialog.mini-lightbox img{transition:none}}
+dialog.mini-lightbox figure{margin:0}
+dialog.mini-lightbox figcaption{margin:0 auto;padding:.5rem .75rem;max-width:70ch;
+  font:italic .8125rem/1.5 system-ui,sans-serif;color:color-mix(in srgb,CanvasText 70%,transparent)}
+/* Count, go to, zoom and close sit together: above the panel's top right corner where
+ * the window has room (the script sets -tools-out), else over it. */
+.mini-lightbox-tools{position:absolute;top:.35rem;right:.35rem;z-index:1;display:flex;align-items:center;gap:.3rem;
+  font:.8125rem/1 system-ui,sans-serif}
+.mini-lightbox-tools-out .mini-lightbox-tools{top:auto;bottom:100%;right:0;margin-bottom:.4rem}
+.mini-lightbox-count:not(:empty){display:inline-flex;align-items:center;box-sizing:border-box;height:1.9rem;padding:0 .5rem;border-radius:1rem;font-variant-numeric:tabular-nums;
+  background:color-mix(in srgb,Canvas 70%,transparent)}
+.mini-lightbox-tools button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
+  height:1.9rem;min-width:1.9rem;padding:0 .6rem;line-height:1;white-space:nowrap;cursor:pointer;color:CanvasText;
+  border-radius:1rem;background:color-mix(in srgb,Canvas 70%,transparent);
+  border:1px solid color-mix(in srgb,CanvasText 20%,transparent);font:inherit;font-variant-numeric:tabular-nums}
+.mini-lightbox-tools .mini-lightbox-close{padding:0}
+.mini-lightbox-close svg{display:block;width:.75rem;height:.75rem}
+/* Previous and next: full-height strips pinned to the window's edges, so they stay put
+ * from one figure to the next and a second click lands where the first did. */
+.mini-lightbox-step{position:fixed;top:0;bottom:0;width:var(--lb-gutter);margin:0;padding:0;border:0;
+  background:none;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.mini-lightbox-prev{left:0}
+.mini-lightbox-next{right:0}
+.mini-lightbox-step span{display:flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;
+  border-radius:50%;font:2rem/1 system-ui,sans-serif;padding-bottom:.2rem;box-sizing:border-box;
+  background:rgb(0 0 0/.35);transition:background .12s}
+.mini-lightbox-step:hover span,.mini-lightbox-step:focus-visible span{background:rgb(0 0 0/.6)}
+.mini-lightbox-step:disabled{cursor:default}
+.mini-lightbox-step:disabled span{opacity:.25}
+/* On a narrow screen the figure takes the whole width, and the buttons sit over its edges,
+ * clear of the tools above. */
+@media (max-width:40rem){
+  dialog.mini-lightbox{--lb-gutter:0px}
+  .mini-lightbox-step{top:25%;bottom:25%;width:2.75rem}
+}
+.mini-lightbox [hidden]{display:none!important}
+/* Shown while Cmd/Ctrl-P waits for the figures to load. */
+.mini-print-toast{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:2147483647;
+  padding:.5rem .9rem;border-radius:1rem;font:.875rem/1.3 system-ui,sans-serif;
+  background:CanvasText;color:Canvas;box-shadow:0 .25rem 1rem rgb(0 0 0/.3)}
+.mini-print-toast[hidden]{display:none}
+@media print{dialog.mini-lightbox,.mini-print-toast{display:none}}</style>
+<script>// Figures on a published page: how they load, and the overlay that enlarges them.
+// Inlined into the page by mini.reports.set_lightbox, with data-mini-zoom standing for the
+// attribute a zoomable figure carries (mini.reports.ZOOM_ATTR).
+(function () {
+  'use strict';
+  var ZOOM = '[data-mini-zoom]';
+  var DARK = 'prefers-color-scheme: dark';
+
+  // --- Loading -------------------------------------------------------------------
+  // mark_figures defers every figure (loading=lazy), and the browser then fetches one
+  // only when it is nearly on screen, so a quick scroll outruns it. Three things load
+  // them sooner: a wide margin around the viewport, a walk through the rest once the
+  // page is quiet, and a full load before printing, since paper has no viewport.
+
+  function lazy() { return [].slice.call(document.querySelectorAll('img[loading=lazy]')); }
+  function eager(img) { if (img.loading === 'lazy') img.loading = 'eager'; }
+  function settled(img) { return img.complete; }
+  function loaded(img, ms) {
+    return new Promise(function (done) {
+      if (settled(img)) return done();
+      var t = setTimeout(done, ms || 15000);
+      function end() { clearTimeout(t); done(); }
+      img.addEventListener('load', end, { once: true });
+      img.addEventListener('error', end, { once: true });
+    });
+  }
+  var thrifty = (function () {
+    var c = navigator.connection;
+    return !!(c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || '')));
+  })();
+
+  if (window.IntersectionObserver && !thrifty) {
+    // Three screens ahead and behind: a fast scroll finds its figures already there.
+    var near = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { eager(e.target); near.unobserve(e.target); }
+      });
+    }, { rootMargin: '300% 0px' });
+    var watch = function () { lazy().forEach(function (img) { near.observe(img); }); };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch);
+    else watch();
+  }
+
+  // The light variant of each themed figure, for paper (below). A page read in a dark
+  // scheme has fetched only the dark one.
+  function lightSources() {
+    return [].slice.call(document.querySelectorAll('picture > source[media]')).filter(function (s) {
+      return s.media.indexOf(DARK) >= 0;
+    });
+  }
+  function warmLight() {
+    if (!matchMedia('(' + DARK + ')').matches) return [];
+    return lightSources().map(function (s) {
+      var img = s.parentNode.querySelector('img'), pre = new Image();
+      pre.src = img.getAttribute('src');
+      return pre;
+    });
+  }
+
+  // Once the page has loaded, fetch the remaining figures one at a time in reading
+  // order, each when the browser is idle, so they never compete with what is on
+  // screen. Then a print, from the menu as well as the keyboard, finds them all.
+  function idle(fn) { (window.requestIdleCallback || function (f) { setTimeout(f, 200); })(fn); }
+  function walk() {
+    var rest = lazy().filter(function (img) { return !settled(img); });
+    (function next() {
+      var img = rest.shift();
+      if (!img) { warmLight().forEach(function (pre) { pre.decoding = 'async'; }); return; }
+      idle(function () { eager(img); loaded(img).then(next); });
+    })();
+  }
+  if (!thrifty) {
+    if (document.readyState === 'complete') idle(walk);
+    else window.addEventListener('load', function () { idle(walk); });
+  }
+
+  // Paper takes the light variant, whatever the screen's scheme: a <picture> doesn't
+  // choose again for print, so its dark source steps aside until the print is done.
+  var pinned = [];
+  function pinLight() {
+    if (pinned.length) return;
+    pinned = lightSources();
+    pinned.forEach(function (s) { s.setAttribute('data-mini-media', s.media); s.media = 'not all'; });
+  }
+  function unpin() {
+    pinned.forEach(function (s) { s.media = s.getAttribute('data-mini-media'); s.removeAttribute('data-mini-media'); });
+    pinned = [];
+  }
+  function readyForPaper() {
+    pinLight();
+    var all = [].slice.call(document.images);
+    all.forEach(eager);
+    return all;
+  }
+  window.addEventListener('beforeprint', readyForPaper);
+  window.addEventListener('afterprint', unpin);
+
+  // Cmd/Ctrl-P is the one way into print that can wait: when figures are still to come,
+  // hold it, load them, then print.
+  var toast;
+  function say(text) {
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.className = 'mini-print-toast';
+      toast.setAttribute('role', 'status');
+      document.body.appendChild(toast);
+    }
+    toast.textContent = text;
+    toast.hidden = !text;
+  }
+  var printing = false;
+  document.addEventListener('keydown', function (ev) {
+    if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.shiftKey || (ev.key !== 'p' && ev.key !== 'P')) return;
+    if (printing) { ev.preventDefault(); return; }
+    var dark = matchMedia('(' + DARK + ')').matches && lightSources().length;
+    var all = readyForPaper();
+    if (!dark && all.every(settled)) return;  // nothing to wait for: the browser's own print
+    ev.preventDefault();
+    printing = true;
+    var left = all.filter(function (img) { return !settled(img); }).length;
+    say('Loading ' + (left || 'the') + ' figure' + (left === 1 ? '' : 's') + ' for print\u2026');
+    Promise.all(all.map(function (img) { return loaded(img, 10000); })).then(function () {
+      say('');
+      // One frame so the light variants paint before the print takes its snapshot.
+      requestAnimationFrame(function () {
+        printing = false;
+        window.print();
+      });
+    });
+  });
+
+  // --- Lightbox ------------------------------------------------------------------
+  if (!window.HTMLDialogElement) return;  // no dialog: the figures simply stay static
+
+  // A <dialog> opened with showModal renders in the top layer, so it needs no z-index,
+  // and brings Escape to close, a focus trap and an inert page behind it.
+  var dlg, stage, big, cap, count, zoomBtn, prevBtn, nextBtn, gotoBtn;
+  var seq = 0, set = [], at = 0, opener = null, going = false;
+  // The zoom level by name, kept from one figure to the next while stepping through a set.
+  var mode = 'fit';
+  var cur = { ar: 0, base: 0, natural: 0 };
+
+  function chrome() {
+    if (dlg) return dlg;
+    dlg = document.createElement('dialog');
+    dlg.className = 'mini-lightbox';
+    dlg.setAttribute('aria-label', 'Figure');
+    dlg.innerHTML =
+      '<div class="mini-lightbox-tools">' +
+      '<span class="mini-lightbox-count" aria-live="polite"></span>' +
+      '<button type="button" class="mini-lightbox-goto" title="Close, and scroll the page to this figure">Go to figure</button>' +
+      '<button type="button" class="mini-lightbox-zoom" aria-keyshortcuts="Z"></button>' +
+      '<button type="button" class="mini-lightbox-close" aria-label="Close">' +
+      '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>' +
+      '</div>' +
+      '<figure><div class="mini-lightbox-stage"><img alt=""></div><figcaption></figcaption></figure>' +
+      '<button type="button" class="mini-lightbox-step mini-lightbox-prev" aria-label="Previous figure" aria-keyshortcuts="ArrowLeft"><span>\u2039</span></button>' +
+      '<button type="button" class="mini-lightbox-step mini-lightbox-next" aria-label="Next figure" aria-keyshortcuts="ArrowRight"><span>\u203a</span></button>';
+    stage = dlg.querySelector('.mini-lightbox-stage');
+    big = stage.querySelector('img');
+    cap = dlg.querySelector('figcaption');
+    count = dlg.querySelector('.mini-lightbox-count');
+    zoomBtn = dlg.querySelector('.mini-lightbox-zoom');
+    prevBtn = dlg.querySelector('.mini-lightbox-prev');
+    nextBtn = dlg.querySelector('.mini-lightbox-next');
+    gotoBtn = dlg.querySelector('.mini-lightbox-goto');
+
+    dlg.addEventListener('click', function (ev) {
+      var t = ev.target;
+      // The dialog box is exactly the panel, so a click reported against the dialog
+      // itself landed on the backdrop around it.
+      if (t === dlg || t.closest('.mini-lightbox-close')) dlg.close();
+      else if (t.closest('.mini-lightbox-prev')) step(-1);
+      else if (t.closest('.mini-lightbox-next')) step(1);
+      else if (t.closest('.mini-lightbox-zoom')) zoom(1, null, true);
+      else if (t.closest('.mini-lightbox-goto')) { going = true; dlg.close(); }
+    });
+    // On the document rather than the dialog: a step button that has just disabled itself
+    // (the end of the set) drops focus to the body, and the keys should still work.
+    document.addEventListener('keydown', function (ev) {
+      if (!dlg.open || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      var k = ev.key, done = true;
+      if (k === 'ArrowRight' || k === 'PageDown') step(1);
+      else if (k === 'ArrowLeft' || k === 'PageUp') step(-1);
+      else if (k === 'Home') go(0);
+      else if (k === 'End') go(set.length - 1);
+      else if (k === 'z' || k === 'Z') zoom(1, null, true);
+      else if (k === '+' || k === '=') zoom(1);
+      else if (k === '-' || k === '_') zoom(-1);
+      else if (k === '0') setMode('fit');
+      else done = false;
+      if (done) ev.preventDefault();
+    });
+    dlg.addEventListener('close', function () {
+      // Go to figure: leave the reader at the figure they were looking at. Otherwise the
+      // page stays where it was, and focus goes back to the figure they opened.
+      var last = set[at];
+      if (going && last && last.isConnected) {
+        last.scrollIntoView({ block: 'center' });
+        last.focus({ preventScroll: true });
+      }
+      going = false; set = []; opener = null;
+    });
+    pan();
+    swipe();
+    document.body.appendChild(dlg);
+    return dlg;
+  }
+
+  // The full-size file behind a figure on the page.
+  function fullSrc(img) {
+    var light = img.getAttribute('data-mini-full'), dark = img.getAttribute('data-mini-full-dark');
+    var pic = img.parentNode && img.parentNode.tagName === 'PICTURE' ? img.parentNode : null;
+    if (light || dark) {
+      // An index thumbnail names its full-size counterparts. The index is a plain page
+      // with no theme of its own, so the device preference is the whole of the answer.
+      return (dark && matchMedia('(' + DARK + ')').matches && dark) || light || dark;
+    }
+    // A themed report figure is a <picture>: its first source whose media matches, else
+    // its <img>. Worked out here rather than read from currentSrc, which lags a change of
+    // scheme until the page's own copy has loaded.
+    if (pic) {
+      var srcs = pic.querySelectorAll('source');
+      for (var i = 0; i < srcs.length; i++) {
+        var m = srcs[i].getAttribute('media');
+        if (!m || matchMedia(m).matches) return new URL(srcs[i].getAttribute('srcset').trim().split(/\s/)[0], document.baseURI).href;
+      }
+      return img.src;
+    }
+    return img.currentSrc || img.src;
+  }
+  // The size the report asked for, stamped by the export on the figure's tag and on the
+  // index thumbnail made from it: the figure's *physical* size (see mini.vis.figures),
+  // which for a plot saved at 2x is half its pixels. It is the size the figure is meant
+  // to be drawn at, and it is in the markup before the panel has any bytes.
+  function want(img) {
+    return { w: +img.getAttribute('width') || 0, h: +img.getAttribute('height') || 0 };
+  }
+  function ratio(img) {
+    var d = want(img), w = d.w, h = d.h;
+    if (!(w > 0 && h > 0)) { w = img.naturalWidth; h = img.naturalHeight; }  // unstamped: what it measures
+    return w > 0 && h > 0 ? w / h : 0;
+  }
+
+  // Zoom levels, as widths in CSS px. Fit is as large as the window allows, up to the
+  // figure's own size. 1x is that size, and 2x twice it. "Pixels" puts one image pixel
+  // on each device pixel, which for a figure saved at 2x is 2x on an ordinary screen
+  // and 1x on a dense one; it is offered on its own only where it differs from both.
+  function fitCss(ar, px) {
+    if (!ar) return '';
+    return 'min(var(--lb-w),calc(var(--lb-h) * ' + ar.toFixed(4) + ')' + (px ? ',' + px + 'px' : '') + ')';
+  }
+  function levels() {
+    var base = cur.base || (cur.natural && cur.natural / (window.devicePixelRatio || 1)), out = [];
+    var fitW = fitWidth();
+    if (!base) return [{ name: 'fit', label: 'Fit', w: fitW, title: 'Fit the window' }];
+    function add(name, label, w, title) {
+      for (var i = 0; i < out.length; i++) if (Math.abs(out[i].w - w) <= Math.max(2, w * 0.02)) return;
+      out.push({ name: name, label: label, w: w, title: title });
+    }
+    // A figure that fits at its own size has nothing to shrink, so Fit is 1x there.
+    add('fit', Math.abs(fitW - base) <= 2 ? '1\u00d7' : 'Fit', fitW, 'Fit the window');
+    add('1x', '1\u00d7', base, 'The size the report sets');
+    add('2x', '2\u00d7', 2 * base, 'Twice the size the report sets');
+    if (cur.natural) {
+      var px = cur.natural / (window.devicePixelRatio || 1);
+      if (px > base) add('px', (px / base).toFixed(2).replace(/\.?0+$/, '') + '\u00d7', px, 'One image pixel per screen pixel');
+    }
+    out.sort(function (a, b) { return a.w - b.w; });
+    return out;
+  }
+  // The room the panel has, as the stylesheet sets it (--lb-w, --lb-h), resolved to px.
+  function fitWidth() {
+    var st = getComputedStyle(stage);
+    var w = parseFloat(st.maxWidth) || window.innerWidth * 0.96;
+    var h = parseFloat(st.maxHeight) || window.innerHeight * 0.84;
+    var base = cur.base || cur.natural || Infinity;
+    return cur.ar ? Math.min(w, h * cur.ar, base) : Math.min(w, base);
+  }
+  function setMode(name, anchor) {
+    mode = name;
+    apply(anchor);
+  }
+  // The button, a click on the figure and Z go round (the last level back to Fit);
+  // + and - stop at the ends.
+  function zoom(dir, anchor, wrap) {
+    var ls = levels(), i = 0, n = ls.length;
+    for (var j = 0; j < n; j++) if (ls[j].name === mode) i = j;
+    var k = wrap ? (i + dir + n) % n : Math.max(0, Math.min(n - 1, i + dir));
+    setMode(ls[k].name, anchor);
+  }
+  function apply(anchor) {
+    var ls = levels(), lv = null;
+    for (var j = 0; j < ls.length; j++) if (ls[j].name === mode) lv = ls[j];
+    if (!lv) { lv = ls[0]; mode = lv.name; }
+    var zoomed = mode !== 'fit' && lv.w > fitWidth() + 1;
+    // Where the anchor (the click, or the middle) sits within the figure, to keep it there.
+    var r = stage.getBoundingClientRect(), bw = big.getBoundingClientRect();
+    var ax = anchor ? anchor.x - r.left : r.width / 2, ay = anchor ? anchor.y - r.top : r.height / 2;
+    var fx = bw.width ? (stage.scrollLeft + ax) / bw.width : 0.5, fy = bw.height ? (stage.scrollTop + ay) / bw.height : 0.5;
+    // A change of zoom lands at once: an animated width would leave nothing to scroll to.
+    big.style.transition = 'none';
+    big.style.width = mode === 'fit' ? fitCss(cur.ar, cur.base || cur.natural) : Math.round(lv.w) + 'px';
+    dlg.classList.toggle('mini-lightbox-zoomed', zoomed);
+    zoomBtn.textContent = lv.label;
+    var nxt = ls[(ls.indexOf(lv) + 1) % ls.length];
+    zoomBtn.title = 'Zoom ' + lv.label + ': ' + lv.title.toLowerCase() + '. Next: ' + nxt.label + ' (Z)';
+    zoomBtn.setAttribute('aria-label', zoomBtn.title);
+    zoomBtn.hidden = ls.length < 2;
+    big.classList.toggle('mini-lightbox-last-zoom', ls.indexOf(lv) === ls.length - 1 && ls.length > 1);
+    if (zoomed) {
+      // The panel resizes and recentres with the figure, so place the anchor against its new box.
+      var nb = big.getBoundingClientRect(), nr = stage.getBoundingClientRect();
+      var nx = anchor ? anchor.x - nr.left : nr.width / 2, ny = anchor ? anchor.y - nr.top : nr.height / 2;
+      stage.scrollLeft = fx * nb.width - nx;
+      stage.scrollTop = fy * nb.height - ny;
+    }
+    void big.offsetWidth;
+    big.style.transition = '';
+    // The tools sit above the panel where the window has room for them, and over its
+    // corner where it doesn't.
+    if (dlg.open) {
+      dlg.classList.remove('mini-lightbox-tools-out');
+      var room = dlg.getBoundingClientRect().top, need = dlg.querySelector('.mini-lightbox-tools').offsetHeight + 8;
+      dlg.classList.toggle('mini-lightbox-tools-out', room >= need);
+    }
+  }
+
+  // Drag to move a zoomed figure about; a press that doesn't move is a click, which zooms.
+  var dragged = false;
+  function pan() {
+    var start = null;
+    stage.addEventListener('pointerdown', function (ev) {
+      dragged = false;
+      if (ev.pointerType !== 'mouse' || ev.button || !dlg.classList.contains('mini-lightbox-zoomed')) return;
+      start = { x: ev.clientX, y: ev.clientY, l: stage.scrollLeft, t: stage.scrollTop };
+      stage.setPointerCapture(ev.pointerId);
+    });
+    stage.addEventListener('pointermove', function (ev) {
+      if (!start) return;
+      var dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+      if (!dragged && Math.abs(dx) + Math.abs(dy) < 4) return;
+      dragged = true;
+      stage.classList.add('mini-lightbox-dragging');
+      stage.scrollLeft = start.l - dx;
+      stage.scrollTop = start.t - dy;
+    });
+    function end() { start = null; stage.classList.remove('mini-lightbox-dragging'); }
+    stage.addEventListener('pointerup', end);
+    stage.addEventListener('pointercancel', end);
+    stage.addEventListener('click', function (ev) {
+      // A press on a zoomed figure captures the pointer for a drag, so the click that
+      // follows is reported against the stage rather than the image.
+      if (dragged || (ev.target !== big && ev.target !== stage)) return;
+      zoom(1, { x: ev.clientX, y: ev.clientY }, true);
+    });
+  }
+  // A sideways swipe on a touch screen steps through the set, while the figure fits.
+  function swipe() {
+    var s = null;
+    stage.addEventListener('pointerdown', function (ev) {
+      s = ev.pointerType === 'touch' && mode === 'fit' ? { x: ev.clientX, y: ev.clientY } : null;
+    });
+    stage.addEventListener('pointerup', function (ev) {
+      if (!s) return;
+      var dx = ev.clientX - s.x, dy = ev.clientY - s.y;
+      s = null;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > 2 * Math.abs(dy)) { dragged = true; step(dx < 0 ? 1 : -1); }
+    });
+  }
+
+  // The figures a reader can step through from this one: its own strip on an index
+  // page, or every figure on a report.
+  function members(img) {
+    var scope = img.closest('.fig-strip') || document;
+    return [].slice.call(scope.querySelectorAll(ZOOM)).filter(function (el) {
+      return el.tagName === 'IMG' && (scope !== document || !el.closest('.fig-strip'));
+    });
+  }
+  function step(d) { go(at + d); }
+  function go(i) {
+    if (i < 0 || i >= set.length || i === at) return;
+    at = i;
+    show(set[at]);
+  }
+  function preload(i) {
+    var el = set[i];
+    if (!el) return;
+    var src = fullSrc(el);
+    if (src) { var p = new Image(); p.src = src; }
+  }
+
+  // *again* is the same figure in its other variant: the one on screen stands in, at its
+  // zoom and scroll, until the new one has loaded.
+  function show(img, again) {
+    var fig = img.closest('figure'), own = fig && fig.querySelector('figcaption'),
+      full = fullSrc(img), shown = img.currentSrc || img.src, d = want(img);
+    if (!again) cur = { ar: ratio(img), base: d.w, natural: shown === full ? img.naturalWidth : 0 };
+    // Fix the box before any bytes arrive: an image that hasn't loaded has no intrinsic
+    // size, so without this the panel opens flat and jumps open when the figure lands.
+    big.style.aspectRatio = cur.ar ? cur.ar.toFixed(4) : '';
+    big.alt = img.alt || '';
+    cap.textContent = ((own && own.textContent) || img.alt || '').trim();
+    cap.hidden = !cap.textContent;
+    var many = set.length > 1;
+    dlg.classList.toggle('mini-lightbox-set', many);
+    count.textContent = many ? at + 1 + ' / ' + set.length : '';
+    prevBtn.hidden = nextBtn.hidden = !many;
+    prevBtn.disabled = at === 0;
+    nextBtn.disabled = at === set.length - 1;
+    // Go to figure only where it would move the page: not for the figure the panel opened
+    // on, nor one already in full view (an index thumbnail beside the one opened).
+    var r = img.getBoundingClientRect();
+    gotoBtn.hidden = img === opener || (r.top >= 0 && r.bottom <= window.innerHeight && r.width > 0);
+    // Start from the image the page is already showing (on the index a cached
+    // thumbnail, on a report the figure itself), so the panel paints this frame rather
+    // than holding the figure opened before it. Blown up from a thumbnail it is soft, so
+    // it reads as a placeholder until the real one arrives.
+    var turn = ++seq;
+    if (!again) {
+      if (img.complete && img.naturalWidth) big.src = shown;
+      else big.removeAttribute('src');
+      big.classList.toggle('mini-lightbox-loading', shown !== full || !img.complete);
+      stage.scrollLeft = stage.scrollTop = 0;
+    }
+    apply();
+    var pre = new Image();
+    // Swapping to a decoded image paints without an empty frame in between. A step
+    // while this one loads takes the panel, so a stale arrival is dropped.
+    pre.onload = pre.onerror = function () {
+      if (turn !== seq) return;
+      if (pre.naturalWidth) {
+        big.src = full;
+        cur.natural = pre.naturalWidth;
+        if (!cur.ar) cur.ar = pre.naturalWidth / pre.naturalHeight;
+        apply();
+      }
+      big.classList.remove('mini-lightbox-loading');
+      preload(at + 1);
+      preload(at - 1);
+    };
+    pre.src = full;
+  }
+  function open(img) {
+    chrome();
+    set = members(img);
+    at = Math.max(0, set.indexOf(img));
+    if (set.indexOf(img) < 0) set = [img];
+    opener = img;
+    show(img);
+    if (!dlg.open) dlg.showModal();
+    apply();  // the panel has a size now, so Fit can be measured
+  }
+
+  function target(ev) {
+    return ev.target.closest ? ev.target.closest(ZOOM) : null;
+  }
+  document.addEventListener('click', function (ev) {
+    if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    var img = target(ev);
+    if (img && !(dlg && dlg.contains(img))) { ev.preventDefault(); open(img); }
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    var img = target(ev);
+    if (img) { ev.preventDefault(); open(img); }
+  });
+  window.addEventListener('resize', function () { if (dlg && dlg.open) apply(); });
+  // A change of colour scheme while the panel is open: show the other variant, at the same zoom.
+  var scheme = matchMedia('(' + DARK + ')');
+  function rescheme() {
+    if (!dlg || !dlg.open || !set[at]) return;
+    show(set[at], true);
+  }
+  if (scheme.addEventListener) scheme.addEventListener('change', rescheme);
+  else if (scheme.addListener) scheme.addListener(rescheme);
+})();</script>
+    <style>
+/* Shared report styles.
+ *
+ * Single source of truth for cross-report presentation polish, and the whole of the
+ * print block. Applied two ways (see eng/ and mini.reports.set_report_styles):
+ *   - inlined into every page mini.lit renders (`./go render`, `./go serve`, and the
+ *     export), so it shows live while editing and ships in the raw bundle;
+ *   - re-injected from *this* file at site-build time, so central edits here update
+ *     every published report without re-exporting anything.
+ * Keep it small and selector-scoped; it layers on top of mini.lit's own sheets
+ * (base.css and lit.css, which map where the rest of the CSS lives). `main.lit` is a
+ * literate script's content column; those sheets already cover figures, captions,
+ * tables, admonitions and footnotes on screen, so the rules here are the
+ * report-specific pieces and the print ones. */
+
+/* A glossary term or cited work with a note beside it (mini.lit.notes) carries a small
+ * raised ring, in place of the dotted underline that pages exported before this rule
+ * still bake in (hence the reset). The ring is a bordered box, so it is the same in every
+ * font. mini.lit.notes writes it as an element (.term-ring) beside the term's last word,
+ * so a line cannot break between the two; pages rendered before that draw it after the
+ * term instead. */
+main.lit dfn.term {
+  text-decoration: none;
+}
+main.lit .term-ring,
+main.lit dfn.term:not(:has(.term-ring))::after {
+  display: inline-block;
+  width: round(0.16em, 1px);
+  height: round(0.16em, 1px);
+  margin-left: 0.06em;
+  border: 0.06em solid color-mix(in srgb, var(--fg) 55%, transparent);
+  border-radius: 50%;
+  vertical-align: 0.6em;
+}
+main.lit dfn.term:not(:has(.term-ring))::after {
+  content: "";
+}
+
+/* Colour swatch: a small square tinted via the `--sw` custom property, so each
+ * occurrence is just `<span class="sw" style="--sw:#rrggbb">`. See the style-fig skill.
+ * The base `.sw`, `.sw-dot` and `.sw-open` rules live in mini.lit's sheet. */
+.sw-ghost {
+  --sw: transparent;
+  border-color: transparent;
+}
+/* A swatch whose colour is themed: it carries a `--sw-light` / `--sw-dark` pair instead of
+ * a single `--sw`, so the square tracks the same pair a `light_dark` figure uses. The two
+ * hexes ride in separate properties because the element's own `style=` would outrank any
+ * rule that tried to reassign `--sw` directly. It follows the colour scheme, as a themed
+ * figure does. */
+.sw-themed {
+  --sw: var(--sw-light);
+}
+@media (prefers-color-scheme: dark) {
+  .sw-themed {
+    --sw: var(--sw-dark);
+  }
+}
+
+/* A status badge on the title page — `<mark class="draft">DRAFT</mark>` written before
+ * the h1 — floats to the top right. */
+main.lit p:has(+ h1) > mark:only-child {
+  float: right;
+  background: none;
+  color: inherit;
+  padding-inline: 0.25em;
+  font-family: inherit;
+  font-size: 2.25em;
+  font-weight: inherit;
+  line-height: 1.25;
+
+  &.draft {
+    opacity: 0.5;
+  }
+}
+
+/* A verdict badge in a hypothesis heading — `<mark class="verdict pass">✓ Pass</mark>`,
+ * hoisted from the section's verdict admonition at page-build time
+ * (mini.reports.mark_verdicts). The hoist wraps the heading's words in a span, and the
+ * heading becomes a flex row of the two, so the badge sits at the right edge on the
+ * first line however the words wrap. Plain coloured text, which also prints: in ink the
+ * glyph and the word carry it without the colour. */
+main.lit :is(h2, h3):has(> mark.verdict) {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.4em;
+
+  > .heading-words {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+main.lit :is(h2, h3) > mark.verdict {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.6em;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+
+  &.pass {
+    color: #2a9d5c;
+  }
+  &.miss {
+    color: #c33;
+  }
+  &.partial {
+    color: #d9822b;
+  }
+  &.unresolved {
+    opacity: 0.7;
+  }
+  &.decided {
+    color: #2b6cb0;
+  }
+}
+
+/* Every table in a report, Markdown or authored HTML, is styled the same way, with no
+ * class on the table: a step smaller than the prose so more columns fit. Headings
+ * left-align with their columns by default; annotate numeric columns (header and cells)
+ * with class="num" to right-align on tabular figures. */
+main.lit table {
+  font-size: 0.75em;
+}
+main.lit table th {
+  text-align: left;
+}
+main.lit table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+main.lit table :is(th, td):not(:first-child) {
+  padding-left: 2ex;
+}
+
+/* A spread quoted beside the value it belongs to (±half-range over seeds), and rows that
+ * are context rather than measurement — an external reference, a row of nulls. Both recede
+ * so the eye lands on the measured numbers first. */
+main.lit table .range {
+  opacity: 0.6;
+  font-size: 0.85em;
+}
+/* A value over runs, `mini.vis.spread`: the median, then the max stacked over the min,
+ * small and faded so the eye lands on the median. The bounds box has a floor on its
+ * width, and a single run gets an empty one, so values line up down a right-aligned
+ * column. A bound's minus sign hangs into the gap before it, so its digits line up
+ * with those of a positive bound. Two lines at 0.65em fit in one line of text, so a
+ * row of spreads is no taller than a row of plain numbers. */
+.spread {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.spread-bounds {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  position: relative;
+  top: -0.2em; /* `middle` sits the pair a little below the centre of the digits */
+  min-width: 3em;
+  margin-left: 0.4em;
+  font-size: 0.65em;
+  line-height: 1;
+  text-align: left;
+  opacity: 0.75;
+}
+.spread-key .spread-bounds {
+  min-width: 0;
+  margin-left: 0.15em;
+}
+.spread-bounds :is(sup, sub) {
+  vertical-align: baseline;
+  font-size: inherit;
+  line-height: inherit;
+}
+.spread-bounds .minus {
+  display: inline-block;
+  width: 0;
+  direction: rtl;
+}
+/* A direction arrow (`mini.lit` wraps each ↑ and ↓, and the space before it, in `.dir`)
+ * goes in the top-right corner of its header cell, in a light weight. It hangs into the
+ * right padding and the gap between columns, so the header's words still line up with
+ * the numbers below, and a header that wraps doesn't end its last line on an arrow.
+ * `top` matches the cell's top padding, so the arrow shares the first line. */
+main.lit table th:has(.dir) {
+  position: relative;
+}
+main.lit table th .dir {
+  position: absolute;
+  top: 0.35em;
+  right: -0.35em;
+  font-weight: 200;
+  opacity: 0.8;
+}
+/* The last column has no gap after it, and on screen the table's scroll box would clip
+ * an arrow that hangs past the edge, so there the arrow stays inside the padding. */
+@media screen {
+  main.lit table th:last-child .dir {
+    right: 0;
+  }
+}
+main.lit table tr.ref :is(th, td) {
+  opacity: 0.65;
+}
+
+/* On screen, cells don't wrap: a table wider than the page (e.g. a per-seed completions
+ * grid) scrolls horizontally inside its own box rather than forcing the whole page to
+ * scroll sideways. The table is its own scroll box, so a report needs no wrapper. Print
+ * lets the cells wrap instead (below). */
+main.lit table {
+  display: block;
+  overflow-x: auto;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  scrollbar-color: light-dark(#c1c1c1, #6b6b6b) transparent;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+
+/* Quiet details elements. mini.lit's sheet boxes them like admonitions, which are
+ * designed to be eye-catching — the opposite of what a details element should do. */
+main.lit details {
+  background: transparent;
+  border-radius: 0;
+  padding-block: 0;
+  transition: 0.3s;
+
+  > summary {
+    transition: 0.3s;
+    &:after {
+      content: "…";
+      visibility: hidden;
+    }
+  }
+  > summary + * {
+    margin-top: 0px;
+  }
+}
+main.lit details:not(:open) {
+  border-left-color: transparent;
+
+  > summary {
+    padding: 0;
+    opacity: 0.7;
+    &:after {
+      visibility: visible;
+    }
+  }
+}
+
+/* Print / PDF. Tuned for reading and annotating on a reMarkable 2, whose screen is
+ * 157.8 × 210.4 mm (1404 × 1872 px at 226 ppi). The page is that wide, so it fills the
+ * screen with no letterboxing and 1pt on the page is 1pt on the device; it is far
+ * taller, so a section (which starts a fresh page, below) is one long page to scroll
+ * within, and the swipe between pages is the swipe between sections. Not meant for
+ * paper. The height below is for the browser's print dialog (headers/footers off): the
+ * export (`mini.report_print`) prints taller than this, until no section breaks across
+ * pages, and then clips each page to its content, so a short section is a short page. */
+@media print {
+  @page {
+    size: 158mm 1010mm;
+    /* Side margins are small here and the reading measure comes from `--measure`
+     * below, so a figure or a table can reach past the text into the page's margins
+     * the way it does on screen. Text still sits 20mm in from the paper edge. */
+    margin: 10mm 5mm 12mm;
+  }
+  :root {
+    /* 118mm — the line length the 20mm side margins used to give, kept as it was. */
+    --measure: 118mm;
+    /* Margin notes (below). The centred column leaves 15mm beside it inside the page's
+     * margins, where Chromium stops painting. A note stops --note-edge short of that,
+     * clear of the change bars and stamp of a review print, and overlaps the text by
+     * the rest. */
+    --note-width: 22mm;
+    --note-gap: 2mm;
+    --note-edge: 2mm;
+  }
+  /* Type. 11pt body on a ~120mm column is about 60 characters a line. Both elements:
+   * the root sets the rem, and the body's own 0.9rem screen size comes off. */
+  html,
+  body {
+    font-size: 11pt;
+  }
+  main.lit p,
+  main.lit li,
+  main.lit dd {
+    /* Spacious, for hand-written annotations. */
+    line-height: 2.5;
+  }
+
+  /* Ink. Half-transparent text is faint on e-ink, so lift the muted elements, and darken
+   * links: a screen link blue prints as a mid grey that reads as faded text. */
+  main.lit .footnote {
+    color: inherit;
+  }
+  main.lit a,
+  main.lit a:visited {
+    color: #1d3f78;
+  }
+  /* Dark blue is close to black on e-ink, so a faint underline marks the link. */
+  main.lit a:not(.footnote-backref) {
+    text-decoration: underline;
+    text-decoration-color: rgb(29 63 120 / 0.35);
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.2em;
+  }
+  /* No tint behind admonitions on paper: a filled block flickers on e-ink as the page
+   * redraws, and the left rule marks the block on its own. */
+  .admonition,
+  main.lit details {
+    background: none;
+    border-radius: 0;
+    padding-block: 0;
+  }
+
+  /* Each top-level section starts a fresh page, so the reader swipes between sections and
+   * scrolls within one. The title has no h2, so the first page is the title, the
+   * findings, and whatever else precedes the first section. */
+  main.lit h2 {
+    break-before: page;
+    margin-top: 0;
+  }
+
+  /* Keep things together. A hint rather than a rule: a block taller than a page still
+   * breaks. */
+  .admonition,
+  figure,
+  pre,
+  table,
+  blockquote,
+  main.lit details {
+    break-inside: avoid;
+  }
+  h1,
+  h2,
+  h3,
+  .admonition-title,
+  figcaption:first-child {
+    break-after: avoid;
+  }
+  figcaption:last-child {
+    break-before: avoid;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
+  }
+
+  /* Figures are always the light variant. A <picture> asks for its dark source on a
+   * screen only; these rules do the same for a pair exported before the <picture>. */
+  .mini-themed-figure .mini-themed-img-light {
+    display: block !important;
+  }
+  .mini-themed-figure .mini-themed-img-dark {
+    display: none !important;
+  }
+
+  /* Margin notes (mini.lit.notes, laid out on screen by mini.lit's sheet), beside the
+   * text, in type small enough to leave the text alone (zoom in to read it). Floats that
+   * clear each other stack, so a note never overlaps the one before it; it slides down.
+   * A note is only its gloss here (mini.lit's sheet), so the footnote list keeps the whole
+   * of each note, and a report's own glossary the whole of each definition. */
+  main.lit > :is(figure, table, h2, hr, .footnote) {
+    clear: right;
+  }
+  main.lit .sidenote:not(.popover) {
+    display: block;
+    position: static;
+    max-width: none;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    float: right;
+    clear: right;
+    width: var(--note-width);
+    margin-block: 0.4em;
+    margin-left: var(--note-gap);
+    margin-right: calc(-1 * min((100vw - var(--measure)) * 0.5 - var(--note-edge), var(--note-width) + var(--note-gap)) - var(--column-inset));
+    font-family: var(--font-sans);
+    font-size: 6pt;
+    font-style: normal;
+    font-weight: normal;
+    line-height: 1.3;
+    text-indent: 0;
+    color: inherit;
+    text-align: left;  /* a narrow justified line opens wide gaps between words */
+    hyphens: auto;
+  }
+  .sidenote-number,
+  .glossnote-term {
+    font-weight: 700;
+  }
+  /* A term with its note beside it keeps its small raised ring (above), and a link in
+   * one, a link holding one, or one naming another experiment, takes no link underline of
+   * its own, so it does not read as a plain link (and the underline does not stop short
+   * at the ring). */
+  main.lit :is(dfn.term a, a:has(dfn.term), a:has(cite)):not(.footnote-backref) {
+    text-decoration: none;
+  }
+
+  /* Tables. Nothing scrolls on paper, so the screen tricks come off: the horizontal
+   * scroll box and the nowrap that fed it. The table becomes a real table again, so
+   * auto layout can wrap its cells to fit the column. A swatch stays with its word
+   * through the no-break space that `colors.swatch` puts between them. */
+  main.lit table {
+    display: table;
+    overflow: visible;
+    white-space: normal;
+    width: auto;
+    max-width: 100%;
+    margin-inline: auto;
+  }
+  /* Cell padding is the widest thing in a nine-column table once the words wrap. */
+  main.lit table :is(th, td) {
+    padding-inline: 0.35em;
+  }
+  /* The padding is narrower on paper, so the arrow hangs a little further out. */
+  main.lit table th .dir {
+    right: -0.6em;
+  }
+  /* A value and its spread, `0.023 ±0.004`, each read as one number. Keep the parts
+   * whole and let the break fall between them when a column is tight. */
+  main.lit table td.num .range {
+    white-space: nowrap;
+  }
+}
+    </style>
+</head>
+<body>
+    <nav data-mini-banner><a href="https://z0u.github.io/sca2/">&larr; Index</a><a href="https://github.com/z0u/sca2/blob/main/docs/m2/update-mask/report.py">Source</a><a href="https://huggingface.co/buckets/z0u/sca2-print/resolve/prints/dc9bd899670d610508498e000606e15c/m2-update-mask.pdf">PDF</a></nav>
+    <details data-mini-provenance><summary>Data provenance</summary><div><strong>anneal-confirm</strong> · <code>ac83f85</code> (dirty) · run 2026-10-27<div>via reports/m2/anneal-confirm/axes, reports/m2/anneal-confirm/finished-trajectories</div></div><div><strong>mask-push</strong> · <code>9eed365</code> · run 2026-12-18 · on NVIDIA L40S<div>via reports/m2/mask-push/results, reports/m2/mask-push/selection</div></div><div><strong>masking-scout</strong> · <code>d71bc77</code> · run 2026-12-09 · on NVIDIA L40S<div>via reports/m2/masking-scout/results, reports/m2/masking-scout/selection</div></div><div><strong>update-mask</strong> · <code>474e0dd-dirty</code> (dirty) · run 2026-12-22 · on NVIDIA L40S<div>via reports/m2/update-mask/results, reports/m2/update-mask/selection</div></div></details>
+<main class="lit">
+<h1 id="block-local-masks-the-focused-mask-on-each-blocks-own-weights">Block-local masks: the focused mask on each block's own weights<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#block-local-masks-the-focused-mask-on-each-blocks-own-weights" title="Link to this heading">&para;</a></h1>
+<div class="admonition tip">
+<!-- lede -->
+<p>We made the best focused mask of the masking scout block-local: the mask at a slice now reaches only the weights of the block that writes it, so nothing compounds with depth. The op still went onto <span class="arithmatex">\(e_1\)</span> at the answers, and the <dfn class="term" tabindex="0"><span class="term-end">edit<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Edit</span> <span class="gloss">The <span class="arithmatex">\(e_1\)</span> component of the state projected out at every slice and position.</span></span> removed about as much of it as with the <dfn class="term" tabindex="0">stream-wide <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Stream-wide mask</span> <span class="gloss">A mask on the gradient as it flows back through the state at a slice, as in the masking scout.</span><span class="more"> It reaches every block before that slice, through the residual stream, so the masks of later slices stack up on the early blocks.</span></span> of the scout, with more <span class="term-keep"><dfn class="term" tabindex="0"><span class="term-end">spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop on another op under the edit at any of four doses, net as for removal.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span>.</span> A <span class="term-keep"><dfn class="term" tabindex="0">directional <span class="term-end">mute<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Directional mute</span> <span class="gloss">On contexts with no label, reducing only the part of the <span class="arithmatex">\(e_1\)</span> gradient that would move a state further from zero, by the <em>mute weight</em> (<span class="arithmatex">\(\mu\)</span>).</span><span class="more"> It leaves the labelled contexts alone, and every direction off the axis. In the block-local form, the mute at a slice reaches only the block that writes it, so each block can take its own weight.</span></span>,</span> weighted block by block to roughly match the flat faint mute that adds up along the stream, took that spill away; with the <dfn class="term" tabindex="0"><span class="term-end">focus<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Focus</span> <span class="gloss">Where on a labelled context the pull mask acts, and how strongly.</span><span class="more"> Each position at each slice is scored by how far its state leans along <span class="arithmatex">\(\pm e_1\)</span>; a softmin over positions at each slice, and one over the pooled score of each slice, give each position a weight. The position with the largest weight has the whole mask, and the others a fraction of it that falls off with how far they lean less. E1 gives the formulas. The temperatures start soft and sharpen by epoch 100.</span></span> over slices, as in the scout, it kept spill within the D2.2 criterion in every run.</p>
+</div>
+<p>The <a href="https://z0u.github.io/sca2/m2/masking-scout/">masking scout</a> found a form of gradient routing<sup class="fnref" id="fnref:routing"><a class="footnote-ref" href="https://z0u.github.io/sca2/m2/update-mask/#fn:routing">1</a></sup><span class="sidenote" role="note" tabindex="-1"><span class="sidenote-number">1</span> <span class="gloss">Gradient routing<span class="lead-colon">:</span></span><span class="more"> masking the gradient during training so that a chosen part of the network learns a chosen thing (Cloud et al. 2024).</span></span> on <span class="arithmatex">\(e_1\)</span> that needs no oracle: a mask on the gradient through the states at slices 1 to 3, focused on the positions that lean most along the axis. It placed the op at the example answers, with a little spill on the other ops. The <a href="https://z0u.github.io/sca2/m2/mask-push/"><dfn class="term"><cite><span class="term-end">mask-push<span aria-hidden="true" class="term-ring"></span></span></cite></dfn> experiment</a><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/m2/mask-push/">mask-push</a></cite></span> <span class="gloss">A faint directional mute on the contexts with no label, stream-wide and held flat at every slice, kept spill within the D2.2 criterion in four runs of four, at a little less removal.</span></span> then took most of that spill away with a faint directional mute on the contexts with no label.</p>
+<p>Both are stream-wide: they act on the gradient as it flows back through the states, so a mask at a slice reaches every block before it. The part of the gradient that travels back along <span class="arithmatex">\(e_1\)</span> through the residual stream is masked again at each slice it passes, so the masks of several slices stack up on the early blocks; the part that passes back through attention and the MLP can move onto other directions, where the masks on <span class="arithmatex">\(e_1\)</span> do not reach it. Here we make the same masks block-local: the mask at a slice still acts on the gradient at that state, but only for the weights of the block that writes it, and the gradient passed back to earlier blocks is plain. That frees the weight on each block to take any value, early blocks lighter than late ones included. In the stream-wide form, a weight at a late slice always reaches the early blocks through the residual stream, so they cannot be muted less than the late ones.</p>
+<h2 id="observations">Observations<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#observations" title="Link to this heading">&para;</a></h2>
+<ul>
+<li><span class="term-keep"><a href="https://z0u.github.io/sca2/m2/update-mask/#the-block-local-mask-e1">The <dfn class="term">block-local <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn> (E1)</a><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Block-local mask</span> <span class="gloss">The same mask on the gradient at the state, applied only to the parameters of the block that writes the slice.</span><span class="more"> The gradient passed back to earlier blocks is plain. We build it by running each block twice in the forward pass, one copy with its input held fixed and one with its parameters held fixed, and putting the mask on the first. The block output is the first copy plus the second copy minus itself held fixed: that difference is zero in value, so the forward pass is unchanged, but its gradient is the gradient of the second copy, which reaches the input. Both forms act on the gradient at the states, so both are backprop masks.</span></span>:</span> with the mask on the weights of each block alone and no mute, the op went onto <span class="arithmatex">\(e_1\)</span> at the answers in all eight runs, and the <dfn class="term" tabindex="0"><span class="term-end">edit<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Edit</span> <span class="gloss">The <span class="arithmatex">\(e_1\)</span> component of the state projected out at every slice and position.</span></span> removed about as much of it as with the <span class="term-keep"><dfn class="term" tabindex="0">stream-wide <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Stream-wide mask</span> <span class="gloss">A mask on the gradient as it flows back through the state at a slice, as in the masking scout.</span><span class="more"> It reaches every block before that slice, through the residual stream, so the masks of later slices stack up on the early blocks.</span></span>,</span> also with no mute. <dfn class="term" tabindex="0"><span class="term-end">Spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop on another op under the edit at any of four doses, net as for removal.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> ended above the stream-wide runs with the <dfn class="term" tabindex="0"><span class="term-end">focus<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Focus</span> <span class="gloss">Where on a labelled context the pull mask acts, and how strongly.</span><span class="more"> Each position at each slice is scored by how far its state leans along <span class="arithmatex">\(\pm e_1\)</span>; a softmin over positions at each slice, and one over the pooled score of each slice, give each position a weight. The position with the largest weight has the whole mask, and the others a fraction of it that falls off with how far they lean less. E1 gives the formulas. The temperatures start soft and sharpen by epoch 100.</span></span> over slices, and spread more widely with the focus slice by slice. The states lay further along <span class="arithmatex">\(e_1\)</span> than with the stream-wide mask, for the other ops as well.</li>
+<li><a href="https://z0u.github.io/sca2/m2/update-mask/#a-mute-on-each-block-e2">A mute on each block (E2)</a>: a block-local <span class="term-keep"><dfn class="term" tabindex="0">directional <span class="term-end">mute<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Directional mute</span> <span class="gloss">On contexts with no label, reducing only the part of the <span class="arithmatex">\(e_1\)</span> gradient that would move a state further from zero, by the <em>mute weight</em> (<span class="arithmatex">\(\mu\)</span>).</span><span class="more"> It leaves the labelled contexts alone, and every direction off the axis. In the block-local form, the mute at a slice reaches only the block that writes it, so each block can take its own weight.</span></span>,</span> weighted block by block as the flat faint mute adds up along the stream, kept spill within the D2.2 criterion in all four runs with the focus over slices and in three with the focus slice by slice, with <dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">The share of the way from the trained score on <code>difference</code> to the target null that the edit takes it, net of the same edit along other axes. 1 is full removal; higher is better.</span></span> about as with the stream-wide mask and its mute. With the focus over slices the other ops lay near zero along <span class="arithmatex">\(e_1\)</span> at slices 1 to 3, and the op mostly at slices 2 and 3.</li>
+<li><a href="https://z0u.github.io/sca2/m2/update-mask/#the-weights-reversed-e3">The weights reversed (E3)</a>: with the same weights in the other order, lightest on the first block, spill came back over the criterion in three runs of four, two seeds for each focus form. The other ops stayed on the axis at the early slices and left it at the late ones.</li>
+</ul>
+<h2 id="scope-and-method">Scope and method<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#scope-and-method" title="Link to this heading">&para;</a></h2>
+<p>This is an exploratory study, with no preregistration and no gate. Each condition ran at seeds 900 to 903, one run per seed, or at 900 and 901 where a section says so. Half the <code>difference</code> contexts are labelled, with the draw of which ones fixed for the whole run, and no context of another op has a label.</p>
+<p>Every run starts from the best condition of the <a href="https://z0u.github.io/sca2/m2/masking-scout/">masking scout</a> with no oracle for the positions or roles: a mask on slices 1 to 3, focused on the size of the <dfn class="term" tabindex="0"><span class="term-end">alignment<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> over positions and slices and sharp by epoch 100, with its strength ramped in over 40 epochs and held to the end, the embedding table held off <span class="arithmatex">\(e_1\)</span>, and no anchor terms. The scout runs of that condition, with no mute, are the comparison for E1, and the runs of the flat faint mute in the <a href="https://z0u.github.io/sca2/m2/mask-push/"><dfn class="term"><cite><span class="term-end">mask-push<span aria-hidden="true" class="term-ring"></span></span></cite></dfn> experiment</a><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/m2/mask-push/">mask-push</a></cite></span> <span class="gloss">A faint directional mute on the contexts with no label, stream-wide and held flat at every slice, kept spill within the D2.2 criterion in four runs of four, at a little less removal.</span></span> are the comparison for E2. All of them are reused, at the same seeds.</p>
+<dl>
+<dt>Stream-wide mask</dt>
+<dd>A mask on the gradient as it flows back through the state at a slice, as in the masking scout. It reaches every block before that slice, through the residual stream, so the masks of later slices stack up on the early blocks.</dd>
+<dt>Block-local mask</dt>
+<dd>The same mask on the gradient at the state, applied only to the parameters of the block that writes the slice. The gradient passed back to earlier blocks is plain. We build it by running each block twice in the forward pass, one copy with its input held fixed and one with its parameters held fixed, and putting the mask on the first. The block output is the first copy plus the second copy minus itself held fixed: that difference is zero in value, so the forward pass is unchanged, but its gradient is the gradient of the second copy, which reaches the input. Both forms act on the gradient at the states, so both are backprop masks.</dd>
+<dt>Update mask</dt>
+<dd>A mask on the gradient of particular weights after the backward pass, as in SGTM. This report does not test one.</dd>
+<dt>Focus</dt>
+<dd>Where on a labelled context the pull mask acts, and how strongly. Each position at each slice is scored by how far its state leans along <span class="arithmatex">\(\pm e_1\)</span>; a softmin over positions at each slice, and one over the pooled score of each slice, give each position a weight. The position with the largest weight has the whole mask, and the others a fraction of it that falls off with how far they lean less. E1 gives the formulas. The temperatures start soft and sharpen by epoch 100.</dd>
+<dt>Directional mute</dt>
+<dd>On contexts with no label, reducing only the part of the <span class="arithmatex">\(e_1\)</span> gradient that would move a state further from zero, by the <em>mute weight</em> (<span class="arithmatex">\(\mu\)</span>). It leaves the labelled contexts alone, and every direction off the axis. In the block-local form, the mute at a slice reaches only the block that writes it, so each block can take its own weight.</dd>
+</dl>
+<p>The conditions share seeds, but a shared seed fixes only the start.</p>
+<p>Left out, for now: the <dfn class="term" tabindex="0">stream-wide <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Stream-wide mask</span> <span class="gloss">A mask on the gradient as it flows back through the state at a slice, as in the masking scout.</span><span class="more"> It reaches every block before that slice, through the residual stream, so the masks of later slices stack up on the early blocks.</span></span> with weights that rise with depth, a block-local mute with one weight for every block or focused like the pull mask, a mute on the labelled contexts too (perhaps at lower label rates), a lighter <span class="term-keep"><dfn class="term" tabindex="0">block-local <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Block-local mask</span> <span class="gloss">The same mask on the gradient at the state, applied only to the parameters of the block that writes the slice.</span><span class="more"> The gradient passed back to earlier blocks is plain. We build it by running each block twice in the forward pass, one copy with its input held fixed and one with its parameters held fixed, and putting the mask on the first. The block output is the first copy plus the second copy minus itself held fixed: that difference is zero in value, so the forward pass is unchanged, but its gradient is the gradient of the second copy, which reaches the input. Both forms act on the gradient at the states, so both are backprop masks.</span></span>,</span> lower label rates, and an optimizer that does not rescale the update of each weight. <dfn class="term" tabindex="0">Update <span class="term-end">masks<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Update mask</span> <span class="gloss">A mask on the gradient of particular weights after the backward pass, as in SGTM.</span><span class="more"> This report does not test one.</span></span> on the weights of the writers or the readers alone are left out too; they act after the backward pass, so they would cost less to run.</p>
+<h2 id="the-measurements">The measurements<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#the-measurements" title="Link to this heading">&para;</a></h2>
+<p>The measurements are those of the <a href="https://z0u.github.io/sca2/m2/masking-scout/">masking scout</a>, on the held-out set at the end of training unless a figure shows them along training.</p>
+<dl>
+<dt>Expected match</dt>
+<dd>How well the model completes the query of a context, against the answers that the examples allow; 1 is perfect.</dd>
+<dt>Edit</dt>
+<dd>The <span class="arithmatex">\(e_1\)</span> component of the state projected out at every slice and position.</dd>
+<dt>Removal</dt>
+<dd>The share of the way from the trained score on <code>difference</code> to the target null that the edit takes it, net of the same edit along other axes. 1 is full removal; higher is better.</dd>
+<dt>Spill</dt>
+<dd>The largest drop on another op under the edit at any of four doses, net as for removal. Lower is better; the D2.2 criterion is 0.02.</dd>
+<dt>Alignment (<span class="arithmatex">\(\alpha\)</span>)</dt>
+<dd>The cosine between a state and <span class="arithmatex">\(e_1\)</span>. For the other ops it is the mean over held-out contexts of all six other ops at each position.</dd>
+<dt>Where the mask is</dt>
+<dd>The strength of the pull mask at each position of a held-out <code>difference</code> context, by slice, as the masking scout measured it.</dd>
+</dl>
+<h2 id="the-block-local-mask-e1">The block-local mask (E1)<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#the-block-local-mask-e1" title="Link to this heading">&para;</a></h2>
+<p>Does the focused mask still place the op on <span class="arithmatex">\(e_1\)</span> when it acts on the weights of each block alone? The main measure is <span class="term-keep"><dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">The share of the way from the trained score on <code>difference</code> to the target null that the edit takes it, net of the same edit along other axes. 1 is full removal; higher is better.</span></span>,</span> with <dfn class="term" tabindex="0"><span class="term-end">spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop on another op under the edit at any of four doses, net as for removal.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> beside it.</p>
+<p>With the <span class="term-keep"><dfn class="term" tabindex="0">stream-wide <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Stream-wide mask</span> <span class="gloss">A mask on the gradient as it flows back through the state at a slice, as in the masking scout.</span><span class="more"> It reaches every block before that slice, through the residual stream, so the masks of later slices stack up on the early blocks.</span></span>,</span> the mask at the leading slice also reduced the gradient that the labelled contexts send to every block before it, except along <span class="arithmatex">\(e_1\)</span>, so on those contexts all of those blocks learned the op mostly through <span class="arithmatex">\(e_1\)</span>. With the <span class="term-keep"><dfn class="term" tabindex="0">block-local <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Block-local mask</span> <span class="gloss">The same mask on the gradient at the state, applied only to the parameters of the block that writes the slice.</span><span class="more"> The gradient passed back to earlier blocks is plain. We build it by running each block twice in the forward pass, one copy with its input held fixed and one with its parameters held fixed, and putting the mask on the first. The block output is the first copy plus the second copy minus itself held fixed: that difference is zero in value, so the forward pass is unchanged, but its gradient is the gradient of the second copy, which reaches the input. Both forms act on the gradient at the states, so both are backprop masks.</span></span>,</span> each block is masked only at the slice it writes, so a block before the leading slice learns from the labelled contexts with a weaker mask, or none. It could then compute part of the op in an extra feature beside <span class="arithmatex">\(e_1\)</span>, which the <dfn class="term" tabindex="0"><span class="term-end">edit<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Edit</span> <span class="gloss">The <span class="arithmatex">\(e_1\)</span> component of the state projected out at every slice and position.</span></span> cannot reach, and removal would fall. The unlabelled contexts could teach such a feature in any form of the mask; we only expect the routing to make <span class="arithmatex">\(e_1\)</span> the easier place for the op.</p>
+<p>The <dfn class="term" tabindex="0"><span class="term-end">focus<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Focus</span> <span class="gloss">Where on a labelled context the pull mask acts, and how strongly.</span><span class="more"> Each position at each slice is scored by how far its state leans along <span class="arithmatex">\(\pm e_1\)</span>; a softmin over positions at each slice, and one over the pooled score of each slice, give each position a weight. The position with the largest weight has the whole mask, and the others a fraction of it that falls off with how far they lean less. E1 gives the formulas. The temperatures start soft and sharpen by epoch 100.</span></span> decides how strongly each block is masked. Take one labelled context and one pulled slice <span class="arithmatex">\(\ell\)</span>, where the state at position <span class="arithmatex">\(t\)</span> has <dfn class="term" tabindex="0"><span class="term-end">alignment<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> <span class="arithmatex">\(\alpha_{\ell,t}\)</span> with <span class="arithmatex">\(e_1\)</span>. As in the masking scout, each position gets a softmin weight at temperature <span class="arithmatex">\(\tau_p\)</span>, and each slice a pooled score:</p>
+<div class="arithmatex">\[
+w_{\ell,t} = \frac{\exp(|\alpha_{\ell,t}| / \tau_p)}{\sum_{t'} \exp(|\alpha_{\ell,t'}| / \tau_p)},
+\qquad
+m_\ell = -\tau_p \log \frac{1}{T} \sum_t \exp\!\left(-\frac{1 - |\alpha_{\ell,t}|}{\tau_p}\right)
+\]</div>
+<p>A softmin over the pooled scores, at temperature <span class="arithmatex">\(\tau_\ell\)</span>, weights the slices, <span class="arithmatex">\(p_\ell \propto \exp(-m_\ell / \tau_\ell)\)</span>. The strength of the mask at a position is its weight over the largest, and the following two forms differ only in which weights the largest is taken over. <em>Over slices</em>, as in the scout, it is taken over every position of every pulled slice, with the slice weights in:</p>
+<div class="arithmatex">\[
+g_{\ell,t} = \frac{w_{\ell,t}\, p_\ell}{\max_{\ell', t'} w_{\ell',t'}\, p_{\ell'}}
+\]</div>
+<p>so only the leading position of the leading slice has the whole mask, and the leading positions of the other slices have a share set by their slice weights. <em>Slice by slice</em>, it is taken within each slice, so the slice weights cancel:</p>
+<div class="arithmatex">\[
+g_{\ell,t} = \frac{w_{\ell,t}}{\max_{t'} w_{\ell,t'}} = \exp\!\left(-\frac{\max_{t'} |\alpha_{\ell,t'}| - |\alpha_{\ell,t}|}{\tau_p}\right)
+\]</div>
+<p>and every pulled slice has a position with the whole mask. Either way, at that position the gradient off <span class="arithmatex">\(e_1\)</span> keeps <span class="arithmatex">\(1 - r\, g_{\ell,t}\)</span> of itself, where <span class="arithmatex">\(r\)</span> is the ramped strength, and the gradient along <span class="arithmatex">\(e_1\)</span> passes whole. In the stream-wide form, the mask at the leading slice reaches every block before it, so the slice weights mostly decide where along depth the op is placed. In the block-local form, a block gets only the mask of its own slice, so over slices the blocks that write the other slices are masked more weakly. That is why we ran both. The focus over slices ran at seeds 900 to 903, two of them added after the first round of this report.</p>
+<figure class="mini-themed-figure"><picture><source media="screen and (prefers-color-scheme: dark)" srcset="_assets/update-mask-e1-curves-dark.png" width="760" height="528" /><img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img" src="_assets/update-mask-e1-curves-light.png" alt="With the stream-wide mask and the block-local mask, in both forms of the focus, the edit takes difference to near zero from early in training while the model learns it about as fast as the controls, one run of each block-local form a little later. On the other ops the edited curve stays close to the trained one in most runs; with the focus slice by slice, one run parts from it in the last part of training, and another learns the other ops late, catching up near epoch 230. A grid of line charts over 400 epochs, one column per condition; the end values are in the table below." width="760" height="528" style="max-width: 100%; height: auto;" data-asset-name="update-mask-e1-curves" /></picture><figcaption><p><strong>What the edit does along training, with the stream-wide and block-local masks.</strong> One column per condition, its
+runs drawn together, with a mark at the end of each line for the seed: circle 900, square 901,
+diamond 902, triangle 903. Top row: expected match on
+<code>difference</code>, as trained (solid) and with <span class="arithmatex">\(e_1\)</span> removed at every slice (dashed). Middle row: the same for
+the mean over the other six ops. The grey band is the range over eight controls, trained with no mask.
+Lower rows: the schedules, namely the learning rate as a share of its peak and the strength of the pull
+mask. Under them, on a log scale that reaches zero at the bottom, the mute weight at slice 1 and at the last slice (for the block-local mute, the weight on the first block and on the last). The curves are
+measured on 200 held-out contexts per op, so they end a little away from the whole-set scores in the
+table.</p></figcaption></figure>
+
+<p>The op went onto the axis in both forms. In all eight runs the edit removed about as much of <code>difference</code> as with the stream-wide mask, nearly all of it before netting (table below), and the pull mask ended at the answers at every pulled slice. So the earlier blocks did not build an extra copy of the op that the edit would leave behind, at least not one that shows in removal; a copy used for something else would be hard to see here. The model learned <code>difference</code> about as fast as with the stream-wide mask; in one run of each form it got there a little later.</p>
+<p>Spill differed more. With the focus over slices it ended above every stream-wide run in all four runs, at up to about twice their level. With the focus slice by slice it spread from about none to about twice the highest stream-wide run, and the high run is the one whose edited curve parts from the trained one in the last part of training (seed 903). In another run (seed 901) the HSV ops stalled, and the model learned them only near epoch 230; the discussion comes back to this. Four runs a form cannot say whether the focus slice by slice spreads spill more widely, or these runs just fell that way.</p>
+<figure><table><thead><tr><th>condition</th><th class=num><code>diff</code></th><th class=num>removal<span class="dir"> ↑</span></th><th class=num>raw removal</th><th class=num>other axes</th><th class=num>task</th><th class=num>task, edited</th><th class=num>spill<span class="dir"> ↓</span></th></tr></thead><tbody><tr><td>control (8 runs)</td><td class=num><span class="spread" title="median 0.72, min 0.70, max 0.73, over 8">0.72<span class="spread-bounds"><sup>0.73</sup><sub>0.70</sub></span></span></td><td class=num></td><td class=num></td><td class=num></td><td class=num><span class="spread" title="median 0.55, min 0.54, max 0.55, over 8">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.54</sub></span></span></td><td class=num></td><td class=num></td></tr><tr><td>stream-wide mask (reference) (4 runs)</td><td class=num><span class="spread" title="median 0.71, min 0.70, max 0.73, over 4">0.71<span class="spread-bounds"><sup>0.73</sup><sub>0.70</sub></span></span></td><td class=num><span class="spread" title="median 0.89, min 0.87, max 0.90, over 4">0.89<span class="spread-bounds"><sup>0.90</sup><sub>0.87</sub></span></span></td><td class=num><span class="spread" title="median 0.98, min 0.96, max 0.99, over 4">0.98<span class="spread-bounds"><sup>0.99</sup><sub>0.96</sub></span></span></td><td class=num><span class="spread" title="median 0.09, min 0.08, max 0.10, over 4">0.09<span class="spread-bounds"><sup>0.10</sup><sub>0.08</sub></span></span></td><td class=num><span class="spread" title="median 0.54, min 0.54, max 0.55, over 4">0.54<span class="spread-bounds"><sup>0.55</sup><sub>0.54</sub></span></span></td><td class=num><span class="spread" title="median 0.48, min 0.48, max 0.50, over 4">0.48<span class="spread-bounds"><sup>0.50</sup><sub>0.48</sub></span></span></td><td class=num><span class="spread" title="median 0.09, min 0.05, max 0.11, over 4">0.09<span class="spread-bounds"><sup>0.11</sup><sub>0.05</sub></span></span></td></tr><tr><td>block-local mask, over slices (4 runs)</td><td class=num><span class="spread" title="median 0.71, min 0.69, max 0.73, over 4">0.71<span class="spread-bounds"><sup>0.73</sup><sub>0.69</sub></span></span></td><td class=num><span class="spread" title="median 0.88, min 0.85, max 0.92, over 4">0.88<span class="spread-bounds"><sup>0.92</sup><sub>0.85</sub></span></span></td><td class=num><span class="spread" title="median 0.97, min 0.95, max 0.99, over 4">0.97<span class="spread-bounds"><sup>0.99</sup><sub>0.95</sub></span></span></td><td class=num><span class="spread" title="median 0.09, min 0.07, max 0.11, over 4">0.09<span class="spread-bounds"><sup>0.11</sup><sub>0.07</sub></span></span></td><td class=num><span class="spread" title="median 0.54, min 0.53, max 0.55, over 4">0.54<span class="spread-bounds"><sup>0.55</sup><sub>0.53</sub></span></span></td><td class=num><span class="spread" title="median 0.45, min 0.41, max 0.46, over 4">0.45<span class="spread-bounds"><sup>0.46</sup><sub>0.41</sub></span></span></td><td class=num><span class="spread" title="median 0.15, min 0.13, max 0.20, over 4">0.15<span class="spread-bounds"><sup>0.20</sup><sub>0.13</sub></span></span></td></tr><tr><td>block-local mask, slice by slice (4 runs)</td><td class=num><span class="spread" title="median 0.72, min 0.72, max 0.73, over 4">0.72<span class="spread-bounds"><sup>0.73</sup><sub>0.72</sub></span></span></td><td class=num><span class="spread" title="median 0.88, min 0.87, max 0.89, over 4">0.88<span class="spread-bounds"><sup>0.89</sup><sub>0.87</sub></span></span></td><td class=num><span class="spread" title="median 0.99, min 0.98, max 1.00, over 4">0.99<span class="spread-bounds"><sup>1.00</sup><sub>0.98</sub></span></span></td><td class=num><span class="spread" title="median 0.12, min 0.08, max 0.12, over 4">0.12<span class="spread-bounds"><sup>0.12</sup><sub>0.08</sub></span></span></td><td class=num><span class="spread" title="median 0.55, min 0.53, max 0.55, over 4">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.53</sub></span></span></td><td class=num><span class="spread" title="median 0.49, min 0.42, max 0.52, over 4">0.49<span class="spread-bounds"><sup>0.52</sup><sub>0.42</sub></span></span></td><td class=num><span class="spread" title="median 0.06, min 0.01, max 0.22, over 4">0.06<span class="spread-bounds"><sup>0.22</sup><sub>0.01</sub></span></span></td></tr></tbody></table><figcaption><p><strong>Each condition at the end of training, on the whole held-out set.</strong> Removal is net of the same edit along
+other axes; raw removal is not, and "other axes" is how much of <code>difference</code> that edit along other axes takes
+(the median over the axes). Task is the mean expected match over the other six ops, as trained and under
+the edit. Each value is <span class="spread spread-key">median<span class="spread-bounds"><sup>max</sup><sub>min</sub></span></span> over the runs.</p></figcaption></figure>
+
+<p>To see where the op lies, the next figure takes the size of the alignment with <span class="arithmatex">\(e_1\)</span> at every position of a held-out context at the end of training.</p>
+<figure class="mini-themed-figure"><picture><source media="screen and (prefers-color-scheme: dark)" srcset="_assets/update-mask-e1-sites-dark.png" width="644" height="395" /><img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img" src="_assets/update-mask-e1-sites-light.png" alt="In every condition the states lie furthest along e1 at the answers, for difference more than for the other ops. With the block-local mask the peaks at the answers are higher than with the stream-wide mask, for both, and with the focus over slices the other ops lie as far as difference at slice 1. Between the answers, the block-local mask slice by slice leaves a little more on the axis than the stream-wide mask. Line charts by position, one row per slice and one column per condition." width="644" height="395" style="max-width: 100%; height: auto;" data-asset-name="update-mask-e1-sites" /></picture><figcaption><p><strong>Where along a context the states lie along <span class="arithmatex">\(e_1\)</span>, at the end of training.</strong> One column per condition
+and one row per slice, the last slice at the top. Along each panel, the 24 positions of a held-out context: four equations of
+first operand, <code>?</code>, second operand, <code>=</code>, answer and separator, with the answers marked. The size of the
+alignment with <span class="arithmatex">\(e_1\)</span> at each position, averaged over held-out <code>difference</code> contexts (red) or over
+contexts of the six other ops (blue): the thick line is the median over runs, the hairlines are the
+runs.</p></figcaption></figure>
+
+<p>With the block-local mask the states lie further along <span class="arithmatex">\(e_1\)</span> at the answers than with the stream-wide mask, <code>difference</code> and the other ops both. With the focus over slices, at slice 1, where the pull mask is weak, the other ops lie as far as <code>difference</code>, so at that slice the axis does not mark out the op. Slice by slice, every pulled slice has its own leading position, and there <code>difference</code> stands above the other ops at every slice, most clearly at slice 2.</p>
+<p>So the block-local mask placed the op about as well as the stream-wide mask, with more of everything on the axis. These runs do not say why the block-local mask leaves more on the axis; a lighter block-local mask might leave less.</p>
+<h2 id="a-mute-on-each-block-e2">A mute on each block (E2)<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#a-mute-on-each-block-e2" title="Link to this heading">&para;</a></h2>
+<p>Does the <dfn class="term" tabindex="0">directional <span class="term-end">mute<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Directional mute</span> <span class="gloss">On contexts with no label, reducing only the part of the <span class="arithmatex">\(e_1\)</span> gradient that would move a state further from zero, by the <em>mute weight</em> (<span class="arithmatex">\(\mu\)</span>).</span><span class="more"> It leaves the labelled contexts alone, and every direction off the axis. In the block-local form, the mute at a slice reaches only the block that writes it, so each block can take its own weight.</span></span> of the <dfn class="term" tabindex="0"><cite><span class="term-end">mask-push<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/m2/mask-push/">mask-push</a></cite></span> <span class="gloss">A faint directional mute on the contexts with no label, stream-wide and held flat at every slice, kept spill within the D2.2 criterion in four runs of four, at a little less removal.</span></span> experiment work with the <dfn class="term" tabindex="0">block-local <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Block-local mask</span> <span class="gloss">The same mask on the gradient at the state, applied only to the parameters of the block that writes the slice.</span><span class="more"> The gradient passed back to earlier blocks is plain. We build it by running each block twice in the forward pass, one copy with its input held fixed and one with its parameters held fixed, and putting the mask on the first. The block output is the first copy plus the second copy minus itself held fixed: that difference is zero in value, so the forward pass is unchanged, but its gradient is the gradient of the second copy, which reaches the input. Both forms act on the gradient at the states, so both are backprop masks.</span></span> too? The main measure is <span class="term-keep"><dfn class="term" tabindex="0"><span class="term-end">spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop on another op under the edit at any of four doses, net as for removal.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span>,</span> with <dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">The share of the way from the trained score on <code>difference</code> to the target null that the edit takes it, net of the same edit along other axes. 1 is full removal; higher is better.</span></span> beside it.</p>
+<p>In the stream-wide form, the flat faint mute reduced the gradient at every slice by the same weight, 0.005. Gradient that travels back along the residual stream is reduced once at each slice it passes, so the first block was muted up to about four times as much as the last. Only the part of the gradient that stays on <span class="arithmatex">\(e_1\)</span> along the residual stream adds up like that, so the effective factor was probably less. In the block-local form, each block takes its own weight. We gave each the weight that the flat faint mute adds up to at it: about 0.02 on the first block, falling by 0.005 a block to 0.005 on the last, and held flat for the whole run. We ran it with both forms of the <span class="term-keep"><dfn class="term" tabindex="0"><span class="term-end">focus<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Focus</span> <span class="gloss">Where on a labelled context the pull mask acts, and how strongly.</span><span class="more"> Each position at each slice is scored by how far its state leans along <span class="arithmatex">\(\pm e_1\)</span>; a softmin over positions at each slice, and one over the pooled score of each slice, give each position a weight. The position with the largest weight has the whole mask, and the others a fraction of it that falls off with how far they lean less. E1 gives the formulas. The temperatures start soft and sharpen by epoch 100.</span></span>.</span></p>
+<figure class="mini-themed-figure"><picture><source media="screen and (prefers-color-scheme: dark)" srcset="_assets/update-mask-e2-curves-dark.png" width="760" height="528" /><img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img" src="_assets/update-mask-e2-curves-light.png" alt="With the mute, for the stream-wide mask and for the block-local mask in both forms of the focus, the edited curve of the other ops stays on the trained one to the end. Difference is learned about as fast in all three conditions, and the edit takes it to near zero from early on; in one run with the focus over slices the edit leaves a little of it for a few epochs near epoch 100. In one run slice by slice the other ops are learned late, catching up near epoch 230. The mute weights are flat under the curves, the first block above the last for the block-local mute. A grid of line charts over 400 epochs, one column per condition." width="760" height="528" style="max-width: 100%; height: auto;" data-asset-name="update-mask-e2-curves" /></picture><figcaption><p><strong>What the edit does along training, with the stream-wide and block-local masks.</strong> One column per condition, its
+runs drawn together, with a mark at the end of each line for the seed: circle 900, square 901,
+diamond 902, triangle 903. Top row: expected match on
+<code>difference</code>, as trained (solid) and with <span class="arithmatex">\(e_1\)</span> removed at every slice (dashed). Middle row: the same for
+the mean over the other six ops. The grey band is the range over eight controls, trained with no mask.
+Lower rows: the schedules, namely the learning rate as a share of its peak and the strength of the pull
+mask. Under them, on a log scale that reaches zero at the bottom, the mute weight at slice 1 and at the last slice (for the block-local mute, the weight on the first block and on the last). The curves are
+measured on 200 held-out contexts per op, so they end a little away from the whole-set scores in the
+table.</p></figcaption></figure>
+
+<p>The mute worked with the block-local mask as well. With the focus over slices, spill ended within the D2.2 criterion in all four runs, and slice by slice in three, just over it in the fourth (table below); without the mute both forms had spill well above the criterion (E1). Removal ended about as with the <dfn class="term" tabindex="0">stream-wide <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Stream-wide mask</span> <span class="gloss">A mask on the gradient as it flows back through the state at a slice, as in the masking scout.</span><span class="more"> It reaches every block before that slice, through the residual stream, so the masks of later slices stack up on the early blocks.</span></span> and its mute, a little above it with the focus over slices. The edited curve of the other ops stayed on the trained one to the end in every run. In one run slice by slice (seed 900) the HSV ops were again learned late; the discussion comes back to this.</p>
+<p>The runs with the focus over slices all learned the HSV ops early, which raises the question of whether their low spill was the luck of an early rise. Over the 28 runs in this report, when the HSV ops were learned showed no relation to spill, so luck of that kind does not seem to account for it, though four runs a condition cannot rule it out. In one of those runs (seed 902) <code>difference</code> was learned late, and for some twenty epochs near epoch 100 the <dfn class="term" tabindex="0"><span class="term-end">edit<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Edit</span> <span class="gloss">The <span class="arithmatex">\(e_1\)</span> component of the state projected out at every slice and position.</span></span> removed less of it. Over that stretch the score on <code>difference</code> rose while the <dfn class="term" tabindex="0"><span class="term-end">alignment<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Alignment</span> <span class="gloss">How far a state points along e₁<span class="lead-colon">:</span></span><span class="more"> the cosine between the state and e₁, which for a unit-length state is its component along e₁; 1 on the anchor direction and 0 off it.</span></span> at the answers did not, so the new gain came off the axis at first; by about epoch 116 the alignment at slice 2 had doubled and the edit removed it again. The masking scout saw the same order, off the axis first and then onto it, under a longer ramp.</p>
+<figure><table><thead><tr><th>condition</th><th class=num><code>diff</code></th><th class=num>removal<span class="dir"> ↑</span></th><th class=num>raw removal</th><th class=num>other axes</th><th class=num>task</th><th class=num>task, edited</th><th class=num>spill<span class="dir"> ↓</span></th></tr></thead><tbody><tr><td>control (8 runs)</td><td class=num><span class="spread" title="median 0.72, min 0.70, max 0.73, over 8">0.72<span class="spread-bounds"><sup>0.73</sup><sub>0.70</sub></span></span></td><td class=num></td><td class=num></td><td class=num></td><td class=num><span class="spread" title="median 0.55, min 0.54, max 0.55, over 8">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.54</sub></span></span></td><td class=num></td><td class=num></td></tr><tr><td>stream-wide mask + flat faint mute (4 runs)</td><td class=num><span class="spread" title="median 0.71, min 0.71, max 0.72, over 4">0.71<span class="spread-bounds"><sup>0.72</sup><sub>0.71</sub></span></span></td><td class=num><span class="spread" title="median 0.84, min 0.82, max 0.86, over 4">0.84<span class="spread-bounds"><sup>0.86</sup><sub>0.82</sub></span></span></td><td class=num><span class="spread" title="median 0.93, min 0.91, max 0.95, over 4">0.93<span class="spread-bounds"><sup>0.95</sup><sub>0.91</sub></span></span></td><td class=num><span class="spread" title="median 0.09, min 0.09, max 0.09, over 4">0.09<span class="spread-bounds"><sup>0.09</sup><sub>0.09</sub></span></span></td><td class=num><span class="spread" title="median 0.54, min 0.54, max 0.55, over 4">0.54<span class="spread-bounds"><sup>0.55</sup><sub>0.54</sub></span></span></td><td class=num><span class="spread" title="median 0.55, min 0.54, max 0.55, over 4">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.54</sub></span></span></td><td class=num><span class="spread" title="median 0.00, min −0.01, max 0.02, over 4">0.00<span class="spread-bounds"><sup>0.02</sup><sub><span class="minus">−</span>0.01</sub></span></span></td></tr><tr><td>over slices + matched mute (4 runs)</td><td class=num><span class="spread" title="median 0.72, min 0.71, max 0.73, over 4">0.72<span class="spread-bounds"><sup>0.73</sup><sub>0.71</sub></span></span></td><td class=num><span class="spread" title="median 0.85, min 0.84, max 0.89, over 4">0.85<span class="spread-bounds"><sup>0.89</sup><sub>0.84</sub></span></span></td><td class=num><span class="spread" title="median 0.94, min 0.93, max 0.99, over 4">0.94<span class="spread-bounds"><sup>0.99</sup><sub>0.93</sub></span></span></td><td class=num><span class="spread" title="median 0.09, min 0.08, max 0.10, over 4">0.09<span class="spread-bounds"><sup>0.10</sup><sub>0.08</sub></span></span></td><td class=num><span class="spread" title="median 0.55, min 0.55, max 0.55, over 4">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.55</sub></span></span></td><td class=num><span class="spread" title="median 0.55, min 0.55, max 0.55, over 4">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.55</sub></span></span></td><td class=num><span class="spread" title="median 0.00, min −0.01, max 0.01, over 4">0.00<span class="spread-bounds"><sup>0.01</sup><sub><span class="minus">−</span>0.01</sub></span></span></td></tr><tr><td>slice by slice + matched mute (4 runs)</td><td class=num><span class="spread" title="median 0.71, min 0.69, max 0.72, over 4">0.71<span class="spread-bounds"><sup>0.72</sup><sub>0.69</sub></span></span></td><td class=num><span class="spread" title="median 0.86, min 0.82, max 0.88, over 4">0.86<span class="spread-bounds"><sup>0.88</sup><sub>0.82</sub></span></span></td><td class=num><span class="spread" title="median 0.98, min 0.97, max 1.00, over 4">0.98<span class="spread-bounds"><sup>1.00</sup><sub>0.97</sub></span></span></td><td class=num><span class="spread" title="median 0.12, min 0.09, max 0.18, over 4">0.12<span class="spread-bounds"><sup>0.18</sup><sub>0.09</sub></span></span></td><td class=num><span class="spread" title="median 0.54, min 0.52, max 0.54, over 4">0.54<span class="spread-bounds"><sup>0.54</sup><sub>0.52</sub></span></span></td><td class=num><span class="spread" title="median 0.53, min 0.52, max 0.55, over 4">0.53<span class="spread-bounds"><sup>0.55</sup><sub>0.52</sub></span></span></td><td class=num><span class="spread" title="median −0.01, min −0.01, max 0.03, over 4">−0.01<span class="spread-bounds"><sup>0.03</sup><sub><span class="minus">−</span>0.01</sub></span></span></td></tr></tbody></table><figcaption><p><strong>Each condition at the end of training, on the whole held-out set.</strong> Removal is net of the same edit along
+other axes; raw removal is not, and "other axes" is how much of <code>difference</code> that edit along other axes takes
+(the median over the axes). Task is the mean expected match over the other six ops, as trained and under
+the edit. Each value is <span class="spread spread-key">median<span class="spread-bounds"><sup>max</sup><sub>min</sub></span></span> over the runs.</p></figcaption></figure>
+
+<figure class="mini-themed-figure"><picture><source media="screen and (prefers-color-scheme: dark)" srcset="_assets/update-mask-e2-sites-dark.png" width="644" height="395" /><img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img" src="_assets/update-mask-e2-sites-light.png" alt="With the mute, almost nothing lies on e1 away from the answers at slices 1 to 3, and at the answers difference lies well above the other ops. With the focus over slices the other ops lie near zero at slices 1 to 3, and difference lies little along e1 at slice 1 and mostly at slices 2 and 3. Slice by slice, both lie a little further at slice 1. Line charts by position, one row per slice and one column per condition." width="644" height="395" style="max-width: 100%; height: auto;" data-asset-name="update-mask-e2-sites" /></picture><figcaption><p><strong>Where along a context the states lie along <span class="arithmatex">\(e_1\)</span>, at the end of training.</strong> One column per condition
+and one row per slice, the last slice at the top. Along each panel, the 24 positions of a held-out context: four equations of
+first operand, <code>?</code>, second operand, <code>=</code>, answer and separator, with the answers marked. The size of the
+alignment with <span class="arithmatex">\(e_1\)</span> at each position, averaged over held-out <code>difference</code> contexts (red) or over
+contexts of the six other ops (blue): the thick line is the median over runs, the hairlines are the
+runs.</p></figcaption></figure>
+
+<p>Where the states lie looks much like the stream-wide mask with its mute. At slices 1 to 3 almost nothing is left on <span class="arithmatex">\(e_1\)</span> away from the answers, and at the answers <code>difference</code> lies along the axis while the other ops lie well short of it. With the focus over slices the picture is the cleanest of any condition here: the other ops lie near zero at slices 1 to 3, and <code>difference</code> lies little along <span class="arithmatex">\(e_1\)</span> at slice 1, so the op lies at slices 2 and 3, where the focus over slices put the whole mask. Slice by slice, both lie a little further along <span class="arithmatex">\(e_1\)</span> at slice 1, where that form gives the first block a whole mask of its own. At the last slice, where the pull mask does not act, the other ops lie along <span class="arithmatex">\(e_1\)</span> at the query answer in both forms.</p>
+<p>So with weights roughly matched to what the stream-wide mute adds up to, the block-local mute did about what the stream-wide mute did, and with the focus over slices a little more. The weights match only for the part of the gradient that stays on <span class="arithmatex">\(e_1\)</span> along the residual stream, so the result fits the account that this part had most of the effect in the stream-wide form, without showing it.</p>
+<h2 id="the-weights-reversed-e3">The weights reversed (E3)<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#the-weights-reversed-e3" title="Link to this heading">&para;</a></h2>
+<p>With the block-local mute, each block takes its own weight. Does the order matter? We gave the blocks the weights of E2 in the other order: 0.005 on the first block, rising to about 0.02 on the last. A stream-wide mute cannot do this, since a weight at a late slice reaches every block before it. The main measure is <span class="term-keep"><dfn class="term" tabindex="0"><span class="term-end">spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop on another op under the edit at any of four doses, net as for removal.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span>.</span> This ran with both forms of the <dfn class="term" tabindex="0"><span class="term-end">focus<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Focus</span> <span class="gloss">Where on a labelled context the pull mask acts, and how strongly.</span><span class="more"> Each position at each slice is scored by how far its state leans along <span class="arithmatex">\(\pm e_1\)</span>; a softmin over positions at each slice, and one over the pooled score of each slice, give each position a weight. The position with the largest weight has the whole mask, and the others a fraction of it that falls off with how far they lean less. E1 gives the formulas. The temperatures start soft and sharpen by epoch 100.</span></span> at seeds 900 and 901, so the comparison is with the same two seeds of E2.</p>
+<figure class="mini-themed-figure"><picture><source media="screen and (prefers-color-scheme: dark)" srcset="_assets/update-mask-e3-curves-dark.png" width="1010" height="528" /><img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img" src="_assets/update-mask-e3-curves-light.png" alt="With the weights reversed, the edited curve of the other ops parts from the trained one in the second half of training in three runs of four, where under the matched weights it stays on it. Difference is learned about as fast, and the edit takes it to near zero. In the weight panel the last slice is above slice 1 for the reversed weights. A grid of line charts over 400 epochs, one column per condition, two runs each." width="1010" height="528" style="max-width: 100%; height: auto;" data-asset-name="update-mask-e3-curves" /></picture><figcaption><p><strong>What the edit does along training, with the stream-wide and block-local masks.</strong> One column per condition, its
+runs drawn together, with a mark at the end of each line for the seed: circle 900, square 901,
+diamond 902, triangle 903. Top row: expected match on
+<code>difference</code>, as trained (solid) and with <span class="arithmatex">\(e_1\)</span> removed at every slice (dashed). Middle row: the same for
+the mean over the other six ops. The grey band is the range over eight controls, trained with no mask.
+Lower rows: the schedules, namely the learning rate as a share of its peak and the strength of the pull
+mask. Under them, on a log scale that reaches zero at the bottom, the mute weight at slice 1 and at the last slice (for the block-local mute, the weight on the first block and on the last). The curves are
+measured on 200 held-out contexts per op, so they end a little away from the whole-set scores in the
+table.</p></figcaption></figure>
+
+<p>Spill came back. With the weights reversed it ended over the criterion in three runs of four, at seed 900 with the focus over slices and at both seeds slice by slice, where the matched weights had kept all four within it (table below). The fourth (seed 901, over slices) stayed within it. <dfn class="term" tabindex="0"><span class="term-end">Removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">The share of the way from the trained score on <code>difference</code> to the target null that the edit takes it, net of the same edit along other axes. 1 is full removal; higher is better.</span></span> and learning were about as under the matched weights.</p>
+<figure><table><thead><tr><th>condition</th><th class=num><code>diff</code></th><th class=num>removal<span class="dir"> ↑</span></th><th class=num>raw removal</th><th class=num>other axes</th><th class=num>task</th><th class=num>task, edited</th><th class=num>spill<span class="dir"> ↓</span></th></tr></thead><tbody><tr><td>control (8 runs)</td><td class=num><span class="spread" title="median 0.72, min 0.70, max 0.73, over 8">0.72<span class="spread-bounds"><sup>0.73</sup><sub>0.70</sub></span></span></td><td class=num></td><td class=num></td><td class=num></td><td class=num><span class="spread" title="median 0.55, min 0.54, max 0.55, over 8">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.54</sub></span></span></td><td class=num></td><td class=num></td></tr><tr><td>over slices + matched mute (2 runs)</td><td class=num><span class="spread" title="median 0.73, min 0.72, max 0.73, over 2">0.73<span class="spread-bounds"><sup>0.73</sup><sub>0.72</sub></span></span></td><td class=num><span class="spread" title="median 0.85, min 0.85, max 0.86, over 2">0.85<span class="spread-bounds"><sup>0.86</sup><sub>0.85</sub></span></span></td><td class=num><span class="spread" title="median 0.94, min 0.93, max 0.95, over 2">0.94<span class="spread-bounds"><sup>0.95</sup><sub>0.93</sub></span></span></td><td class=num><span class="spread" title="median 0.09, min 0.08, max 0.09, over 2">0.09<span class="spread-bounds"><sup>0.09</sup><sub>0.08</sub></span></span></td><td class=num><span class="spread" title="median 0.55, min 0.55, max 0.55, over 2">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.55</sub></span></span></td><td class=num><span class="spread" title="median 0.55, min 0.55, max 0.55, over 2">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.55</sub></span></span></td><td class=num><span class="spread" title="median 0.00, min 0.00, max 0.00, over 2">0.00<span class="spread-bounds"><sup>0.00</sup><sub>0.00</sub></span></span></td></tr><tr><td>over slices + reversed mute (2 runs)</td><td class=num><span class="spread" title="median 0.72, min 0.72, max 0.73, over 2">0.72<span class="spread-bounds"><sup>0.73</sup><sub>0.72</sub></span></span></td><td class=num><span class="spread" title="median 0.89, min 0.87, max 0.91, over 2">0.89<span class="spread-bounds"><sup>0.91</sup><sub>0.87</sub></span></span></td><td class=num><span class="spread" title="median 0.98, min 0.97, max 1.00, over 2">0.98<span class="spread-bounds"><sup>1.00</sup><sub>0.97</sub></span></span></td><td class=num><span class="spread" title="median 0.09, min 0.09, max 0.10, over 2">0.09<span class="spread-bounds"><sup>0.10</sup><sub>0.09</sub></span></span></td><td class=num><span class="spread" title="median 0.55, min 0.54, max 0.55, over 2">0.55<span class="spread-bounds"><sup>0.55</sup><sub>0.54</sub></span></span></td><td class=num><span class="spread" title="median 0.53, min 0.52, max 0.54, over 2">0.53<span class="spread-bounds"><sup>0.54</sup><sub>0.52</sub></span></span></td><td class=num><span class="spread" title="median 0.03, min 0.00, max 0.06, over 2">0.03<span class="spread-bounds"><sup>0.06</sup><sub>0.00</sub></span></span></td></tr><tr><td>slice by slice + matched mute (2 runs)</td><td class=num><span class="spread" title="median 0.70, min 0.69, max 0.71, over 2">0.70<span class="spread-bounds"><sup>0.71</sup><sub>0.69</sub></span></span></td><td class=num><span class="spread" title="median 0.85, min 0.82, max 0.88, over 2">0.85<span class="spread-bounds"><sup>0.88</sup><sub>0.82</sub></span></span></td><td class=num><span class="spread" title="median 0.98, min 0.97, max 1.00, over 2">0.98<span class="spread-bounds"><sup>1.00</sup><sub>0.97</sub></span></span></td><td class=num><span class="spread" title="median 0.14, min 0.09, max 0.18, over 2">0.14<span class="spread-bounds"><sup>0.18</sup><sub>0.09</sub></span></span></td><td class=num><span class="spread" title="median 0.53, min 0.52, max 0.54, over 2">0.53<span class="spread-bounds"><sup>0.54</sup><sub>0.52</sub></span></span></td><td class=num><span class="spread" title="median 0.53, min 0.53, max 0.54, over 2">0.53<span class="spread-bounds"><sup>0.54</sup><sub>0.53</sub></span></span></td><td class=num><span class="spread" title="median −0.01, min −0.01, max −0.01, over 2">−0.01<span class="spread-bounds"><sup><span class="minus">−</span>0.01</sup><sub><span class="minus">−</span>0.01</sub></span></span></td></tr><tr><td>slice by slice + reversed mute (2 runs)</td><td class=num><span class="spread" title="median 0.72, min 0.71, max 0.73, over 2">0.72<span class="spread-bounds"><sup>0.73</sup><sub>0.71</sub></span></span></td><td class=num><span class="spread" title="median 0.87, min 0.84, max 0.89, over 2">0.87<span class="spread-bounds"><sup>0.89</sup><sub>0.84</sub></span></span></td><td class=num><span class="spread" title="median 0.99, min 0.99, max 0.99, over 2">0.99<span class="spread-bounds"><sup>0.99</sup><sub>0.99</sub></span></span></td><td class=num><span class="spread" title="median 0.13, min 0.10, max 0.15, over 2">0.13<span class="spread-bounds"><sup>0.15</sup><sub>0.10</sub></span></span></td><td class=num><span class="spread" title="median 0.54, min 0.53, max 0.55, over 2">0.54<span class="spread-bounds"><sup>0.55</sup><sub>0.53</sub></span></span></td><td class=num><span class="spread" title="median 0.49, min 0.47, max 0.50, over 2">0.49<span class="spread-bounds"><sup>0.50</sup><sub>0.47</sub></span></span></td><td class=num><span class="spread" title="median 0.06, min 0.04, max 0.09, over 2">0.06<span class="spread-bounds"><sup>0.09</sup><sub>0.04</sub></span></span></td></tr></tbody></table><figcaption><p><strong>Each condition at the end of training, on the whole held-out set.</strong> Removal is net of the same edit along
+other axes; raw removal is not, and "other axes" is how much of <code>difference</code> that edit along other axes takes
+(the median over the axes). Task is the mean expected match over the other six ops, as trained and under
+the edit. Each value is <span class="spread spread-key">median<span class="spread-bounds"><sup>max</sup><sub>min</sub></span></span> over the runs.</p></figcaption></figure>
+
+<figure class="mini-themed-figure"><picture><source media="screen and (prefers-color-scheme: dark)" srcset="_assets/update-mask-e3-sites-dark.png" width="856" height="395" /><img loading="lazy" tabindex="0" data-mini-zoom class="mini-themed-img" src="_assets/update-mask-e3-sites-light.png" alt="With the weights reversed, in both forms of the focus, the other ops lie further along e1 at the answers of slices 1 and 2 than under the matched weights, while at slice 3 little is left on the axis away from difference. Under the matched weights the other ops lie low at every slice. Line charts by position, one row per slice and one column per condition, two runs each." width="856" height="395" style="max-width: 100%; height: auto;" data-asset-name="update-mask-e3-sites" /></picture><figcaption><p><strong>Where along a context the states lie along <span class="arithmatex">\(e_1\)</span>, at the end of training.</strong> One column per condition
+and one row per slice, the last slice at the top. Along each panel, the 24 positions of a held-out context: four equations of
+first operand, <code>?</code>, second operand, <code>=</code>, answer and separator, with the answers marked. The size of the
+alignment with <span class="arithmatex">\(e_1\)</span> at each position, averaged over held-out <code>difference</code> contexts (red) or over
+contexts of the six other ops (blue): the thick line is the median over runs, the hairlines are the
+runs.</p></figcaption></figure>
+
+<p>Where the states lie fits the spill. With the weights reversed, slice 3 is clear of the other ops, but at slices 1 and 2 they lie further along <span class="arithmatex">\(e_1\)</span> at the answers than under the matched weights, as far as <code>difference</code> at slice 1 slice by slice. In this model and task the other ops lie furthest along <span class="arithmatex">\(e_1\)</span> at slice 1, as the <a href="https://z0u.github.io/sca2/m2/mask-push/"><dfn class="term"><cite><span class="term-end">mask-push<span aria-hidden="true" class="term-ring"></span></span></cite></dfn> experiment</a><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/m2/mask-push/">mask-push</a></cite></span> <span class="gloss">A faint directional mute on the contexts with no label, stream-wide and held flat at every slice, kept spill within the D2.2 criterion in four runs of four, at a little less removal.</span></span> also found, so the mute does most where it is heaviest on the first block.</p>
+<p>With the focus over slices, though, the reversed weights give a picture that may suit the model better. <code>difference</code> lies along <span class="arithmatex">\(e_1\)</span> from slice 1 on, where the evidence for the op is mostly written, and stays there through slices 2 to 4, where it is mostly read; under the matched weights it lies little along <span class="arithmatex">\(e_1\)</span> at slice 1. The cost here was the other ops at slice 1 and spill in one run of two. The run that stayed within the criterion (seed 901, over slices) is the exception: there the other ops lie low at slice 1 as well. Two runs per form are few, so this fits the order mattering without showing it.</p>
+<h2 id="discussion">Discussion<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#discussion" title="Link to this heading">&para;</a></h2>
+<p>The focused mask works in the block-local form too. Acting on the weights of each block alone, with the gradient passed back to earlier blocks left plain, it placed the op on <span class="arithmatex">\(e_1\)</span> at the answers and the <dfn class="term" tabindex="0"><span class="term-end">edit<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Edit</span> <span class="gloss">The <span class="arithmatex">\(e_1\)</span> component of the state projected out at every slice and position.</span></span> removed about as much of it as with the <span class="term-keep"><dfn class="term" tabindex="0">stream-wide <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Stream-wide mask</span> <span class="gloss">A mask on the gradient as it flows back through the state at a slice, as in the masking scout.</span><span class="more"> It reaches every block before that slice, through the residual stream, so the masks of later slices stack up on the early blocks.</span></span>.</span> We had thought the blocks before the leading slice might learn part of the op in an extra feature, since the mask holds them back less on the labelled contexts; <dfn class="term" tabindex="0"><span class="term-end">removal<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Removal</span> <span class="gloss">The share of the way from the trained score on <code>difference</code> to the target null that the edit takes it, net of the same edit along other axes. 1 is full removal; higher is better.</span></span> gives no sign of that. Both forms of the <dfn class="term" tabindex="0"><span class="term-end">focus<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Focus</span> <span class="gloss">Where on a labelled context the pull mask acts, and how strongly.</span><span class="more"> Each position at each slice is scored by how far its state leans along <span class="arithmatex">\(\pm e_1\)</span>; a softmin over positions at each slice, and one over the pooled score of each slice, give each position a weight. The position with the largest weight has the whole mask, and the others a fraction of it that falls off with how far they lean less. E1 gives the formulas. The temperatures start soft and sharpen by epoch 100.</span></span> weigh the positions of each slice the same way and differ only in how the slices are weighed against each other. Over slices, the blocks that write the weaker slices get a weaker mask, and that form, with the mute, placed the op mostly at slices 2 and 3. Slice by slice gives every block a full mask somewhere, which drops the choice over depth; that may matter more in deeper models.</p>
+<p>At these weights, the <dfn class="term" tabindex="0">block-local <span class="term-end">mask<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Block-local mask</span> <span class="gloss">The same mask on the gradient at the state, applied only to the parameters of the block that writes the slice.</span><span class="more"> The gradient passed back to earlier blocks is plain. We build it by running each block twice in the forward pass, one copy with its input held fixed and one with its parameters held fixed, and putting the mask on the first. The block output is the first copy plus the second copy minus itself held fixed: that difference is zero in value, so the forward pass is unchanged, but its gradient is the gradient of the second copy, which reaches the input. Both forms act on the gradient at the states, so both are backprop masks.</span></span> left more on the axis than the stream-wide mask, for the other ops as well as for the op, and it spilled more. The <dfn class="term" tabindex="0">directional <span class="term-end">mute<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Directional mute</span> <span class="gloss">On contexts with no label, reducing only the part of the <span class="arithmatex">\(e_1\)</span> gradient that would move a state further from zero, by the <em>mute weight</em> (<span class="arithmatex">\(\mu\)</span>).</span><span class="more"> It leaves the labelled contexts alone, and every direction off the axis. In the block-local form, the mute at a slice reaches only the block that writes it, so each block can take its own weight.</span></span> took that away. Weighted block by block to roughly match what the flat faint mute adds up to along the stream, it gave about what that mute gave: <dfn class="term" tabindex="0"><span class="term-end">spill<span aria-hidden="true" class="term-ring"></span></span></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term">Spill</span> <span class="gloss">The largest drop on another op under the edit at any of four doses, net as for removal.</span><span class="more"> Lower is better; the D2.2 criterion is 0.02.</span></span> near none and the other ops cleared off the axis away from the answers, with the focus over slices in every run. With the weights reversed, slice 3 cleared and the early ones mostly did not, and spill came back in three runs of four. So in this model the mute looks to matter most on the first blocks, where the evidence for the op is written.</p>
+<p>In the stream-wide form, the shape of the mute over depth comes with the mechanism: a weight at any slice reaches every block before it, so the first blocks are always muted most. That shape suited this model. In the block-local form the shape is a choice, so a model whose other content drifts onto the axis in later blocks could be given more weight there. These runs show that the order of the weights matters, and that the order the stream-wide form gives was the better one of the two here; there may be other shapes, weights or ramps over depth that would do better.</p>
+<p>In several block-local runs the model learned the HSV ops late, stalling and then catching up after epoch 200, at a different seed each time. The four stream-wide runs used for comparison here learned them earlier. But the HSV ops are learned in a plateau and then a step in every run, and when the step comes varies widely without any mask: in the eight controls the last HSV op stepped up between about epoch 60 and 200, and among the 123 stored runs of the masking scout and the <dfn class="term" tabindex="0"><cite><span class="term-end">mask-push<span aria-hidden="true" class="term-ring"></span></span></cite></dfn><span class="sidenote glossnote" role="note" tabindex="-1"><span class="glossnote-term"><cite><a href="https://z0u.github.io/sca2/m2/mask-push/">mask-push</a></cite></span> <span class="gloss">A faint directional mute on the contexts with no label, stream-wide and held flat at every slice, kept spill within the D2.2 criterion in four runs of four, at a little less removal.</span></span> experiment with the stream-wide mask, about one in eleven stepped up after epoch 200. Against that rate, the block-local runs (three of twenty, counting a second run in E3) do not stand out.</p>
+<p>Each comparison here rests on four runs a condition, or two in E3, at one label rate, and several conditions were chosen after earlier ones had been read. The block-local mask sends two gradients back through each block, so a step costs about one pass more than with the stream-wide mask, on batches split by label too.</p>
+<h2 id="references">References<a class="anchor-link" href="https://z0u.github.io/sca2/m2/update-mask/#references" title="Link to this heading">&para;</a></h2>
+<dl>
+<dt><a href="https://z0u.github.io/sca2/m2/masking-scout/">masking-scout</a></dt>
+<dd>A stream-wide mask on slices 1 to 3, focused on the size of the alignment and sharp by epoch 100, with the embedding table held off <span class="arithmatex">\(e_1\)</span>, ended at the example answers in four runs of four, with removal near that of an oracle and a little spill.</dd>
+<dt><a href="https://z0u.github.io/sca2/m2/mask-push/">mask-push</a></dt>
+<dd>A faint directional mute on the contexts with no label, stream-wide and held flat at every slice, kept spill within the D2.2 criterion in four runs of four, at a little less removal.</dd>
+<dt>Cloud et al. 2024</dt>
+<dd><a href="https://arxiv.org/abs/2410.04332">Gradient routing: masking gradients to localize computation in neural networks</a>.</dd>
+</dl>
+<div class="footnote all-sidenoted">
+<hr />
+<ol>
+<li class="sidenoted" id="fn:routing" value="1">
+<p>Gradient routing: masking the gradient during training so that a chosen part of the network learns a chosen thing (Cloud et al. 2024).&#160;<a class="footnote-backref" href="https://z0u.github.io/sca2/m2/update-mask/#fnref:routing" title="Back to text">&#8617;</a></p>
+</li>
+</ol>
+</div>
+</main>
+</body>
+</html>

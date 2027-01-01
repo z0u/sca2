@@ -1,0 +1,64 @@
+<svg width="760" height="330" viewBox="0 0 760 330" fill="none" xmlns="http://www.w3.org/2000/svg"
+  style="color-scheme: light dark; --ink: light-dark(#111, #eee); --muted: light-dark(#666, #aaa); --fwd: light-dark(#444, #ccc); --grad: light-dark(#b3261e, #ff8a80); --box: light-dark(#f4f4f4, #2a2a2a); font-family: system-ui, sans-serif; font-size: 14px;">
+  <rect width="760" height="330" style="fill: light-dark(white, transparent)" />
+  <defs>
+    <marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" style="fill: var(--fwd)" />
+    </marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" style="fill: var(--grad)" />
+    </marker>
+  </defs>
+
+  <!-- blocks -->
+  <rect x="30" y="110" width="150" height="90" rx="8" style="fill: var(--box); stroke: var(--ink)" stroke-width="1.5" />
+  <text x="105" y="150" text-anchor="middle" style="fill: var(--ink); font-weight: 600">writer block</text>
+  <text x="105" y="172" text-anchor="middle" style="fill: var(--muted); font-size: 12px">writes the state</text>
+
+  <rect x="470" y="110" width="150" height="90" rx="8" style="fill: var(--box); stroke: var(--ink)" stroke-width="1.5" />
+  <text x="545" y="150" text-anchor="middle" style="fill: var(--ink); font-weight: 600">reader block</text>
+  <text x="545" y="172" text-anchor="middle" style="fill: var(--muted); font-size: 12px">reads the state</text>
+
+  <text x="712" y="160" text-anchor="middle" style="fill: var(--ink); font-weight: 600">loss</text>
+
+  <!-- forward pass: three strands (components), all pass -->
+  <g style="stroke: var(--fwd)" stroke-width="1.5">
+    <path d="M180 128H468" marker-end="url(#af)" />
+    <path d="M180 138H468" marker-end="url(#af)" />
+    <path d="M180 148H468" marker-end="url(#af)" />
+    <path d="M620 138H682" marker-end="url(#af)" />
+  </g>
+  <text x="325" y="40" text-anchor="middle" style="fill: var(--fwd)">forward pass: every component of the state</text>
+  <text x="325" y="58" text-anchor="middle" style="fill: var(--muted); font-size: 12px">the mask changes nothing here</text>
+
+  <!-- the mask -->
+  <rect x="313" y="116" width="24" height="78" rx="4" style="fill: light-dark(white, #111); stroke: var(--grad)" stroke-width="2" stroke-dasharray="5 3" />
+  <text x="325" y="106" text-anchor="middle" style="fill: var(--grad); font-weight: 600">mask on the state</text>
+  <!-- redraw forward strands over the mask box -->
+  <g style="stroke: var(--fwd)" stroke-width="1.5">
+    <path d="M313 128H337" /><path d="M313 138H337" /><path d="M313 148H337" />
+  </g>
+
+  <!-- backward pass -->
+  <g style="stroke: var(--grad)" stroke-width="1.5">
+    <path d="M682 176H622" marker-end="url(#ag)" />
+    <path d="M470 164H339" marker-end="url(#ag)" />
+    <path d="M470 174H339" marker-end="url(#ag)" />
+    <path d="M470 184H339" marker-end="url(#ag)" />
+    <path d="M313 164H182" marker-end="url(#ag)" />
+    <path d="M320 170l10 8M330 170l-10 8" />
+    <path d="M320 180l10 8M330 180l-10 8" />
+  </g>
+  <text x="404" y="222" text-anchor="middle" style="fill: var(--grad); font-size: 12px">full gradient</text>
+  <text x="247" y="222" text-anchor="middle" style="fill: var(--grad); font-size: 12px">e₁ component only</text>
+  <text x="325" y="246" text-anchor="middle" style="fill: var(--grad)">backward pass: filtered at the mask</text>
+
+  <!-- what each block learns from -->
+  <text x="105" y="278" text-anchor="middle" style="fill: var(--ink); font-size: 12px">learns from the filtered</text>
+  <text x="105" y="294" text-anchor="middle" style="fill: var(--ink); font-size: 12px">gradient: "change what</text>
+  <text x="105" y="310" text-anchor="middle" style="fill: var(--ink); font-size: 12px">you write on e₁"</text>
+
+  <text x="545" y="278" text-anchor="middle" style="fill: var(--ink); font-size: 12px">learns from the full gradient at</text>
+  <text x="545" y="294" text-anchor="middle" style="fill: var(--ink); font-size: 12px">its output and the full state it</text>
+  <text x="545" y="310" text-anchor="middle" style="fill: var(--ink); font-size: 12px">sees: free to read any component</text>
+</svg>
