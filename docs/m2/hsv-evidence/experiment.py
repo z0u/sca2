@@ -16,9 +16,12 @@ On each checkpoint it takes:
 - for `difference` and each HSV op, whether an example fits the op, decoded by a linear probe from the state at its
   answer, at each slice (AUC on held-out contexts). Also on the examples that fit none of the four ops learned first
   (`mix`, `lighten`, `darken`, `difference`), since answers of different ops often coincide and the probe could
-  otherwise find an HSV op through one of them;
+  otherwise find an HSV op through one of them. Nearly all of those examples fit one of the three HSV ops, so on them
+  the probe for one HSV op separates it from the other two. The same again on the first example of each context
+  alone, and from the embeddings of the two operands and the answer side by side, as a floor with no comparison made;
 - how well each color attribute (RGB channels, hue as a point on the chroma disc, saturation, value) is decoded
-  linearly from the color embeddings, with cross-validation over the 216 colors.
+  linearly from the color embeddings, with cross-validation over the 216 colors, beside the same decoding from the
+  RGB channels themselves.
 
     bin/mini run docs/m2/hsv-evidence/experiment.py --app modal --max-containers 18 --budget 30m
     bin/mini status hsv-evidence --app modal
@@ -103,16 +106,15 @@ def resolve(rows: list[dict]) -> dict:
     return {"holdout": holdout, "artifacts": found}
 
 
-def embedding_r2(model, color_ids) -> dict[str, float]:
-    """Cross-validated ridge R² of each color attribute from the color embeddings (216 colors, `N_FOLDS` folds)."""
+def _color_attributes() -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """The 216 colors as RGB in [0, 1], and the attributes the embedding decoding predicts, by name."""
     import colorsys
 
     from sca.data.ops import TOP, colors
 
-    emb = np.asarray(model.transformer.wte)[np.asarray(color_ids)].astype(np.float64)
     rgb = np.array(colors(), float) / TOP
     hsv = np.array([colorsys.rgb_to_hsv(*c) for c in rgb])
-    targets = {
+    return rgb, {
         "red": rgb[:, 0],
         "green": rgb[:, 1],
         "blue": rgb[:, 2],
@@ -121,18 +123,46 @@ def embedding_r2(model, color_ids) -> dict[str, float]:
         "saturation": hsv[:, 1],
         "value": hsv[:, 2],
     }
-    fold = np.random.default_rng(0).permutation(len(emb)) % N_FOLDS
+
+
+def _cv_r2(features: np.ndarray, targets: dict[str, np.ndarray]) -> dict[str, float]:
+    """Cross-validated ridge R² of each target from *features* (`N_FOLDS` folds over the colors).
+
+    The features are centered and divided by their root mean square on the training fold, so the ridge penalty means
+    the same whatever their scale.
+    """
+    # REVIEW: the features were not rescaled before, so a fixed penalty shrank a small table harder than a large one
+    # and the decoding could rise with the norm of the table alone. Verify: R² of the RGB channels should now be flat
+    # from the first kept checkpoint at which the early ops are learned.
+    fold = np.random.default_rng(0).permutation(len(features)) % N_FOLDS
     out = {}
     for name, t in targets.items():
         pred = np.zeros_like(t)
         for f in range(N_FOLDS):
             tr = fold != f
-            mu, tm = emb[tr].mean(0), t[tr].mean()
-            x = emb[tr] - mu
-            w = np.linalg.solve(x.T @ x + RIDGE * tr.sum() * np.eye(emb.shape[1]), x.T @ (t[tr] - tm))
-            pred[~tr] = (emb[~tr] - mu) @ w + tm
+            mu, tm = features[tr].mean(0), t[tr].mean()
+            scale = float(np.sqrt(((features[tr] - mu) ** 2).mean())) or 1.0
+            x = (features[tr] - mu) / scale
+            w = np.linalg.solve(x.T @ x + RIDGE * tr.sum() * np.eye(x.shape[1]), x.T @ (t[tr] - tm))
+            pred[~tr] = (features[~tr] - mu) / scale @ w + tm
         out[name] = float(1 - ((t - pred) ** 2).sum() / ((t - t.mean()) ** 2).sum())
     return out
+
+
+def embedding_r2(model, color_ids) -> dict[str, float]:
+    """Cross-validated ridge R² of each color attribute from the color embeddings (216 colors, `N_FOLDS` folds)."""
+    emb = np.asarray(model.transformer.wte)[np.asarray(color_ids)].astype(np.float64)
+    return _cv_r2(emb, _color_attributes()[1])
+
+
+def rgb_linear_r2() -> dict[str, float]:
+    """The same decoding from the three RGB channels themselves: what a table holding only RGB, linearly, would give.
+
+    The hue point is close to a linear function of RGB (about 0.9), value less so (about 0.6), and saturation least
+    (about 0.3), so a high decoding of the hue point from the embeddings says little by itself.
+    """
+    rgb, targets = _color_attributes()
+    return _cv_r2(rgb, {k: v for k, v in targets.items() if k not in ("red", "green", "blue")})
 
 
 def measure(model, scorer, tok2color) -> dict:
@@ -150,15 +180,36 @@ def measure(model, scorer, tok2color) -> dict:
     fit = scorer.table.lookup(a * n_colors + b, y) > 0  # (ops, contexts, examples)
     groups = np.repeat(np.arange(len(ho.tokens)), K)
     early = np.any([fit[OP_NAMES.index(o)] for o in EARLY_OPS], axis=0).ravel()
+    # REVIEW: two sets added at the assumptions review, both stored beside the probes the plan already had.
+    # `exclusive_first` keeps only the first example of each context, which has no earlier example to take the op
+    # from (the op of the context alone gives an AUC near 0.8 on the exclusive set). `inputs` is the probe on the
+    # embeddings of the two operands and the answer side by side: what gathering the three colors into one state
+    # would give with no comparison made. Verify: drop either if it adds nothing beside the slice 0 value.
+    first = np.tile(np.arange(K) == 0, len(ho.tokens))
+    wte = np.asarray(model.transformer.wte, np.float64)
+    positions = ([UNIT * i for i in range(K)], [UNIT * i + 2 for i in range(K)], list(ANSWERS))
+    inputs = np.concatenate([wte[ho.tokens[:, p]].reshape(-1, width) for p in positions], axis=1)
     probe: dict[str, dict] = {}
     for o in PROBED_OPS:
         fits = fit[OP_NAMES.index(o)].ravel().astype(float)
-        row: dict[str, Any] = {"base_rate": float(fits.mean()), "all": [], "exclusive": []}
+        row: dict[str, Any] = {"base_rate": float(fits.mean()), "all": [], "inputs": lr._probe_auc(inputs, fits, groups)}  # fmt: skip
+        if o not in EARLY_OPS:
+            keep, keep1 = ~early, ~early & first
+            row |= {
+                "exclusive": [],
+                "exclusive_first": [],
+                "exclusive_n": int(keep.sum()),
+                "exclusive_base_rate": float(fits[keep].mean()),
+                "exclusive_first_n": int(keep1.sum()),
+                "exclusive_inputs": lr._probe_auc(inputs[keep], fits[keep], groups[keep]),
+                "exclusive_first_inputs": lr._probe_auc(inputs[keep1], fits[keep1], groups[keep1]),
+            }
         for s in range(N_SLICES):
             x = np.asarray(st[s][:, list(ANSWERS)].reshape(-1, width), np.float64)
             row["all"].append(lr._probe_auc(x, fits, groups))
             if o not in EARLY_OPS:
-                row["exclusive"].append(lr._probe_auc(x[~early], fits[~early], groups[~early]))
+                row["exclusive"].append(lr._probe_auc(x[keep], fits[keep], groups[keep]))
+                row["exclusive_first"].append(lr._probe_auc(x[keep1], fits[keep1], groups[keep1]))
         probe[o] = row
     return {
         "skill": dict(zip(OP_NAMES, scorer.per_op(clean).tolist(), strict=True)),
@@ -205,7 +256,10 @@ def publish(rows: list[dict], measured: list[list[dict]]) -> dict:
     from mini.store import put, set_ref
 
     meta = {r["label"]: {k: r[k] for k in ("kind", "model_seed")} for r in rows}
-    body = {"design": design(), "runs": [meta[m["label"]] | m for ms_ in measured for m in ms_]}
+    body = {
+        "design": design() | {"rgb_linear_r2": rgb_linear_r2()},
+        "runs": [meta[m["label"]] | m for ms_ in measured for m in ms_],
+    }
     set_ref(ROWS_REF, put(json.dumps(body).encode(), name=f"{NAME}-rows.json"))
     return {"n_rows": len(body["runs"])}
 
