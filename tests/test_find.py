@@ -164,8 +164,24 @@ def test_searches_and_misses_are_logged_per_session(tree: Path, tmp_path: Path, 
     assert find.main(["--log-report"], root=tree, log_dir=logs) == 0
     report = capsys.readouterr().out
     assert "2 searches from 1 sessions" in report
-    assert "'zebra'" in report and "'separator latch' → 'zebra'" in report
+    assert (
+        "'zebra'" in report and "Reworded" not in report
+    )  # sent within a second of each other: parallel, not reworded
     assert "'lighten' → docs/m2/scout/report.py: was 1, now 1 · a" in report
+
+
+def test_rewordings_skip_queries_sent_together(tmp_path: Path):
+    times = {"a": "00:00:00", "b": "00:00:01", "c": "00:01:00", "d": "00:10:00"}  # a and b in parallel; d long after c
+    (tmp_path / "queries").mkdir()
+    (tmp_path / "queries" / "s.jsonl").write_text(
+        "".join(
+            json.dumps({"time": f"2026-12-30T{t}+00:00", "session": "s", "query": q, "top": ["x"]}) + "\n"
+            for q, t in times.items()
+        )
+    )
+    report = find.log_report(tmp_path, "", lambda query, path: None)
+    assert "'b' → 'c'" in report
+    assert "'a' → 'b'" not in report and "'c' → 'd'" not in report
 
 
 def test_without_a_log_dir_nothing_is_written(tree: Path, tmp_path: Path):
